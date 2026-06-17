@@ -1,35 +1,42 @@
 <#
 .SYNOPSIS
-    Chiude un task Git: fa commit di tutte le modifiche, torna su master,
-    fa merge del branch di lavoro e lo cancella.
+    Chiude un task Git: merge di task/<TaskName> in main, pulizia branch,
+    e push opzionale su upstream (tedevirilassa/myfanta-app).
+    In modalità OFFLINE tutto rimane locale.
 
 .PARAMETER TaskName
-    Nome del task (deve corrispondere a quello usato in git-open-task.ps1).
-
-.PARAMETER CommitMessage
-    Messaggio di commit. Se omesso, viene chiesto interattivamente.
+    Nome del task (stesso usato in git-open-task.ps1).
 
 .PARAMETER BaseBranch
-    Branch di destinazione del merge. Default: master
+    Branch di destinazione del merge. Default: main
 
-.PARAMETER NoDelete
-    Se specificato, non cancella il branch di lavoro dopo il merge.
+.PARAMETER Push
+    Se specificato, fa il push di main su upstream dopo il merge.
+
+.PARAMETER SquashMessage
+    Se specificato, fa uno squash di tutti i commit del task in uno solo
+    con questo messaggio. Se omesso, fa un merge normale (--no-ff).
+
+.PARAMETER KeepBranch
+    Se specificato, NON elimina il branch task/<TaskName> dopo il merge.
 
 .EXAMPLE
     .\scripts\git-close-task.ps1 -TaskName fix-contratti
-    .\scripts\git-close-task.ps1 -TaskName fix-contratti -CommitMessage "Fix: contratti pluriennali corretti"
-    .\scripts\git-close-task.ps1 -TaskName fix-contratti -NoDelete
+    .\scripts\git-close-task.ps1 -TaskName fix-contratti -Push
+    .\scripts\git-close-task.ps1 -TaskName fix-contratti -SquashMessage "fix: corregge gestione contratti" -Push
 #>
 
 param(
     [Parameter(Mandatory = $true)]
     [string]$TaskName,
 
-    [string]$CommitMessage = "",
+    [string]$BaseBranch = "main",
 
-    [string]$BaseBranch = "master",
+    [switch]$Push,
 
-    [switch]$NoDelete
+    [string]$SquashMessage,
+
+    [switch]$KeepBranch
 )
 
 Set-StrictMode -Version Latest
@@ -38,86 +45,108 @@ $ErrorActionPreference = "Stop"
 $workBranch = "task/${TaskName}"
 
 Write-Host ""
-Write-Host "=== git-close-task ===" -ForegroundColor Cyan
+Write-Host "=== git-close-task (offline) ===" -ForegroundColor Cyan
 Write-Host "  Task       : $TaskName"
-Write-Host "  Work       : $workBranch"
-Write-Host "  Destinaz.  : $BaseBranch"
+Write-Host "  Branch     : $workBranch"
+Write-Host "  Merge in   : $BaseBranch"
+Write-Host "  Push       : $(if ($Push) { 'SI -> upstream' } else { 'NO (solo locale)' })"
+Write-Host "  Squash     : $(if ($SquashMessage) { $SquashMessage } else { 'NO (merge --no-ff)' })"
 Write-Host ""
 
-# 1. Verifica di essere sul branch di lavoro corretto
+# 1. Verifica che il branch di lavoro esista
+$existing = git branch --list $workBranch
+if (-not $existing) {
+    Write-Host "ERRORE: Il branch '$workBranch' non esiste." -ForegroundColor Red
+    Write-Host "Branch disponibili:" -ForegroundColor Yellow
+    git branch
+    exit 1
+}
+
+# 2. Verifica modifiche non committate sul branch di lavoro
 $currentBranch = git branch --show-current
 if ($currentBranch -ne $workBranch) {
-    Write-Host "[WARN] Sei su '$currentBranch', non su '$workBranch'." -ForegroundColor Yellow
-    $confirm = Read-Host "Vuoi spostarti su '$workBranch' e continuare? (s/N)"
-    if ($confirm -notmatch "^[sS]$") {
-        Write-Host "Operazione annullata." -ForegroundColor Red
-        exit 1
-    }
     git checkout $workBranch
     if ($LASTEXITCODE -ne 0) { Write-Host "ERRORE: impossibile spostarsi su '$workBranch'." -ForegroundColor Red; exit 1 }
 }
 
-# 2. Controlla se ci sono modifiche da committare
 $status = git status --porcelain
 if ($status) {
-    Write-Host "[1/5] Modifiche da committare:" -ForegroundColor Green
+    Write-Host "[WARN] Ci sono modifiche non committate su '$workBranch':" -ForegroundColor Yellow
     git status --short
-
-    # Chiedi messaggio di commit se non fornito
-    if (-not $CommitMessage) {
-        $CommitMessage = Read-Host "  Messaggio di commit"
-        if (-not $CommitMessage) {
-            $CommitMessage = "task($TaskName): lavori completati"
-        }
+    $confirm = Read-Host "Vuoi committarle tutte ora con messaggio automatico? (s/N)"
+    if ($confirm -match "^[sS]$") {
+        git add -A
+        git commit -m "wip: salvataggio automatico prima di chiudere task $TaskName"
+        if ($LASTEXITCODE -ne 0) { Write-Host "ERRORE: commit fallito." -ForegroundColor Red; exit 1 }
+    } else {
+        Write-Host "Operazione annullata. Committa o fai stash prima di chiudere." -ForegroundColor Red
+        exit 1
     }
-
-    git add --all
-    if ($LASTEXITCODE -ne 0) { Write-Host "ERRORE: git add fallito." -ForegroundColor Red; exit 1 }
-
-    git commit -m $CommitMessage
-    if ($LASTEXITCODE -ne 0) { Write-Host "ERRORE: git commit fallito." -ForegroundColor Red; exit 1 }
-
-    Write-Host "  Commit eseguito: $CommitMessage" -ForegroundColor Cyan
-} else {
-    Write-Host "[1/5] Nessuna modifica da committare." -ForegroundColor DarkGray
 }
 
-# 3. Torna su master
-Write-Host "[2/5] Checkout su '$BaseBranch'..." -ForegroundColor Green
+# 3. Mostra i commit del task rispetto a base
+Write-Host ""
+Write-Host "Commit nel task rispetto a '$BaseBranch':" -ForegroundColor DarkGray
+git log --oneline "$BaseBranch..$workBranch"
+Write-Host ""
+
+# 4. Torna su BaseBranch e fa il merge
+Write-Host "[1/3] Checkout su '$BaseBranch'..." -ForegroundColor Green
 git checkout $BaseBranch
 if ($LASTEXITCODE -ne 0) { Write-Host "ERRORE: impossibile spostarsi su '$BaseBranch'." -ForegroundColor Red; exit 1 }
 
-# 4. Merge del branch di lavoro in master (no fast-forward, conserva storia)
-Write-Host "[3/5] Merge '$workBranch' -> '$BaseBranch'..." -ForegroundColor Green
-git merge --no-ff $workBranch -m "Merge task/$TaskName in $BaseBranch"
-if ($LASTEXITCODE -ne 0) {
-    Write-Host ""
-    Write-Host "ERRORE: merge fallito. Risolvi i conflitti manualmente, poi:" -ForegroundColor Red
-    Write-Host "  git merge --continue" -ForegroundColor Yellow
-    Write-Host "  git branch -d $workBranch" -ForegroundColor Yellow
-    exit 1
+if ($SquashMessage) {
+    # Squash: tutti i commit del task diventano uno solo
+    Write-Host "[2/3] Merge con squash da '$workBranch'..." -ForegroundColor Green
+    git merge --squash $workBranch
+    if ($LASTEXITCODE -ne 0) { Write-Host "ERRORE: merge --squash fallito." -ForegroundColor Red; exit 1 }
+    git commit -m $SquashMessage
+    if ($LASTEXITCODE -ne 0) { Write-Host "ERRORE: commit squash fallito." -ForegroundColor Red; exit 1 }
+} else {
+    # Merge normale con commit di merge esplicito
+    Write-Host "[2/3] Merge --no-ff da '$workBranch'..." -ForegroundColor Green
+    git merge --no-ff $workBranch -m "merge: task/$TaskName in $BaseBranch"
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "ERRORE: merge fallito. Risolvi i conflitti e riprova." -ForegroundColor Red
+        Write-Host "  Dopo aver risolto: git merge --continue" -ForegroundColor Yellow
+        exit 1
+    }
 }
 
-# 5. Cancella il branch di lavoro (locale)
-if (-not $NoDelete) {
-    Write-Host "[4/5] Cancello branch di lavoro '$workBranch'..." -ForegroundColor Green
+# 5. Elimina il branch di lavoro (il backup rimane)
+if (-not $KeepBranch) {
+    Write-Host "[3/3] Elimino branch di lavoro '$workBranch'..." -ForegroundColor Green
     git branch -d $workBranch
     if ($LASTEXITCODE -ne 0) {
-        Write-Host "[WARN] Impossibile cancellare '$workBranch' con -d (branch non fully merged?)." -ForegroundColor Yellow
-        $force = Read-Host "  Forzare cancellazione con -D? (s/N)"
-        if ($force -match "^[sS]$") {
-            git branch -D $workBranch
-        }
+        Write-Host "[WARN] Impossibile eliminare '$workBranch' (forse non completamente mergiato). Usa: git branch -D $workBranch" -ForegroundColor Yellow
     }
 } else {
-    Write-Host "[4/5] Branch '$workBranch' conservato (flag -NoDelete attivo)." -ForegroundColor DarkGray
+    Write-Host "[3/3] Branch '$workBranch' mantenuto (-KeepBranch)." -ForegroundColor DarkGray
 }
 
-# 6. Riepilogo finale
+# 6. Push su upstream (opzionale)
+if ($Push) {
+    Write-Host ""
+    Write-Host "Push di '$BaseBranch' su upstream (tedevirilassa/myfanta-app)..." -ForegroundColor Green
+    git push upstream $BaseBranch
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "[ERRORE] Push fallito. Controlla la connessione o le credenziali." -ForegroundColor Red
+        Write-Host "  Per riprovare: git push upstream $BaseBranch" -ForegroundColor Yellow
+        exit 1
+    }
+    Write-Host "Push completato." -ForegroundColor Green
+} else {
+    Write-Host ""
+    Write-Host "  Modifiche solo locali. Per pubblicare:" -ForegroundColor DarkGray
+    Write-Host "  git push upstream $BaseBranch" -ForegroundColor DarkGray
+    Write-Host "  oppure: .\scripts\git-close-task.ps1 -TaskName $TaskName -Push" -ForegroundColor DarkGray
+}
+
+# 7. Riepilogo branch di backup presenti
 Write-Host ""
-Write-Host "[5/5] Task '$TaskName' chiuso con successo!" -ForegroundColor Green
-Write-Host "  Branch attivo   : $(git branch --show-current)" -ForegroundColor Cyan
+Write-Host "=== Chiusura completata! ===" -ForegroundColor Green
+Write-Host "  Branch attivo : $(git branch --show-current)" -ForegroundColor Cyan
 Write-Host ""
-Write-Host "Branch locali attuali:" -ForegroundColor DarkGray
-git branch
+Write-Host "Backup locali salvati:" -ForegroundColor DarkGray
+git branch --list "backup/*" | ForEach-Object { Write-Host "  $_" }
 Write-Host ""

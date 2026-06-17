@@ -38,6 +38,14 @@ app.set("trust proxy", 1);
 app.set("views", path.join(__dirname, "views"));
 app.set("view engine", "ejs");
 
+// Helper globale per le view: mostra solo mese e anno (es. 07-2026)
+app.locals.fmtData = (val) => {
+  if (!val) return '—';
+  const d = new Date(val);
+  if (isNaN(d.getTime())) return '—';
+  return String(d.getMonth() + 1).padStart(2, '0') + '-' + d.getFullYear();
+};
+
 /**
  * 3) Logging HTTP (solo in dev)
  */

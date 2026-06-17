@@ -69,7 +69,7 @@
         <div class="label" style="color:#92400e;">Ultime erogazioni classifica</div>
         <% ultimiPremi.forEach(p => { %>
           <div style="font-size:.85rem; margin-top:6px;">
-            <%= new Date(p.createdAt).toLocaleDateString('it-IT') %> —
+            <%= fmtData(p.createdAt) %> —
             totale <strong><%= Number(p.totale).toFixed(2) %> M</strong>,
             <%= p.numBenef %> presidenti
           </div>

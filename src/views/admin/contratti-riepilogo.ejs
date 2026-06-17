@@ -27,10 +27,10 @@
     .contratti-table-wrap { overflow-x: auto; position: relative; }
     .contratti-table-wrap table { width: 100%; table-layout: auto; border-collapse: separate; border-spacing: 0; }
     .contratti-table-wrap td, .contratti-table-wrap th {
-      font-size: .74rem; padding: 5px 8px; white-space: nowrap;
+      font-size: .70rem; padding: 6px 9px; white-space: nowrap;
     }
     @media (max-width: 1024px) {
-      .contratti-table-wrap td, .contratti-table-wrap th { font-size: .63rem; padding: 3px 4px; }
+      .contratti-table-wrap td, .contratti-table-wrap th { font-size: .60rem; padding: 3px 4px; }
     }
     /* Colonna azioni sempre visibile (sticky a destra durante lo scroll orizzontale) */
     .contratti-table-wrap th.col-actions,
@@ -287,12 +287,25 @@
           <% } %>
           <% contratti.forEach(function(c) {
              const annoCorrente = new Date().getFullYear();
-             let dataFineEffettiva = c.dataFine || null;
-             if (!dataFineEffettiva && c.dataStipula && c.durataContratto) {
-               const [mm, yyyy] = c.dataStipula.split('-');
-               dataFineEffettiva = mm + '-' + (parseInt(yyyy) + parseInt(c.durataContratto));
+             // Normalizza una data (ISO o MM-YYYY) in {mm, yyyy} numerici
+             function parseMmYyyy(val) {
+               if (!val) return null;
+               const d = new Date(val);
+               if (!isNaN(d.getTime())) return { mm: d.getMonth() + 1, yyyy: d.getFullYear() };
+               // formato MM-YYYY
+               const parts = val.split('-');
+               if (parts.length === 2) return { mm: parseInt(parts[0]), yyyy: parseInt(parts[1]) };
+               return null;
              }
-             const scadAnno = dataFineEffettiva ? parseInt(dataFineEffettiva.split('-')[1]) : null;
+             let dataFineDisplay = '—';
+             let scadAnno = null;
+             if (c.dataFine) {
+               const p = parseMmYyyy(c.dataFine);
+               if (p) { scadAnno = p.yyyy; dataFineDisplay = String(p.mm).padStart(2,'0') + '-' + p.yyyy; }
+             } else if (c.dataStipula && c.durataContratto) {
+               const p = parseMmYyyy(c.dataStipula);
+               if (p) { scadAnno = p.yyyy + parseInt(c.durataContratto); dataFineDisplay = String(p.mm).padStart(2,'0') + '-' + scadAnno; }
+             }
              const scadClass = scadAnno && scadAnno <= annoCorrente ? 'scad-vicina' : 'scad-ok';
           %>
           <tr class="contratto-row"
@@ -326,8 +339,8 @@
             <td style="text-align:right;"><%= c.valoreGiocatore ? parseFloat(c.valoreGiocatore).toFixed(1) : '—' %></td>
             <td style="text-align:right;"><%= c.importoOperazione ? parseFloat(c.importoOperazione).toFixed(2) : '—' %></td>
             <td style="text-align:right;"><%= c.prezzoAcquisto ? parseFloat(c.prezzoAcquisto).toFixed(2) : '—' %></td>
-            <td><%= c.dataStipula %></td>
-            <td class="<%= scadClass %>"><%= dataFineEffettiva || '—' %></td>
+            <td><%= fmtData(c.dataStipula) %></td>
+            <td class="<%= scadClass %>"><%= dataFineDisplay %></td>
             <td style="text-align:center;"><%= c.durataContratto %></td>
             <td style="text-align:center;"><%= c.giocatore.eta != null ? c.giocatore.eta : '—' %></td>
             <td style="color:var(--gray-700);"><%= c.provenienza || '—' %></td>
@@ -531,8 +544,8 @@
       setSelectVal('d-durata',     d.durata);
       document.getElementById('d-provenienza').value = d.provenienza || '';
       document.getElementById('d-destinazione').value = d.destinazione || '';
-      document.getElementById('d-stipula').value  = d.dataStipula;
-      document.getElementById('d-datafine').value = d.dataFine;
+      document.getElementById('d-stipula').value  = isoToMmYyyy(d.dataStipula);
+      document.getElementById('d-datafine').value = isoToMmYyyy(d.dataFine);
       document.getElementById('d-valore').value   = d.valore;
       document.getElementById('d-importo').value  = d.importo;
 
@@ -553,6 +566,33 @@
       document.getElementById('drawer-overlay').classList.remove('open');
       document.body.style.overflow = '';
     }
+
+    // Converte ISO timestamp o stringa qualsiasi in MM-YYYY
+    function isoToMmYyyy(val) {
+      if (!val) return '';
+      const d = new Date(val);
+      if (!isNaN(d.getTime())) {
+        return String(d.getMonth() + 1).padStart(2, '0') + '-' + d.getFullYear();
+      }
+      // già MM-YYYY
+      return val;
+    }
+
+    // Ricalcola data fine da stipula + durata
+    function ricalcolaDataFine() {
+      const stipula = document.getElementById('d-stipula').value.trim();
+      const durata  = parseInt(document.getElementById('d-durata').value);
+      if (!stipula || !durata) return;
+      const parts = stipula.split('-');
+      if (parts.length !== 2) return;
+      const mm   = parts[0].padStart(2, '0');
+      const yyyy = parseInt(parts[1]);
+      if (isNaN(yyyy)) return;
+      document.getElementById('d-datafine').value = mm + '-' + (yyyy + durata);
+    }
+
+    document.getElementById('d-durata').addEventListener('change', ricalcolaDataFine);
+    document.getElementById('d-stipula').addEventListener('change', ricalcolaDataFine);
 
     function setSelectVal(id, val) {
       const sel = document.getElementById(id);

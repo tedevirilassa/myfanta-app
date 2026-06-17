@@ -95,8 +95,8 @@
             <br>
             <span class="card-meta">
               Valore TM: <%= Number(t.valoreRiferimento).toFixed(2) %> M
-              &middot; Ricevuta il <%= new Date(t.createdAt).toLocaleDateString('it-IT') %>
-              <% if (t.scadenzaAt) { %> &middot; Scade il <%= new Date(t.scadenzaAt).toLocaleDateString('it-IT') %><% } %>
+              &middot; Ricevuta il <%= fmtData(t.createdAt) %>
+              <% if (t.scadenzaAt) { %> &middot; Scade il <%= fmtData(t.scadenzaAt) %><% } %>
               <% if (t.dataDecorrenza) { %> &middot; Decorrenza: <strong><%= t.dataDecorrenza %></strong><% } %>
             </span>
             <% if (t.anniContrattoProposti || t.categoriaProposta) { %>
@@ -136,7 +136,7 @@
             <br>
             <span class="card-meta">
               Valore TM: <%= Number(t.valoreRiferimento).toFixed(2) %> M
-              &middot; Inviata il <%= new Date(t.createdAt).toLocaleDateString('it-IT') %>
+              &middot; Inviata il <%= fmtData(t.createdAt) %>
               <% if (t.dataDecorrenza) { %> &middot; Decorrenza: <strong><%= t.dataDecorrenza %></strong><% } %>
             </span>
             <% if (t.anniContrattoProposti || t.categoriaProposta) { %>

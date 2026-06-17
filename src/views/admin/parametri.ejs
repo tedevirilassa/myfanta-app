@@ -448,7 +448,7 @@
             </div>
             <div class="cal-card-desc">Erogazione crediti ai presidenti a inizio stagione.</div>
             <% if (premiInizioErogato) { %>
-              <span class="cal-status done">✔ Erogato il <%= new Date(premiInizioErogato.createdAt).toLocaleDateString('it-IT') %></span>
+              <span class="cal-status done">✔ Erogato il <%= fmtData(premiInizioErogato.createdAt) %></span>
             <% } else { %>
               <span class="cal-status closed">○ Non ancora erogato</span>
             <% } %>
@@ -465,7 +465,7 @@
             </div>
             <div class="cal-card-desc">Erogazione crediti ai presidenti nella sessione invernale.</div>
             <% if (premiGennaioErogato) { %>
-              <span class="cal-status done">✔ Erogato il <%= new Date(premiGennaioErogato.createdAt).toLocaleDateString('it-IT') %></span>
+              <span class="cal-status done">✔ Erogato il <%= fmtData(premiGennaioErogato.createdAt) %></span>
             <% } else { %>
               <span class="cal-status closed">○ Non ancora erogato</span>
             <% } %>
@@ -515,7 +515,7 @@
             </div>
             <div class="cal-card-desc">Scraping quotazioni da Transfermarkt per tutte le squadre di Serie A.</div>
             <% if (ultimaQuotazione) { %>
-              <span class="cal-status done">Ultimo sync: <%= new Date(ultimaQuotazione).toLocaleDateString('it-IT') %></span>
+              <span class="cal-status done">Ultimo sync: <%= fmtData(ultimaQuotazione) %></span>
             <% } else { %>
               <span class="cal-status closed">○ Mai eseguito</span>
             <% } %>

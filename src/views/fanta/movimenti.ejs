@@ -132,7 +132,7 @@
             <td>
               <%
                 const d = new Date(r.createdAt);
-                const dateStr = d.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: '2-digit' });
+                const dateStr = fmtData(r.createdAt);
                 const timeStr = d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
               %>
               <div class="ts-date"><%= dateStr %></div>

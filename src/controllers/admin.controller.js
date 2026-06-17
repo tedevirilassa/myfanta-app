@@ -1647,7 +1647,10 @@ async function listContrattiRiepilogo(req, res) {
   for (const c of contratti) {
     valoreTotal += parseFloat(c.valoreGiocatore || 0);
     if (c.dataFine) {
-      const anno = parseInt(c.dataFine.split("-")[1]);
+      const d = new Date(c.dataFine);
+      const anno = isNaN(d.getTime())
+        ? parseInt((c.dataFine.split("-")[1] || "0"))   // fallback MM-YYYY
+        : d.getFullYear();
       if (anno <= annoCorrente) scadenzaVicina++;
     }
   }
@@ -2507,6 +2510,27 @@ async function saveEditContratto(req, res) {
   const valore  = valoreGiocatore  ? parseFloat(valoreGiocatore)  : null;
   const importo = importoOperazione ? parseFloat(importoOperazione) : null;
 
+  // Converte MM-YYYY in ISO timestamp (già ISO lo lascia invariato)
+  function mmYyyyToIso(val, lastDay = false) {
+    if (!val) return null;
+    const d = new Date(val);
+    if (!isNaN(d.getTime())) return d.toISOString(); // già ISO
+    const parts = val.trim().split("-");
+    if (parts.length !== 2) return null;
+    const mm = parseInt(parts[0], 10);
+    const yyyy = parseInt(parts[1], 10);
+    if (isNaN(mm) || isNaN(yyyy)) return null;
+    if (lastDay) {
+      // ultimo giorno del mese, mezzogiorno UTC
+      return new Date(Date.UTC(yyyy, mm, 0, 12, 0, 0)).toISOString();
+    }
+    // primo giorno del mese, mezzogiorno UTC
+    return new Date(Date.UTC(yyyy, mm - 1, 1, 12, 0, 0)).toISOString();
+  }
+
+  const dataStipulaIso = mmYyyyToIso(dataStipula, false);
+  const dataFineIso    = dataFine ? mmYyyyToIso(dataFine, true) : null;
+
   // Leggi stato prima della modifica
   const contrattoPre = await prisma.contratto.findUnique({
     where: { id },
@@ -2519,9 +2543,9 @@ async function saveEditContratto(req, res) {
     data: {
       tipo,
       clausola:          clausola || null,
-      dataStipula:       dataStipula.trim(),
+      dataStipula:       dataStipulaIso,
       durataContratto:   durata,
-      dataFine:          dataFine ? dataFine.trim() : null,
+      dataFine:          dataFineIso,
       valoreGiocatore:   Number.isFinite(valore)  ? valore  : null,
       importoOperazione: Number.isFinite(importo) ? importo : null,
       provenienza:       provenienza || null,
@@ -2545,9 +2569,9 @@ async function saveEditContratto(req, res) {
       stato_successivo: {
         tipo,
         clausola:          clausola || null,
-        dataStipula:       dataStipula.trim(),
+        dataStipula:       dataStipulaIso,
         durataContratto:   durata,
-        dataFine:          dataFine ? dataFine.trim() : null,
+        dataFine:          dataFineIso,
         valoreGiocatore:   Number.isFinite(valore)  ? valore  : null,
         importoOperazione: Number.isFinite(importo) ? importo : null,
         provenienza:       provenienza || null,
@@ -2567,9 +2591,9 @@ async function saveEditContratto(req, res) {
       dopo: {
         tipo,
         clausola:          clausola || null,
-        dataStipula:       dataStipula.trim(),
+        dataStipula:       dataStipulaIso,
         durataContratto:   durata,
-        dataFine:          dataFine ? dataFine.trim() : null,
+        dataFine:          dataFineIso,
         valoreGiocatore:   Number.isFinite(valore)  ? valore  : null,
         importoOperazione: Number.isFinite(importo) ? importo : null,
         provenienza:       provenienza || null,

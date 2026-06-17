@@ -184,7 +184,7 @@
           <dt>Cambio pwd</dt>
           <dd style="color:<%= u.mustChangePassword ? '#b45309' : '#64748b' %>;"><%= u.mustChangePassword ? 'Richiesto' : 'No' %></dd>
           <dt>Creato il</dt>
-          <dd><%= u.createdAt.toLocaleDateString('it-IT') %></dd>
+          <dd><%= fmtData(u.createdAt) %></dd>
         </dl>
 
         <div class="user-card-actions">
