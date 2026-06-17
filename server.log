@@ -1,0 +1,3 @@
+◇ injected env (13) from .env // tip: ⌘ suppress logs { quiet: true }
+◇ injected env (0) from .env // tip: ⌁ auth for agents [www.vestauth.com]
+✅ [pid=6820] Server avviato sulla porta 3000 {"address":"::","family":"IPv6","port":3000}

@@ -1,0 +1,55 @@
+showRosaDettaglio error: 
+Invalid `prisma.fantaTeam.findUnique()` invocation:
+
+
+The column `(not available)` does not exist in the current database.
+showRose error: 
+Invalid `prisma.fantaTeam.findMany()` invocation:
+
+
+The column `(not available)` does not exist in the current database.
+showClassifica error: 
+Invalid `prisma.situazioneFinanziaria.findMany()` invocation:
+
+
+The column `(not available)` does not exist in the current database.
+showDashboard error: 
+Invalid `prisma.situazioneFinanziaria.findFirst()` invocation:
+
+
+The column `(not available)` does not exist in the current database.
+showRosaDettaglio error: 
+Invalid `prisma.fantaTeam.findUnique()` invocation:
+
+
+The column `(not available)` does not exist in the current database.
+showRose error: 
+Invalid `prisma.fantaTeam.findMany()` invocation:
+
+
+The column `(not available)` does not exist in the current database.
+showDashboard error: 
+Invalid `prisma.situazioneFinanziaria.findFirst()` invocation:
+
+
+The column `(not available)` does not exist in the current database.
+showClassifica error: 
+Invalid `prisma.situazioneFinanziaria.findMany()` invocation:
+
+
+The column `(not available)` does not exist in the current database.
+showClassifica error: 
+Invalid `prisma.situazioneFinanziaria.findMany()` invocation:
+
+
+The column `(not available)` does not exist in the current database.
+showRose error: 
+Invalid `prisma.fantaTeam.findMany()` invocation:
+
+
+The column `(not available)` does not exist in the current database.
+showClassifica error: 
+Invalid `prisma.situazioneFinanziaria.findMany()` invocation:
+
+
+The column `(not available)` does not exist in the current database.
