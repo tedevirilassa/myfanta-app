@@ -72,32 +72,24 @@ if ($status) {
     }
 }
 
-# 2. Aggiorna il branch base da upstream (se online) - silenzioso se offline
-Write-Host "[1/4] Checkout su '$BaseBranch'..." -ForegroundColor Green
+# 2. Checkout sul branch base (tutto locale, nessun pull)
+Write-Host "[1/3] Checkout su '$BaseBranch'..." -ForegroundColor Green
 git checkout $BaseBranch
 if ($LASTEXITCODE -ne 0) { Write-Host "ERRORE: impossibile spostarsi su '$BaseBranch'." -ForegroundColor Red; exit 1 }
 
-Write-Host "[1/4] Provo a sincronizzare '$BaseBranch' da upstream (skippato se offline)..." -ForegroundColor DarkGray
-$pullResult = git pull upstream $BaseBranch 2>&1
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "  [skip] Pull da upstream non riuscito (probabilmente offline) - ok." -ForegroundColor DarkGray
-} else {
-    Write-Host "  [ok] '$BaseBranch' aggiornato da upstream." -ForegroundColor DarkGray
-}
-
 # 3. Crea branch di backup (snapshot di main in questo momento)
-Write-Host "[2/4] Creo branch di backup '$backupBranch'..." -ForegroundColor Green
+Write-Host "[2/3] Creo branch di backup '$backupBranch'..." -ForegroundColor Green
 git branch $backupBranch
 if ($LASTEXITCODE -ne 0) { Write-Host "ERRORE: impossibile creare il branch di backup." -ForegroundColor Red; exit 1 }
 
 # 4. Crea branch di lavoro
-Write-Host "[3/4] Creo branch di lavoro '$workBranch'..." -ForegroundColor Green
+Write-Host "[3/3] Creo branch di lavoro '$workBranch'..." -ForegroundColor Green
 git checkout -b $workBranch
 if ($LASTEXITCODE -ne 0) { Write-Host "ERRORE: impossibile creare il branch di lavoro." -ForegroundColor Red; exit 1 }
 
 # 5. Push del backup su upstream (opzionale)
 if ($PushBackup) {
-    Write-Host "[4/4] Push del backup su upstream..." -ForegroundColor Green
+    Write-Host "Push del backup su upstream..." -ForegroundColor Green
     git push upstream $backupBranch
     if ($LASTEXITCODE -ne 0) { Write-Host "[WARN] Push del backup fallito." -ForegroundColor Yellow }
 } else {

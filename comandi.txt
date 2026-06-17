@@ -1,26 +1,82 @@
-npm run prod:deploy-install
-sync codice DEV → fantasserver (SSH+SFTP) + npm ci + prisma generate
+===============================================================================
+ FANTAPROD - COMANDI UTILI
+===============================================================================
 
-npm run prod:deploy
-sync solo codice (senza npm ci)
+-------------------------------------------------------------------------------
+ GIT TASK (flusso offline su fantaserver)
+-------------------------------------------------------------------------------
 
-npm run prod:deploy-dry
-mostra cosa verrebbe copiato senza scrivere
+Il codice vive su fantaserver in locale.
+Il remote "upstream" punta a: https://github.com/tedevirilassa/myfanta-app
+Il push su upstream è SEMPRE opzionale e manuale.
 
-npm run prod:migrate-and-sync
-applica migration + sync dati DB locale → fantasserver (via SSH tunnel)
+--- APRIRE UN TASK ---
 
-npm run prod:sync
-sync solo dati DB (senza migration)
+  .\scripts\git-open-task.ps1 -TaskName <nome>
 
-npm run prod:migrate
-solo migration, niente sync dati
+  Cosa fa:
+    - Tenta git pull upstream main (silenzioso se offline)
+    - Crea branch  backup/YYYY-MM-DD_<nome>   (snapshot di main)
+    - Crea branch  task/<nome>  e si sposta su di esso
 
-npm run dev
-avvia il sito in locale
+  Opzioni:
+    -BaseBranch <branch>   Branch di partenza (default: main)
+    -PushBackup            Salva anche il backup su upstream
 
-npm run db:backup
-backup DB locale
+  Esempi:
+    .\scripts\git-open-task.ps1 -TaskName fix-contratti
+    .\scripts\git-open-task.ps1 -TaskName feature-rinnovi -PushBackup
 
-npm run db:backup-remote
-backup del DB su fantasserver
+--- LAVORARE SUL TASK ---
+
+  git add -A
+  git commit -m "descrizione"
+  (ripetere quanto serve)
+
+--- CHIUDERE UN TASK (merge in main) ---
+
+  .\scripts\git-close-task.ps1 -TaskName <nome>
+
+  Cosa fa:
+    - Merge --no-ff di task/<nome> in main
+    - Elimina il branch task/<nome>
+    - Mantiene il branch backup/*  (storico locale)
+    - NON fa push (tutto rimane su fantaserver)
+
+  Opzioni:
+    -Push                         Fa anche git push upstream main dopo il merge
+    -SquashMessage "testo"        Merge squash: tutti i commit -> 1 solo commit
+    -KeepBranch                   Non elimina il branch task/<nome>
+    -BaseBranch <branch>          Branch di destinazione (default: main)
+
+  Esempi:
+    .\scripts\git-close-task.ps1 -TaskName fix-contratti
+   
+--- PUSH MANUALE SU UPSTREAM ---
+
+  git push upstream main
+
+--- BRANCH CONVENZIONI ---
+
+  main                          branch principale di lavoro
+  task/<nome>                   branch di lavoro per un task
+  backup/YYYY-MM-DD_<nome>      snapshot di main al momento dell'apertura del task
+
+--- VEDERE BACKUPS LOCALI ---
+
+  git branch --list "backup/*"
+
+===============================================================================
+ DATABASE / SERVER
+===============================================================================
+
+  # Avvia server in sviluppo
+  npm run dev
+
+  # Backup DB locale
+  node scripts/backup-db.js
+
+  # Backup codice
+  node scripts/backup-code.js
+
+===============================================================================
