@@ -87,9 +87,6 @@
       const nRosa = rinnovi.length + confermati.length;
       const nRinnovi = rinnovi.length;
       const nSvincoli = svincoliBocciati.length + svincoliNaturali.length;
-      const ruoliCount = { P: 0, D: 0, C: 0, A: 0 };
-      [...rinnovi.map(r => r.giocatore), ...confermati.map(c => c.giocatore)]
-        .forEach(g => { if (g && g.ruolo) ruoliCount[g.ruolo] = (ruoliCount[g.ruolo] || 0) + 1; });
     %>
     <div class="summary-grid">
       <div class="summary-card">
@@ -109,8 +106,12 @@
         <div class="sl">Stipendi totali</div>
       </div>
       <div class="summary-card" style="border-top-color:#6366f1;">
-        <div class="sv"><%= ruoliCount.P %>P · <%= ruoliCount.D %>D · <%= ruoliCount.C %>C · <%= ruoliCount.A %>A</div>
-        <div class="sl">Distribuzione ruoli</div>
+        <div class="sv" style="color:#6366f1;"><%= salaryCap !== null ? salaryCap.toFixed(2) + ' M' : '—' %></div>
+        <div class="sl">Salary cap rinnovi</div>
+      </div>
+      <div class="summary-card" style="border-top-color:#0ea5e9;">
+        <div class="sv" style="color:#0369a1;"><%= stipendiRinnovi.toFixed(2) %> M</div>
+        <div class="sl">Stipendi rinnovati</div>
       </div>
     </div>
 
@@ -172,6 +173,27 @@
             </td>
           </tr>
           <% }); %>
+          <% svincoliBocciati.forEach(function(b) {
+               var bg = b.giocatore || {};
+          %>
+          <tr style="opacity:0.55;">
+            <td>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span class="ruolo-badge rb-<%= bg.ruolo || 'A' %>"><%= bg.ruolo || '?' %></span>
+                <div>
+                  <div class="gname" style="text-decoration:line-through;color:var(--gray-400);"><%= bg.nome || '—' %></div>
+                  <div class="gmeta"><%= bg.squadra || '' %></div>
+                </div>
+              </div>
+            </td>
+            <td><span class="stip-old"><%= b.stipendioProposto !== null && b.stipendioProposto !== undefined ? Number(b.stipendioProposto).toFixed(2) + ' M' : '—' %></span></td>
+            <td class="arrow-cell" style="color:#ef4444;">✕</td>
+            <td><span style="color:#ef4444;font-weight:700;text-decoration:line-through;"><%= b.stipendioProposto !== null && b.stipendioProposto !== undefined ? Number(b.stipendioProposto).toFixed(2) + ' M' : '—' %></span></td>
+            <td class="hide-mobile">—</td>
+            <td class="hide-mobile">—</td>
+            <td class="hide-mobile"><span style="font-size:.7rem;color:#ef4444;font-weight:700;">cap esaurito</span></td>
+          </tr>
+          <% }); %>
         </tbody>
       </table>
       </div>
@@ -181,7 +203,7 @@
     <!-- ── SVINCOLI ── -->
     <div class="section-block">
       <div class="section-header">
-        <h2>❌ Svincolati</h2>
+        <h2>❌ Contratti Scaduti</h2>
         <span class="count-badge red"><%= svincoliBocciati.length + svincoliNaturali.length %></span>
       </div>
       <% if (svincoliBocciati.length === 0 && svincoliNaturali.length === 0) { %>
@@ -199,10 +221,11 @@
         </thead>
         <tbody>
           <%
-            const tuttiSvincoli = [
-              ...svincoliBocciati.map(s => Object.assign({}, s, { _motivo: 'rinnovo-bocciato' })),
-              ...svincoliNaturali.map(s => Object.assign({}, s, { _motivo: 'scadenza-naturale' })),
-            ];
+            var tuttiSvincoli = svincoliBocciati.map(function(s) {
+              return Object.assign({}, s, { _motivo: 'rinnovo-bocciato' });
+            }).concat(svincoliNaturali.map(function(s) {
+              return Object.assign({}, s, { _motivo: 'scadenza-naturale' });
+            }));
             tuttiSvincoli.sort(function(a, b) {
               const ro = { P: 0, D: 1, C: 2, A: 3 };
               const ra = (a.giocatore && ro[a.giocatore.ruolo]) !== undefined ? ro[a.giocatore.ruolo] : 4;
@@ -291,6 +314,8 @@
       </div>
       <% } %>
     </div>
+
+    <% } %>
   </div>
 </body>
 </html>

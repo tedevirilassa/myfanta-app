@@ -682,14 +682,14 @@ async function showRinnoviCheck(req, res) {
     return res.render("fanta/rinnovi-check", {
       currentUser: req.user, team: null,
       rinnovi: [], svincoliBocciati: [], svincoliNaturali: [], confermati: [],
-      batchDate: null, totaleStipendi: 0, params,
+      batchDate: null, totaleStipendi: 0, stipendiRinnovi: 0, salaryCap: null, params,
     });
   }
 
   // Tutti i contratti del team (validi e non)
   const allContracts = await prisma.contratto.findMany({
     where: { fantaTeamId: team.id },
-    include: { giocatore: { select: { id: true, nome: true, ruolo: true, squadra: true } } },
+    include: { giocatore: { select: { id: true, nome: true, ruolo: true, squadra: true, valore: true } } },
   });
   const allIds = allContracts.map((c) => c.id);
   const contractMap = {};
@@ -753,11 +753,15 @@ async function showRinnoviCheck(req, res) {
   // Svincoli
   const svincoliBocciati = [];
   const svincoliNaturali = [];
+  const stipPct = parseFloat(params.stipendio_percentuale || "0.10");
   for (const [oldId, info] of Object.entries(svincoliMap)) {
     const c = contractMap[parseInt(oldId, 10)];
+    const valore = c && c.giocatore && c.giocatore.valore ? Number(c.giocatore.valore) : null;
+    const stipendioProposto = valore !== null ? Math.round(valore * stipPct * 100) / 100 : null;
     const item = {
-      giocatore:   c && c.giocatore,
-      contrattoId: parseInt(oldId, 10),
+      giocatore:        c && c.giocatore,
+      contrattoId:      parseInt(oldId, 10),
+      stipendioProposto,
       tipo:        c && c.tipo,
       stipendio:   info.stipendio !== null ? info.stipendio
                      : (c && c.importoOperazione ? Number(c.importoOperazione) : null),
@@ -789,10 +793,33 @@ async function showRinnoviCheck(req, res) {
   const validContracts = allContracts.filter((c) => c.valido);
   const totaleStipendi = validContracts.reduce((sum, c) => sum + (c.importoOperazione ? Number(c.importoOperazione) : 0), 0);
 
+  // Stipendi aggiornati dei soli rinnovi effettuati
+  const stipendiRinnovi = rinnovi.reduce((sum, r) => sum + (r.nuovoStipendio !== null && r.nuovoStipendio !== undefined ? Number(r.nuovoStipendio) : 0), 0);
+
+  // Salary cap: legge il valore effettivamente usato dalla finalizzazione.
+  // Priorità: 1) parametro storico manuale, 2) motivoStato proposte APPROVED
+  let salaryCap = null;
+  if (params.rinnovi_salary_cap_storico) {
+    const v = parseFloat(params.rinnovi_salary_cap_storico);
+    if (!isNaN(v) && v > 0) salaryCap = v;
+  }
+  if (salaryCap === null) {
+    const propApprovata = await prisma.propostaRinnovo.findFirst({
+      where: { fantaTeamId: team.id, status: "APPROVED" },
+      select: { motivoStato: true },
+    });
+    if (propApprovata && propApprovata.motivoStato) {
+      const capMatch = propApprovata.motivoStato.match(/totale impegnato [\d.]+\/([\d.]+)/);
+      if (capMatch) salaryCap = parseFloat(capMatch[1]);
+    }
+  }
+
   res.render("fanta/rinnovi-check", {
     currentUser: req.user,
     team, rinnovi, svincoliBocciati, svincoliNaturali, confermati,
-    batchDate, totaleStipendi: Math.round(totaleStipendi * 100) / 100, params,
+    batchDate, totaleStipendi: Math.round(totaleStipendi * 100) / 100,
+    stipendiRinnovi: Math.round(stipendiRinnovi * 100) / 100,
+    salaryCap, params,
   });
 }
 
