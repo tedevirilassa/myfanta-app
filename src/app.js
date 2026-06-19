@@ -8,12 +8,14 @@ const morgan = require("morgan");
 const cookieParser = require("cookie-parser");
 
 // Routes
-const healthRoutes = require("./routes/health");
-const authRoutes = require("./routes/auth");
-const adminRoutes = require("./routes/admin");
-const fantaRoutes = require("./routes/fanta");
-const profileRoutes = require("./routes/profile");
-const mercatoRoutes = require("./routes/mercato");
+const healthRoutes     = require("./routes/health");
+const authRoutes       = require("./routes/auth");
+const adminRoutes      = require("./routes/admin");
+const fantaRoutes      = require("./routes/fanta");
+const profileRoutes    = require("./routes/profile");
+const mercatoRoutes    = require("./routes/mercato");
+const nominationRoutes  = require("./routes/nomination");
+const offertaAstaRoutes = require("./routes/offerta-asta");
 
 // Controllers
 const fantaCtrl = require("./controllers/fanta.controller");
@@ -79,6 +81,8 @@ app.use("/admin", adminRoutes);
 app.use("/fanta", fantaRoutes);
 app.use("/profilo", profileRoutes);
 app.use("/mercato", mercatoRoutes);
+app.use("/api/nominations",  nominationRoutes);
+app.use("/api/offerte-asta", offertaAstaRoutes);
 app.use("/health", healthRoutes);
 
 /**

@@ -4,6 +4,7 @@ const router  = express.Router();
 const { requireAuth } = require("../middleware/auth.middleware");
 const ctrl = require("../controllers/fanta.controller");
 const rinnoviCtrl = require("../controllers/rinnovi.controller");
+const nominationCtrl = require("../controllers/nomination.controller");
 
 router.use(requireAuth);
 
@@ -27,6 +28,9 @@ router.get("/rinnovi/pubblico",         rinnoviCtrl.showRinnoviPubblico);
 router.post("/rinnovi/proposte",        rinnoviCtrl.createProposta);
 router.post("/rinnovi/proposte/:id/delete", rinnoviCtrl.deleteProposta);
 router.post("/rinnovi/proposte/ordina", express.json(), rinnoviCtrl.reorderProposte);
+
+// Nominations page
+router.get("/nominations", nominationCtrl.showMieNominations);
 
 // redirect di default
 router.get("/", (req, res) => res.redirect("/fanta/classifica"));

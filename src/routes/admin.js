@@ -91,6 +91,7 @@ router.post("/parametri/serie-a-teams", ctrl.saveSerieATeams);
 router.post("/parametri/serie-a-catalogo/add", ctrl.addSerieATeam);
 router.post("/parametri/serie-a-catalogo/remove", ctrl.removeSerieATeam);
 router.post("/parametri/init-ruoli-tm", ctrl.initRuoliTM);
+router.post("/parametri/nomination-calendario", ctrl.saveNominationCalendario);
 router.post("/parametri/:id", ctrl.saveParametro);
 router.get("/rosa", ctrl.listRosa);
 router.get("/rosa/:fantaTeamId", ctrl.showRosa);

@@ -21,6 +21,8 @@ model User {
   invitedBy          User?      @relation("UserInvites", fields: [invitedById], references: [id])
   invitees           User[]     @relation("UserInvites")
   logs               Log[]
+  nominations        Nomination[]
+  offerteAsta        OffertaAsta[]
 
   @@map("fantapresidenti")
 }
@@ -38,6 +40,7 @@ model FantaTeam {
   propostaRinnovi       PropostaRinnovo[]
   trattativeMittente    TrattativaMercato[]      @relation("TrattativeMittente")
   trattativeRicevente   TrattativaMercato[]      @relation("TrattativeRicevente")
+  offerteAsta           OffertaAsta[]
 
   @@map("fanta_teams")
 }
@@ -63,25 +66,28 @@ model SituazioneFinanziaria {
 }
 
 model Giocatore {
-  id              Int         @id @default(autoincrement())
+  id              Int                @id @default(autoincrement())
   nome            String
   ruoloEsteso     String?
-  ruolo           String      @db.Char(1)
+  ruolo           String             @db.Char(1)
   squadra         String?
   eta             Int?
   anniContratto   Int?
-  valore          Decimal?    @db.Decimal(10, 2)
+  valore          Decimal?           @db.Decimal(10, 2)
   dataNascita     DateTime?
   nazionalita     String?
-  transfermarktId String?     @unique
-  active          Boolean     @default(true)
-  createdAt       DateTime    @default(now())
-  updatedAt       DateTime    @updatedAt
+  transfermarktId String?            @unique
+  active          Boolean            @default(true)
+  availability    PlayerAvailability @default(available)
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
   contratti       Contratto[]
   rosaGiocatori   RosaGiocatore[]
   quotazioni      Quotazione[]
   propostaRinnovi PropostaRinnovo[]
   trattative      TrattativaMercato[]
+  nominations     Nomination[]
+  offerteAsta     OffertaAsta[]
 
   @@map("giocatori")
 }
@@ -288,4 +294,50 @@ model PropostaRinnovo {
   @@unique([fantaTeamId, ordinePriorita])
   @@index([fantaTeamId, ordinePriorita])
   @@map("proposte_rinnovo")
+}
+
+// ─── Nominations ──────────────────────────────────────────────────────────────
+
+enum PlayerAvailability {
+  available
+  nominated
+}
+
+enum NominationStatus {
+  PENDING
+  CANCELLED
+}
+
+model Nomination {
+  id          Int              @id @default(autoincrement())
+  giocatoreId Int
+  userId      Int
+  auctionDate DateTime
+  createdAt   DateTime         @default(now())
+  status      NominationStatus @default(PENDING)
+  giocatore   Giocatore        @relation(fields: [giocatoreId], references: [id])
+  user        User             @relation(fields: [userId], references: [id])
+
+  @@index([userId, auctionDate])
+  @@map("nominations")
+}
+
+// ─── Offerte Asta ─────────────────────────────────────────────────────────────
+
+model OffertaAsta {
+  id          Int       @id @default(autoincrement())
+  giocatoreId Int
+  userId      Int
+  fantaTeamId Int
+  importo     Decimal   @db.Decimal(10, 2)
+  auctionDate DateTime
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  giocatore   Giocatore @relation(fields: [giocatoreId], references: [id])
+  user        User      @relation(fields: [userId], references: [id])
+  fantaTeam   FantaTeam @relation(fields: [fantaTeamId], references: [id])
+
+  @@unique([giocatoreId, userId, auctionDate])
+  @@index([auctionDate])
+  @@map("offerte_asta")
 }

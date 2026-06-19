@@ -4,6 +4,7 @@ const authService = require("../services/auth.service");
 const { logAction, sfRollbackSQL } = require("../services/log.service");
 const { cleanNickname } = require("../lib/sanitize");
 const parametriService = require("../services/parametri.service");
+const { isNominationWindowOpen } = require("../utils/nomination");
 const { syncQuotazioni: runSyncQuotazioni } = require("../services/sync-quotazioni.service");
 const { scrapeSerieA, SERIE_A_TEAMS, scrapeSquadFromBrowser, createBrowser, slugifyRuolo } = require("../services/transfermarkt.service");
 const { spawn } = require("child_process");
@@ -1035,6 +1036,42 @@ async function saveCalendarioDate(req, res) {
   res.redirect("/admin/parametri?calsaved=1");
 }
 
+// ── POST /admin/parametri/nomination-calendario ────────────────────────────────
+async function saveNominationCalendario(req, res) {
+  const gVal = parseInt(req.body.astaGiorno,  10);
+  const oVal = parseInt(req.body.oraChiusura, 10);
+  const mVal = parseInt(req.body.maxPerAsta,  10);
+
+  if (isNaN(gVal) || gVal < 0 || gVal > 6)
+    return res.redirect("/admin/parametri?error=" + encodeURIComponent("Giorno asta non valido (0–6)."));
+  if (isNaN(oVal) || oVal < 0 || oVal > 23)
+    return res.redirect("/admin/parametri?error=" + encodeURIComponent("Ora chiusura non valida (0–23)."));
+  if (isNaN(mVal) || mVal < 1 || mVal > 10)
+    return res.redirect("/admin/parametri?error=" + encodeURIComponent("Max nomination non valido (1–10)."));
+
+  const upsert = (chiave, valore, descrizione) =>
+    prisma.parametro.upsert({
+      where:  { chiave },
+      update: { valore: String(valore) },
+      create: { chiave, valore: String(valore), descrizione },
+    });
+
+  await Promise.all([
+    upsert('nomination_asta_giorno',  gVal, 'Giorno della settimana in cui si svolge l\'asta (0=Dom, 1=Lun, …, 6=Sab)'),
+    upsert('nomination_ora_chiusura', oVal, 'Ora di chiusura nomination e apertura offerte (0–23)'),
+    upsert('nomination_max_per_asta', mVal, 'Numero massimo di nomination per presidente per sessione'),
+  ]);
+  parametriService.invalidateCache();
+
+  await logAction({
+    azione: "UPDATE", entita: "parametro", entitaId: null,
+    dettaglio: { tipo: "nomination-calendario", astaGiorno: gVal, oraChiusura: oVal, maxPerAsta: mVal },
+    adminId: req.user.id,
+  });
+
+  res.redirect("/admin/parametri?calsaved=1");
+}
+
 // ═══════════════════════════════════════════════════════════════════════════════
 // POST /admin/log/:id/rollback — Annulla l'operazione registrata nel log
 // Supporta tre formati di dettaglio:
@@ -1178,7 +1215,7 @@ async function rollbackLog(req, res) {
   }
 }
 
-module.exports = { listUsers, toggleActive, resetPassword, showInvite, inviteUser, showEditProfile, saveEditProfile, showPannello, inlineEditUser, runSeedGiocatori, showNuovoContratto, saveNuovoContratto, listContrattiRiepilogo, saveEditContratto, annullaContratto, listLog, rollbackLog, changeRole, createGiocatore, updateGiocatore, deleteGiocatore, deleteUser, assignFantaTeam, listSituazioneFinanziaria, assignFantaTeamToSituazione, adjustCrediti, saveUserFields, listParametri, saveParametro, saveSerieATeams, addSerieATeam, removeSerieATeam, initRuoliTM, listRosa, showRosa, saveRosa, syncQuotazioni, showSyncTransfermarkt, runScrapeTransfermarkt, importTransfermarkt, showPremi, savePremi, showPremiCombinati, showPremiClassifica, savePremiClassifica, showRealignRuoli, applyRealignRuoli, listSvincoliInattivi, approveSvincoliInattivi, startImpersonate, stopImpersonate, showCalendarioAzioni, saveCalendarioDate };
+module.exports = { listUsers, toggleActive, resetPassword, showInvite, inviteUser, showEditProfile, saveEditProfile, showPannello, inlineEditUser, runSeedGiocatori, showNuovoContratto, saveNuovoContratto, listContrattiRiepilogo, saveEditContratto, annullaContratto, listLog, rollbackLog, changeRole, createGiocatore, updateGiocatore, deleteGiocatore, deleteUser, assignFantaTeam, listSituazioneFinanziaria, assignFantaTeamToSituazione, adjustCrediti, saveUserFields, listParametri, saveParametro, saveSerieATeams, addSerieATeam, removeSerieATeam, initRuoliTM, listRosa, showRosa, saveRosa, syncQuotazioni, showSyncTransfermarkt, runScrapeTransfermarkt, importTransfermarkt, showPremi, savePremi, showPremiCombinati, showPremiClassifica, savePremiClassifica, showRealignRuoli, applyRealignRuoli, listSvincoliInattivi, approveSvincoliInattivi, startImpersonate, stopImpersonate, showCalendarioAzioni, saveCalendarioDate, saveNominationCalendario };
 
 // ── POST /admin/users/:id/impersonate ─────────────────────────────────────
 // Genera un JWT in cui `sub` = utente target e `impersonator` = admin reale.
@@ -2915,12 +2952,17 @@ async function listParametri(req, res) {
                 : null;
   const error = req.query.error ? decodeURIComponent(req.query.error) : null;
 
+  const nomAstaGiorno  = Number.isFinite(+params.nomination_asta_giorno)  ? +params.nomination_asta_giorno  : 1;
+  const nomOraChiusura = Number.isFinite(+params.nomination_ora_chiusura) ? +params.nomination_ora_chiusura : 23;
+  const nominationWindowOpen = isNominationWindowOpen(new Date(), nomAstaGiorno, nomOraChiusura);
+
   res.render("admin/parametri", {
     parametri, currentUser: req.user, message, error, allTeams, activeTeams, catalogo: resolvedCatalogo,
     params, stagione, stati,
     premiInizioErogato, premiGennaioErogato,
     proposteRinnovoPending, contrattiValidi,
     ultimaQuotazione: ultimaQuotazione ? ultimaQuotazione.createdAt : null,
+    nominationWindowOpen,
   });
 }
 

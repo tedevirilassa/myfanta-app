@@ -3,6 +3,7 @@ const sheets = require("../services/sheets.service");
 const prisma  = require("../lib/prisma");
 const parametriService = require("../services/parametri.service");
 const { getRemainingContractYears } = require("../utils/contractUtils");
+const { getNextAstaDay, isNominationWindowOpen } = require("../utils/nomination");
 
 async function showClassifica(req, res) {
   try {
@@ -322,8 +323,29 @@ async function showListaGiocatori(req, res) {
 
     const giocatori = await prisma.giocatore.findMany({
       orderBy: [{ ruolo: "asc" }, { nome: "asc" }],
-      include: { contratti: { select: { id: true } } },
+      include: { contratti: { where: { valido: true }, select: { id: true } } },
     });
+
+    // Nomination data for this user
+    const { astaGiorno, oraChiusura } = await parametriService.getCalendarioNomination();
+    const nextMonday = getNextAstaDay(new Date(), astaGiorno);
+    const windowOpen = isNominationWindowOpen(new Date(), astaGiorno, oraChiusura);
+    const mieNominations = req.user.fantaTeam
+      ? await prisma.nomination.findMany({
+          where: { userId: req.user.id, auctionDate: nextMonday, status: 'PENDING' },
+          include: { giocatore: { select: { nome: true, ruolo: true } } },
+          orderBy: { createdAt: "asc" },
+        })
+      : [];
+
+    // User's credits for budget check feedback
+    const sf = req.user.fantaTeam
+      ? await prisma.situazioneFinanziaria.findFirst({
+          where: { fantaTeamId: req.user.fantaTeam.id },
+          orderBy: { updatedAt: "desc" },
+        })
+      : null;
+    const userCrediti = sf ? Number(sf.crediti) : 0;
 
     // Date distinte disponibili nella tabella quotazioni
     const rawDates = await prisma.$queryRaw`
@@ -374,6 +396,10 @@ async function showListaGiocatori(req, res) {
       dateDisponibili,
       dataFiltro,
       valoriStorici,
+      nextMonday,
+      windowOpen,
+      mieNominations,
+      userCrediti,
     });
   } catch (err) {
     console.error("DB error:", err.message);
@@ -383,6 +409,7 @@ async function showListaGiocatori(req, res) {
       gSaved: false, gDeleted: false, gError: null,
       error: err.message,
       dateDisponibili: [], dataFiltro: null, valoriStorici: null,
+      nextMonday: null, windowOpen: false, mieNominations: [], userCrediti: 0,
     });
   }
 }
