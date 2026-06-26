@@ -2,12 +2,13 @@
 'use strict';
 
 const prisma = require('../lib/prisma');
+const { logAction } = require('../services/log.service');
 const { isOfferWindowOpen, getAuctionDayForOffers } = require('../utils/nomination');
 const parametriService = require('../services/parametri.service');
 
 // ── POST /api/offerte-asta ────────────────────────────────────────────────────
 async function createOfferta(req, res) {
-  const { giocatoreId, importo } = req.body;
+  const { giocatoreId, encryptedPayload, priorita } = req.body;
   const userId    = req.user.id;
   const fantaTeam = req.user.fantaTeam;
 
@@ -25,9 +26,8 @@ async function createOfferta(req, res) {
     return res.status(400).json({ error: 'INVALID_INPUT', message: 'giocatoreId non valido.' });
   }
 
-  const importoNum = parseFloat(importo);
-  if (isNaN(importoNum) || importoNum <= 0) {
-    return res.status(400).json({ error: 'INVALID_IMPORTO', message: 'Importo non valido (deve essere > 0).' });
+  if (!encryptedPayload || typeof encryptedPayload !== 'string' || !encryptedPayload.trim()) {
+    return res.status(400).json({ error: 'MISSING_PAYLOAD', message: 'Stringa cifrata mancante. Genera prima la stringa AES.' });
   }
 
   if (!fantaTeam) {
@@ -48,38 +48,41 @@ async function createOfferta(req, res) {
       });
     }
 
-    // Budget check
-    const sf = await prisma.situazioneFinanziaria.findFirst({
-      where:   { fantaTeamId: fantaTeam.id },
-      orderBy: { updatedAt: 'desc' },
+    // Verifica che il presidente non abbia già offerto in questa asta (nessun giocatore)
+    const anyExisting = await prisma.offertaAsta.findFirst({
+      where: { userId, auctionDate },
     });
-    if (!sf) {
-      return res.status(400).json({ error: 'NO_SF', message: 'Situazione finanziaria non disponibile.' });
-    }
-    if (importoNum > Number(sf.crediti)) {
+    if (anyExisting) {
       return res.status(409).json({
-        error:   'INSUFFICIENT_CREDITS',
-        message: `Crediti insufficienti: hai ${Number(sf.crediti).toFixed(2)} M disponibili.`,
+        error:   'ALREADY_OFFERED',
+        message: 'Hai già inviato le tue offerte per questa asta. Non è possibile modificarle.',
       });
     }
 
-    // Upsert: one offer per player per user per auction (can be updated while window is open)
-    const offerta = await prisma.offertaAsta.upsert({
-      where: {
-        giocatoreId_userId_auctionDate: { giocatoreId: gId, userId, auctionDate },
-      },
-      create: {
-        giocatoreId: gId,
+    const priNum = (priorita !== undefined && priorita !== null && priorita !== '') ? parseInt(priorita, 10) : null;
+    const offerta = await prisma.offertaAsta.create({
+      data: {
+        giocatoreId:      gId,
         userId,
-        fantaTeamId: fantaTeam.id,
-        importo:     importoNum,
+        fantaTeamId:      fantaTeam.id,
+        importo:          null,
+        encryptedPayload: encryptedPayload.trim(),
+        priorita:         isNaN(priNum) ? null : priNum,
         auctionDate,
       },
-      update: {
-        importo:   importoNum,
-        updatedAt: new Date(),
+    });
+
+    await logAction({
+      azione:    'CREATE',
+      entita:    'offerta_asta',
+      entitaId:  offerta.id,
+      adminId:   userId,
+      dettaglio: {
+        fantaTeam:        fantaTeam.nome,
+        fantaTeamId:      fantaTeam.id,
+        auctionDate,
+        encryptedPayload: encryptedPayload.trim(),
       },
-      include: { giocatore: { select: { nome: true } } },
     });
 
     return res.status(200).json({ ok: true, offerta });
@@ -90,4 +93,159 @@ async function createOfferta(req, res) {
   }
 }
 
-module.exports = { createOfferta };
+// ── DELETE /api/offerte-asta/:id/singola  (ADMIN only) ──────────────────────
+// Elimina solo la singola riga OffertaAsta indicata da :id.
+// Usato dall'admin nella fase reveal per rimuovere una specifica offerta rivelata
+// senza cancellare le altre offerte dello stesso presidente per l'asta.
+async function deleteOffertaSingola(req, res) {
+  if (req.user.role !== 'ADMIN') {
+    return res.status(403).json({ error: 'FORBIDDEN', message: 'Solo gli amministratori possono rimuovere offerte.' });
+  }
+
+  const offertaId = parseInt(req.params.id, 10);
+  if (isNaN(offertaId)) {
+    return res.status(400).json({ error: 'INVALID_INPUT', message: 'ID offerta non valido.' });
+  }
+
+  try {
+    const offerta = await prisma.offertaAsta.findUnique({
+      where:   { id: offertaId },
+      include: {
+        user:      { include: { fantaTeam: { select: { nome: true } } } },
+        giocatore: { select: { nome: true } },
+      },
+    });
+    if (!offerta) {
+      return res.status(404).json({ error: 'NOT_FOUND', message: 'Offerta non trovata.' });
+    }
+
+    await prisma.offertaAsta.delete({ where: { id: offertaId } });
+
+    await logAction({
+      azione:    'DELETE',
+      entita:    'offerta_asta',
+      entitaId:  offertaId,
+      adminId:   req.user.id,
+      dettaglio: {
+        motivo:      'singola offerta eliminata da admin',
+        giocatore:   offerta.giocatore?.nome || null,
+        fantaTeam:   offerta.user?.fantaTeam?.nome || null,
+        userId:      offerta.userId,
+        auctionDate: offerta.auctionDate,
+      },
+    });
+
+    return res.json({ ok: true });
+  } catch (err) {
+    console.error('deleteOffertaSingola error:', err.message);
+    return res.status(500).json({ error: 'SERVER_ERROR', message: err.message });
+  }
+}
+
+module.exports = { createOfferta, deleteOfferta, deleteOffertaSingola, rivellaOfferte };
+
+// ── DELETE /api/offerte-asta/:id  (ADMIN only) ────────────────────────────────
+async function deleteOfferta(req, res) {
+  if (req.user.role !== 'ADMIN') {
+    return res.status(403).json({ error: 'FORBIDDEN', message: 'Solo gli amministratori possono annullare offerte.' });
+  }
+
+  const id = parseInt(req.params.id, 10);
+  if (isNaN(id)) {
+    return res.status(400).json({ error: 'INVALID_INPUT', message: 'ID offerta non valido.' });
+  }
+
+  try {
+    const offerta = await prisma.offertaAsta.findUnique({
+      where: { id },
+      include: {
+        giocatore: { select: { nome: true } },
+        user:      { select: { nickname: true, email: true, fantaTeam: { select: { nome: true } } } },
+      },
+    });
+    if (!offerta) {
+      return res.status(404).json({ error: 'NOT_FOUND', message: 'Offerta non trovata.' });
+    }
+
+    // La stringa AES è unica per presidente/asta → elimina TUTTE le offerte
+    // dello stesso userId per quell'auctionDate (non solo la singola riga)
+    const { count } = await prisma.offertaAsta.deleteMany({
+      where: { userId: offerta.userId, auctionDate: offerta.auctionDate },
+    });
+
+    await logAction({
+      azione:    'DELETE',
+      entita:    'offerta_asta',
+      entitaId:  offerta.userId,
+      adminId:   req.user.id,
+      dettaglio: {
+        motivo:      'annullata da admin',
+        righeEliminate: count,
+        fantaTeam:   offerta.user?.fantaTeam?.nome || null,
+        userId:      offerta.userId,
+        auctionDate: offerta.auctionDate,
+      },
+    });
+
+    return res.json({ ok: true, righeEliminate: count });
+  } catch (err) {
+    console.error('deleteOfferta error:', err.message);
+    return res.status(500).json({ error: 'SERVER_ERROR', message: err.message });
+  }
+}
+
+// ── POST /api/offerte-asta/rivela ─────────────────────────────────────────────
+// Il client decifra AES lato-browser e invia gli importi in chiaro.
+async function rivellaOfferte(req, res) {
+  const userId = req.user.id;
+  const { auctionDate, offers } = req.body;
+
+  if (!auctionDate || !Array.isArray(offers) || offers.length === 0) {
+    return res.status(400).json({ error: 'INVALID_INPUT', message: 'Dati mancanti.' });
+  }
+  const aDate = new Date(auctionDate);
+  if (isNaN(aDate.getTime())) {
+    return res.status(400).json({ error: 'INVALID_DATE', message: 'Data asta non valida.' });
+  }
+
+  try {
+    const myOffers = await prisma.offertaAsta.findMany({
+      where: { userId, auctionDate: aDate, revealed: false },
+    });
+    if (myOffers.length === 0) {
+      return res.status(404).json({ error: 'NO_OFFERS', message: 'Nessuna offerta da rivelare per questa asta.' });
+    }
+
+    const validOffers = offers.filter(o => {
+      const gId     = parseInt(o.giocatoreId, 10);
+      const importo = parseFloat(o.importo);
+      return !isNaN(gId) && !isNaN(importo) && importo > 0;
+    });
+
+    if (validOffers.length === 0) {
+      return res.status(400).json({ error: 'NO_VALID_OFFERS', message: 'Nessuna offerta valida nel payload.' });
+    }
+
+    await prisma.$transaction(
+      validOffers.map(o =>
+        prisma.offertaAsta.updateMany({
+          where: { userId, auctionDate: aDate, giocatoreId: parseInt(o.giocatoreId, 10) },
+          data:  { importo: parseFloat(o.importo), revealed: true },
+        })
+      )
+    );
+
+    await logAction({
+      azione:    'RIVELA',
+      entita:    'offerta_asta',
+      entitaId:  userId,
+      adminId:   userId,
+      dettaglio: { auctionDate: aDate, count: validOffers.length },
+    });
+
+    return res.json({ ok: true, count: validOffers.length });
+  } catch (err) {
+    console.error('rivellaOfferte error:', err.message);
+    return res.status(500).json({ error: 'SERVER_ERROR', message: err.message });
+  }
+}

@@ -168,7 +168,7 @@ async function inviteUser(req, res) {
     const { sendEmailTo } = require("../services/email.service");
     const appUrl = process.env.APP_URL || "";
     const htmlInvito = `
-      <p>Sei stato invitato ad unirsi alla <strong>Lega Manageriale</strong> su MyFanta!</p>
+      <p>Sei stato invitato ad unirsi alla <strong>Lega Manageriale</strong>!</p>
       <p>Ecco le tue credenziali per accedere:</p>
       <table style="border-collapse:collapse; margin:16px 0;">
         <tr><td style="padding:6px 14px 6px 0; color:#6b7280; font-weight:700;">Email</td><td style="padding:6px 0;"><strong>${newUser.email}</strong></td></tr>
@@ -178,7 +178,7 @@ async function inviteUser(req, res) {
       ${appUrl ? `<p><a href="${appUrl}" style="display:inline-block; padding:10px 22px; background:#1a3a2a; color:#fff; border-radius:6px; text-decoration:none; font-weight:700;">Accedi ora</a></p>` : ""}
     `;
     try {
-      await sendEmailTo(newUser.email, "Benvenuto in MyFanta — Lega Manageriale", htmlInvito);
+      await sendEmailTo(newUser.email, "Benvenuto in Lega Manageriale", htmlInvito);
       emailNote = " Email di benvenuto inviata.";
     } catch (_) {
       emailNote = " (email non inviata — controlla la configurazione SMTP).";
@@ -2205,6 +2205,18 @@ async function saveNuovoContratto(req, res) {
           `Situazione finanziaria mancante per '${buyerUser.nickname || buyerUser.email}' stagione ${stagione}. ` +
           `Crea la SF della stagione prima di stipulare il contratto.`
         );
+      } else if (tipo === "Acquisto" && Number.isFinite(prezzoNum) && prezzoNum > 0) {
+        // ── Preflight crediti: offerta + stipendio non può superare i crediti disponibili
+        const stipendioCheck = Number.isFinite(stipendioBNum) ? stipendioBNum : 0;
+        const totaleDovuto   = Math.round((prezzoNum + stipendioCheck) * 100) / 100;
+        const creditiDisp    = parseFloat(sfBuyerPreflight.crediti);
+        if (totaleDovuto > creditiDisp + 1e-9) {
+          errors.push(
+            `Crediti insufficienti per ${buyerUser.nickname || buyerUser.email}: ` +
+            `disponibili ${creditiDisp.toFixed(2)} M, richiesti ${totaleDovuto.toFixed(2)} M ` +
+            `(offerta ${prezzoNum.toFixed(2)} + stipendio ${stipendioCheck.toFixed(2)} M).`
+          );
+        }
       }
     }
     const needsSellerSF = (isPrivato || tipo === "Prestito")

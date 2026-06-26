@@ -2,6 +2,7 @@
 'use strict';
 
 const prisma = require('../lib/prisma');
+const { logAction } = require('../services/log.service');
 const {
   getNextAstaDay, getNextMonday,
   isNominationWindowOpen, isOfferWindowOpen, getAuctionDayForOffers,
@@ -100,6 +101,20 @@ async function createNomination(req, res) {
       });
     }, { timeout: 10000 });
 
+    await logAction({
+      azione:    'CREATE',
+      entita:    'nomination',
+      entitaId:  nomination.id,
+      adminId:   userId,
+      dettaglio: {
+        giocatore:     nomination.giocatore.nome,
+        giocatoreId:   gId,
+        fantaTeam:     fantaTeam.nome,
+        fantaTeamId:   fantaTeam.id,
+        auctionDate:   auctionDate,
+      },
+    });
+
     return res.status(201).json({ ok: true, nomination });
 
   } catch (err) {
@@ -124,8 +139,9 @@ async function createNomination(req, res) {
 // ── GET /fanta/nominations ────────────────────────────────────────────────────
 async function showMieNominations(req, res) {
   try {
-    // All nominations (public view), most recent first
+    // All nominations (public view), most recent first — exclude cancelled
     const nominations = await prisma.nomination.findMany({
+      where: { status: { not: 'CANCELLED' } },
       include: {
         giocatore: { select: { nome: true, ruolo: true, squadra: true, valore: true } },
         user:      { select: { nickname: true, email: true, fantaTeam: { select: { nome: true } } } },
@@ -150,23 +166,184 @@ async function showMieNominations(req, res) {
     let offerte              = [];
     let auctionForOffers     = null;
 
+    let myCrediti    = null;
+    let stipendioPct = 0.10; // default 10%
+
     if (isOfferOpen) {
       auctionForOffers     = getAuctionDayForOffers(new Date(), astaGiorno, oraChiusura);
-      nominationsForOffers = await prisma.nomination.findMany({
-        where:   { auctionDate: auctionForOffers },
-        include: {
-          giocatore: { select: { nome: true, ruolo: true, squadra: true, valore: true } },
-          user:      { select: { nickname: true, email: true, fantaTeam: { select: { nome: true } } } },
-        },
-        orderBy: { createdAt: 'asc' },
+      const [nomFetch, offFetch, paramsFetch] = await Promise.all([
+        prisma.nomination.findMany({
+          where:   { auctionDate: auctionForOffers, status: { not: 'CANCELLED' } },
+          include: {
+            giocatore: { select: { nome: true, ruolo: true, squadra: true, valore: true } },
+            user:      { select: { nickname: true, email: true, fantaTeam: { select: { nome: true } } } },
+          },
+          orderBy: { createdAt: 'asc' },
+        }),
+        prisma.offertaAsta.findMany({
+          where:   { auctionDate: auctionForOffers },
+          include: { user: { select: { nickname: true, email: true, fantaTeam: { select: { nome: true } } } } },
+          orderBy: { importo: 'desc' },
+        }),
+        parametriService.getAll(),
+      ]);
+      nominationsForOffers = nomFetch;
+      offerte              = offFetch;
+      stipendioPct = parseFloat(paramsFetch.stipendio_percentuale || '0.10');
+
+      // Crediti disponibili dell'utente corrente (per validazione offerte)
+      if (req.user.fantaTeam) {
+        const sf = await prisma.situazioneFinanziaria.findFirst({
+          where:   { fantaTeamId: req.user.fantaTeam.id },
+          orderBy: { updatedAt: 'desc' },
+          select:  { crediti: true },
+        });
+        if (sf) myCrediti = Number(sf.crediti);
+      }
+    }
+
+    // Reveal-phase data (loaded when offer window is closed AND offers exist)
+    let isRevealPhase      = false;
+    let revealAuctionDate  = null;
+    let myUnrevealedOffers = [];
+    let offerteRivelate    = [];
+    let nominationsForReveal = [];
+    let allOfferteReveal   = [];
+
+    if (!isOfferOpen) {
+      const lastOffer = await prisma.offertaAsta.findFirst({
+        orderBy: { auctionDate: 'desc' },
+        select:  { auctionDate: true },
       });
-      offerte = await prisma.offertaAsta.findMany({
-        where:   { auctionDate: auctionForOffers },
-        include: {
-          user:     { select: { nickname: true, email: true, fantaTeam: { select: { nome: true } } } },
-        },
-        orderBy: { importo: 'desc' },
-      });
+      if (lastOffer) {
+        revealAuctionDate = lastOffer.auctionDate;
+
+        myUnrevealedOffers = await prisma.offertaAsta.findMany({
+          where:   { userId: req.user.id, auctionDate: revealAuctionDate, revealed: false },
+          include: { giocatore: { select: { nome: true } } },
+        });
+        isRevealPhase = myUnrevealedOffers.length > 0;
+
+        offerteRivelate = await prisma.offertaAsta.findMany({
+          where:   { auctionDate: revealAuctionDate, revealed: true },
+          include: {
+            user:      { select: { nickname: true, email: true, fantaTeam: { select: { nome: true } } } },
+            giocatore: { select: { nome: true, ruolo: true, squadra: true } },
+          },
+          orderBy: { importo: 'desc' },
+        });
+
+        nominationsForReveal = await prisma.nomination.findMany({
+          where:   { auctionDate: revealAuctionDate, status: { not: 'CANCELLED' } },
+          include: {
+            giocatore: { select: { id: true, nome: true, ruolo: true, squadra: true, valore: true } },
+            user:      { select: { id: true, nickname: true, email: true, fantaTeam: { select: { id: true, nome: true } } } },
+          },
+        });
+
+        allOfferteReveal = await prisma.offertaAsta.findMany({
+          where:  { auctionDate: revealAuctionDate },
+          select: {
+            giocatoreId: true,
+            fantaTeamId: true,
+            revealed:    true,
+            user: { select: { nickname: true, email: true, fantaTeam: { select: { nome: true } } } },
+          },
+        });
+
+        // ── Offerte virtuali: nominator senza offerta → valore base ──────────
+        // Per ogni nomination, se il presidente nominante non ha offerta → offerta virtuale al valore base
+        nominationsForReveal.forEach(nom => {
+          const teamId = nom.user?.fantaTeam?.id;
+          if (!teamId) return;
+          const hasOffer = allOfferteReveal.some(o => o.giocatoreId === nom.giocatore.id && o.fantaTeamId === teamId);
+          if (!hasOffer) {
+            const valoreBase = nom.giocatore.valore ? Number(nom.giocatore.valore) : 0;
+            // Aggiungi a offerteRivelate (trattata come rivelata)
+            offerteRivelate.push({
+              id:          null,
+              giocatoreId: nom.giocatore.id,
+              fantaTeamId: teamId,
+              importo:     valoreBase,
+              revealed:    true,
+              createdAt:   new Date(0), // in fondo in caso di tiebreaker
+              _isVirtual:  true,
+              user:        nom.user,
+              giocatore:   nom.giocatore,
+            });
+            // Aggiungi anche ad allOfferteReveal così il contatore è corretto
+            allOfferteReveal.push({
+              giocatoreId: nom.giocatore.id,
+              fantaTeamId: teamId,
+              revealed:    true,
+              _isVirtual:  true,
+              user:        nom.user,
+            });
+          }
+        });
+
+        // ── Calcolo VMR per tiebreaker ───────────────────────────────────────
+        const ROLE_MAX = { P: 3, D: 8, C: 8, A: 6 };
+        const bidderTeamIds = [...new Set(offerteRivelate.map(o => o.fantaTeamId).filter(Boolean))];
+        const vmrMap = {}; // { [fantaTeamId]: { P, D, C, A } }
+
+        if (bidderTeamIds.length > 0) {
+          const squads = await prisma.contratto.findMany({
+            where:   { fantaTeamId: { in: bidderTeamIds }, valido: true },
+            include: {
+              giocatore: {
+                select: {
+                  ruolo:      true,
+                  quotazioni: { orderBy: { createdAt: 'desc' }, take: 1, select: { valore: true } },
+                },
+              },
+            },
+          });
+
+          const totals = {}; // { "teamId_ruolo": sum }
+          squads.forEach(rg => {
+            const key = `${rg.fantaTeamId}_${rg.giocatore.ruolo}`;
+            if (!totals[key]) totals[key] = 0;
+            const v = rg.giocatore.quotazioni[0]?.valore ? Number(rg.giocatore.quotazioni[0].valore) : 0;
+            totals[key] += v;
+          });
+
+          bidderTeamIds.forEach(teamId => {
+            vmrMap[teamId] = {};
+            ['P', 'D', 'C', 'A'].forEach(ruolo => {
+              vmrMap[teamId][ruolo] = (totals[`${teamId}_${ruolo}`] || 0) / (ROLE_MAX[ruolo] || 1);
+            });
+          });
+        }
+
+        // Ruolo per giocatore nominato
+        const playerRoles = {};
+        nominationsForReveal.forEach(n => { playerRoles[n.giocatore.id] = n.giocatore.ruolo; });
+
+        // Attacca VMR ad ogni offerta e ri-ordina per giocatore:
+        // 1) importo desc  2) VMR asc (più basso vince)  3) createdAt asc
+        offerteRivelate = offerteRivelate.map(o => ({
+          ...o,
+          _vmr: vmrMap[o.fantaTeamId]?.[playerRoles[o.giocatoreId]] ?? Infinity,
+        }));
+        // Raggruppa per giocatore, ordina ogni gruppo, poi riunisce
+        const _grouped = {};
+        offerteRivelate.forEach(o => {
+          if (!_grouped[o.giocatoreId]) _grouped[o.giocatoreId] = [];
+          _grouped[o.giocatoreId].push(o);
+        });
+        Object.values(_grouped).forEach(grp => {
+          grp.sort((a, b) => {
+            const dImp = Number(b.importo) - Number(a.importo);
+            if (dImp !== 0) return dImp;
+            const dVmr = a._vmr - b._vmr;
+            if (Math.abs(dVmr) > 0.0001) return dVmr;
+            return new Date(a.createdAt) - new Date(b.createdAt);
+          });
+        });
+        offerteRivelate = Object.values(_grouped).flat();
+
+      }
     }
 
     res.render('fanta/nominations', {
@@ -179,25 +356,39 @@ async function showMieNominations(req, res) {
       nominationsForOffers,
       offerte,
       auctionForOffers,
+      myCrediti,
+      stipendioPct,
+      isRevealPhase,
+      revealAuctionDate,
+      myUnrevealedOffers,
+      offerteRivelate,
+      nominationsForReveal,
+      allOfferteReveal,
       error: null,
     });
   } catch (err) {
     res.render('fanta/nominations', {
-      currentUser:         req.user,
-      nominations:         [],
-      nextMonday:          getNextAstaDay(new Date(), 1),
-      windowOpen:          false,
-      mieNominations:      [],
-      isOfferOpen:         false,
-      nominationsForOffers:[],
-      offerte:             [],
-      auctionForOffers:    null,
+      currentUser:          req.user,
+      nominations:          [],
+      nextMonday:           getNextAstaDay(new Date(), 1),
+      windowOpen:           false,
+      mieNominations:       [],
+      isOfferOpen:          false,
+      nominationsForOffers: [],
+      offerte:              [],
+      auctionForOffers:     null,
+      myCrediti:            null,
+      stipendioPct:         0.10,
+      isRevealPhase:        false,
+      revealAuctionDate:    null,
+      myUnrevealedOffers:   [],
+      offerteRivelate:      [],
+      nominationsForReveal: [],
+      allOfferteReveal:     [],
       error:               err.message,
     });
   }
 }
-
-module.exports = { createNomination, showMieNominations };
 
 // ── POST /api/nominations/:id/annulla  (ADMIN only) ──────────────────────────
 async function annullaNomination(req, res) {
@@ -210,9 +401,11 @@ async function annullaNomination(req, res) {
     return res.status(400).json({ error: 'INVALID_INPUT', message: 'ID nomination non valido.' });
   }
 
+  let nomination = null; // dichiarata fuori per renderla accessibile dopo la tx
+
   try {
     await prisma.$transaction(async (tx) => {
-      const nomination = await tx.nomination.findUnique({ where: { id: nomId } });
+      nomination = await tx.nomination.findUnique({ where: { id: nomId } });
       if (!nomination) {
         throw Object.assign(new Error('Nomination non trovata.'), { status: 404, code: 'NOT_FOUND' });
       }
@@ -231,7 +424,20 @@ async function annullaNomination(req, res) {
         where: { id: nomination.giocatoreId },
         data:  { availability: 'available' },
       });
+
+      // Cascade: elimina tutte le offerte asta per questo giocatore in questa asta
+      await tx.offertaAsta.deleteMany({
+        where: { giocatoreId: nomination.giocatoreId, auctionDate: nomination.auctionDate },
+      });
     }, { timeout: 10000 });
+
+    await logAction({
+      azione:    'DELETE',
+      entita:    'nomination',
+      entitaId:  nomId,
+      adminId:   req.user.id,
+      dettaglio: { motivo: 'annullata da admin', giocatoreId: nomination.giocatoreId, auctionDate: nomination.auctionDate },
+    });
 
     return res.json({ ok: true });
   } catch (err) {

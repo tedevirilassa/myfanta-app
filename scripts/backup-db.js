@@ -150,7 +150,7 @@ const TABLES = [
   },
   {
     name: "offerte_asta",
-    query: `SELECT id, "giocatoreId", "userId", "fantaTeamId", importo, "auctionDate", "createdAt", "updatedAt"
+    query: `SELECT id, "giocatoreId", "userId", "fantaTeamId", importo, "encryptedPayload", revealed, priorita, "auctionDate", "createdAt", "updatedAt"
             FROM offerte_asta ORDER BY id`,
   },
 ];

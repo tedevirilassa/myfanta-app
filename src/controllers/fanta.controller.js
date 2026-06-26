@@ -482,16 +482,38 @@ function _mvTipoOp(det, src) {
   if (det.tipo === "fine-stagione-svincolo")        return "SVINCOLO";
   return "ALTRO";
 }
-function _mvDescrizione(det, contratto, src) {
+function _mvDescrizione(det, contratto, src, giocatoreMap = new Map()) {
   if (src === "premi") {
     const pos  = det.posizione  || "?";
     const pct  = det.percentuale || "";
     const prem = det.premio      != null ? Number(det.premio).toFixed(2) + " M" : "";
     return `Premio classifica – pos. ${pos}${pct ? " (" + pct + ")" : ""}${prem ? " → +" + prem : ""}`;
   }
+  if (src === "trattativa_p2p") {
+    const mv     = det.movimento;
+    const fd     = det._fullDet || {};
+    const nome   = fd.giocatoreNome || "?";
+    const cartellino = fd.importo != null ? Number(fd.importo).toFixed(2) + " M" : "?";
+    const decorrenza = fd.decorrenza || fd.dataDecorrenza || "";
+    const anni   = fd.anniContratto ? fd.anniContratto + " ann." : "";
+    const diff   = fd.tipo_operazione === "differita" ? " [differito]" : "";
+    const movArr = Array.isArray(fd.movimenti) ? fd.movimenti : [];
+    if (mv && mv.ruolo === "acquirente") {
+      const seller = movArr.find((m) => m.ruolo === "venditore");
+      const from   = seller?.presidente || "?";
+      const extra  = [anni, decorrenza].filter(Boolean).join(" · ");
+      return `Acquisto P2P: ${nome} da ${from} — cartellino ${cartellino}${extra ? " (" + extra + ")" : ""}${diff}`;
+    }
+    const buyer = movArr.find((m) => m.ruolo === "acquirente");
+    const to    = buyer?.presidente || "?";
+    const extra = decorrenza ? " (" + decorrenza + ")" : "";
+    return `Vendita P2P: ${nome} a ${to} — cartellino ${cartellino}${extra}${diff}`;
+  }
   if (det.movimento) {
-    const nome = contratto && contratto.giocatore ? contratto.giocatore.nome : (det.contrattoId ? `#${det.contrattoId}` : "?");
-    const ruolo = contratto && contratto.giocatore ? contratto.giocatore.ruolo : "";
+    const g = contratto?.giocatore
+      || (det.giocatoreId ? giocatoreMap.get(det.giocatoreId) : null);
+    const nome    = g ? g.nome : (det.contrattoId ? `#${det.contrattoId}` : "?");
+    const ruolo   = g ? g.ruolo : "";
     const nomeStr = ruolo ? `[${ruolo}] ${nome}` : nome;
     if (det.movimento.ruolo === "acquirente") {
       const prov = det.movimento.provenienza || null;
@@ -532,7 +554,7 @@ async function showMovimenti(req, res) {
   if (!team) {
     return res.render("fanta/movimenti", {
       currentUser: req.user, team: null,
-      righe: [], saldoIniziale: budgetIniziale, saldoAttuale: null, params,
+      righe: [], saldoIniziale: budgetIniziale, saldoAttuale: null, valoreRosaAttuale: 0, params,
     });
   }
 
@@ -555,7 +577,7 @@ async function showMovimenti(req, res) {
   if (sfIds.length === 0) {
     return res.render("fanta/movimenti", {
       currentUser: req.user, team,
-      righe: [], saldoIniziale: budgetIniziale, saldoAttuale: null, params,
+      righe: [], saldoIniziale: budgetIniziale, saldoAttuale: null, valoreRosaAttuale: 0, params,
     });
   }
 
@@ -600,11 +622,28 @@ async function showMovimenti(req, res) {
     logsRinnovi.push({ _raw: l, _det: det });
   }
 
+  // ── 4. Trattative P2P completate (acquisti/vendite tra presidenti)
+  const allTrattativaLogs = await prisma.log.findMany({
+    where: { entita: "trattativa_mercato", azione: "CREATE" },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
+  const logsTrattative = [];
+  for (const l of allTrattativaLogs) {
+    let det = {};
+    try { det = JSON.parse(l.dettaglio || "{}"); } catch { continue; }
+    if (det.tipo !== "finalizzazione") continue;
+    if (!Array.isArray(det.movimenti)) continue;
+    const mv = det.movimenti.find((m) => sfIdSet.has(m.sfId));
+    if (!mv) continue;
+    logsTrattative.push({ _raw: l, _mv: mv, _fullDet: det });
+  }
+
   // ── 4. Unisci e ordina ASC (createdAt ASC, id ASC — determinismo assoluto)
   const allEntries = [
-    ...logsSf.map((l)  => ({ id: l.id, createdAt: l.createdAt, rollbacked: l.rollbacked, _src: "sf",     _log: l,        _det: null })),
+    ...logsSf.map((l)  => ({ id: l.id, createdAt: l.createdAt, rollbacked: l.rollbacked, _src: "sf",            _log: l,        _det: null })),
     ...logsPremi.map((x) => ({ id: x._raw.id, createdAt: x._raw.createdAt, rollbacked: x._raw.rollbacked, _src: "premi",  _log: x._raw,   _det: x._mv })),
     ...logsRinnovi.map((x) => ({ id: x._raw.id, createdAt: x._raw.createdAt, rollbacked: x._raw.rollbacked, _src: "rinnovo", _log: x._raw, _det: x._det })),
+    ...logsTrattative.map((x) => ({ id: x._raw.id, createdAt: x._raw.createdAt, rollbacked: x._raw.rollbacked, _src: "trattativa_p2p", _log: x._raw, _det: { movimento: x._mv, _fullDet: x._fullDet } })),
   ].sort((a, b) => {
     const dt = new Date(a.createdAt) - new Date(b.createdAt);
     if (dt !== 0) return dt;
@@ -629,6 +668,39 @@ async function showMovimenti(req, res) {
       })
     : [];
   const contrattoMap = new Map(contrattiBatch.map((c) => [c.id, c]));
+
+  // Batch-fetch giocatori per i log SF con giocatoreId ma senza nome (admin P2P)
+  const giocatoreIdsExtra = new Set();
+  for (const e of allEntries) {
+    if (e._src !== "sf") continue;
+    let det = {};
+    try { det = JSON.parse(e._log.dettaglio || "{}"); } catch { continue; }
+    if (det.giocatoreId && det.movimento) giocatoreIdsExtra.add(det.giocatoreId);
+  }
+  const giocatoriBatch = giocatoreIdsExtra.size
+    ? await prisma.giocatore.findMany({
+        where: { id: { in: [...giocatoreIdsExtra] } },
+        select: { id: true, nome: true, ruolo: true },
+      })
+    : [];
+  const giocatoreMap = new Map(giocatoriBatch.map((g) => [g.id, g]));
+
+  // Valore rosa live: usa giocatore.valore (campo aggiornato) con deduplicazione
+  // (stesso approccio di showClassifica – evita il nested quotazioni select/take)
+  const contrattiValidi = await prisma.contratto.findMany({
+    where: { fantaTeamId: team.id, tipo: "Acquisto", valido: true },
+    select: {
+      giocatoreId: true,
+      giocatore:   { select: { valore: true } },
+    },
+  });
+  const seenG = new Set();
+  const valoreRosaAttuale = contrattiValidi.reduce((sum, c) => {
+    if (seenG.has(c.giocatoreId)) return sum;
+    seenG.add(c.giocatoreId);
+    const v = c.giocatore?.valore ? Number(c.giocatore.valore) : 0;
+    return Math.round((sum + v) * 100) / 100;
+  }, 0);
 
   // ── 5. Calcolo running total (ASC → progressivo corretto)
   let runCrediti    = budgetIniziale;
@@ -658,7 +730,7 @@ async function showMovimenti(req, res) {
       logId:          entry.id,
       createdAt:      entry.createdAt,
       tipoOp:         _mvTipoOp(det, entry._src),
-      descrizione:    _mvDescrizione(det, contratto, entry._src),
+      descrizione:    _mvDescrizione(det, contratto, entry._src, giocatoreMap),
       deltaCrediti:   deltas.crediti,
       deltaStipendi:  deltas.stipendi,
       deltaValoreRosa: deltas.valoreRosa,
@@ -695,6 +767,7 @@ async function showMovimenti(req, res) {
     totalPages,
     saldoIniziale: budgetIniziale,
     saldoAttuale,
+    valoreRosaAttuale,
     params,
   });
 }
@@ -946,7 +1019,7 @@ async function showRosaDettaglio(req, res) {
     const fantaTeam = await prisma.fantaTeam.findUnique({
       where: { id: fantaTeamId },
       include: {
-        user: { select: { nickname: true, email: true } },
+        user: { select: { id: true, nickname: true, email: true } },
         contratti: {
           where: { valido: true },
           include: { giocatore: true },
@@ -968,6 +1041,7 @@ async function showRosaDettaglio(req, res) {
       const anni = getRemainingContractYears(c.dataFine);
       return {
         id: c.giocatore.id,
+        contrattoId: c.id,
         nome: c.giocatore.nome,
         ruolo: c.giocatore.ruolo,
         squadra: c.giocatore.squadra,
@@ -977,16 +1051,21 @@ async function showRosaDettaglio(req, res) {
         tipo: c.tipo,
         dataFine: c.dataFine || null,
         categoria: rosaMap[c.giocatore.id] || "InRosa",
+        stipendio: c.importoOperazione ? +c.importoOperazione : 0,
       };
     }).sort((a, b) => (ruoloOrdine[a.ruolo] ?? 9) - (ruoloOrdine[b.ruolo] ?? 9) || a.nome.localeCompare(b.nome));
+
+    const isOwner = fantaTeam.user?.id === req.user.id;
 
     res.render("fanta/rosa-dettaglio", {
       fantaTeam,
       presidente: fantaTeam.user?.nickname || fantaTeam.user?.email || "—",
       giocatori,
       stagione,
+      isOwner,
       currentUser: req.user,
       error: null,
+      message: req.query.message ? decodeURIComponent(req.query.message) : null,
     });
   } catch (err) {
     console.error("showRosaDettaglio error:", err.message);

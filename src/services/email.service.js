@@ -9,7 +9,7 @@
 //   const { sendEmailToUser } = require("../services/email.service");
 //
 //   // Invio non-bloccante: l'await è opzionale, la funzione non lancia mai
-//   await sendEmailToUser(userId, "Benvenuto in MyFanta!", "<p>Ciao!</p>");
+//   await sendEmailToUser(userId, "Benvenuto in Lega Manageriale!", "<p>Ciao!</p>");
 //
 //   // Oppure fire-and-forget (senza await) — sicuro perché gli errori vengono
 //   // già loggati internamente e non propagati al caller:
@@ -56,7 +56,7 @@ function wrapLayout(htmlContent, recipientName) {
 <body>
   <div class="wrapper">
     <div class="header">
-      <h1>⚽ MyFanta — Lega Manageriale</h1>
+      <h1>⚽ Lega Manageriale</h1>
       <span>Notifica automatica</span>
     </div>
     <div class="body">
@@ -65,7 +65,7 @@ function wrapLayout(htmlContent, recipientName) {
     </div>
     <div class="footer">
       Hai ricevuto questa email perché sei iscritto alla lega.<br>
-      © ${year} MyFanta · Lega Manageriale
+      © ${year} Lega Manageriale
     </div>
   </div>
 </body>

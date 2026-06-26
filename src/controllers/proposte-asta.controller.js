@@ -1,0 +1,308 @@
+// src/controllers/proposte-asta.controller.js
+'use strict';
+
+const prisma           = require('../lib/prisma');
+const parametriService = require('../services/parametri.service');
+const { logAction, sfRollbackSQL } = require('../services/log.service');
+const { getRemainingContractYears } = require('../utils/contractUtils');
+
+// ── Helper: calcola dataFine dal formato dataStipula MM-YYYY + durata ─────────
+function calcDataFine(dataStipula, durata, params) {
+  const [mm, yyyy] = dataStipula.split('-').map(Number);
+  const meseInizio = parseInt((params.stagione_inizio || '01-07').split('-')[1], 10) || 7;
+  // Acquisto pubblico (asta): dataFine = meseInizio-(yyyy+durata) o (yyyy+durata-1)
+  const fineAnno = mm >= meseInizio ? yyyy + durata : yyyy + durata - 1;
+  return String(meseInizio).padStart(2, '0') + '-' + fineAnno;
+}
+
+// ── Auto-expire: processa proposte scadute (chiamato come middleware/job) ─────
+async function processExpiredProposte(adminUserId = 1) {
+  const now  = new Date();
+  const params = await parametriService.getAll();
+  const maxFuoriRosa = parseInt(params.rosa_max_fuorirosa || '5', 10);
+
+  const scadute = await prisma.propostaContrattoAsta.findMany({
+    where:   { status: 'PENDING', scadenzaAt: { lte: now } },
+    include: {
+      giocatore: { select: { id: true, nome: true, valore: true } },
+      fantaTeam: { include: { user: { select: { id: true, nickname: true, email: true } } } },
+    },
+    orderBy: { createdAt: 'asc' },
+  });
+
+  for (const proposta of scadute) {
+    try {
+      const { fantaTeamId, giocatoreId } = proposta;
+      const dataFine = calcDataFine(proposta.dataStipula, 1, params); // sempre 1 anno
+
+      // Conta FuoriRosa attuali
+      const fuoriRosaCount = await prisma.rosaGiocatore.count({
+        where: { fantaTeamId, categoria: 'FuoriRosa' },
+      });
+
+      if (fuoriRosaCount >= maxFuoriRosa) {
+        // FuoriRosa piena → RILASCIO, nessun rimborso crediti
+        await prisma.$transaction(async (tx) => {
+          await tx.propostaContrattoAsta.update({
+            where: { id: proposta.id },
+            data:  { status: 'RELEASED', updatedAt: now },
+          });
+          await tx.log.create({
+            data: {
+              azione:    'UPDATE',
+              entita:    'proposta_contratto_asta',
+              entitaId:  proposta.id,
+              dettaglio: JSON.stringify({
+                tipo:   'auto-scaduta-rilascio',
+                motivo: 'FuoriRosa piena',
+                fuoriRosaCount, maxFuoriRosa,
+                giocatoreId, fantaTeamId,
+              }),
+              adminId: adminUserId,
+            },
+          });
+        });
+        console.log(`[proposte-asta] AUTO-RILASCIO: ${proposta.giocatore.nome} per team ${proposta.fantaTeam.nome} (FR piena)`);
+      } else {
+        // FuoriRosa disponibile → crea contratto con 1 anno + FuoriRosa
+        const valoreG      = proposta.giocatore.valore ? Number(proposta.giocatore.valore) : null;
+        const destinazione = proposta.fantaTeam.user?.nickname || proposta.fantaTeam.user?.email || '?';
+
+        await prisma.$transaction(async (tx) => {
+          await tx.contratto.updateMany({
+            where: { giocatoreId, valido: true },
+            data:  { valido: false },
+          });
+
+          const contratto = await tx.contratto.create({
+            data: {
+              tipo:              'Acquisto',
+              dataStipula:       proposta.dataStipula,
+              durataContratto:   1,
+              dataFine,
+              giocatoreId,
+              fantaTeamId,
+              valoreGiocatore:   valoreG,
+              importoOperazione: Number(proposta.stipendio),
+              prezzoAcquisto:    Number(proposta.offerta),
+              provenienza:       'Asta',
+              destinazione,
+              valido:            true,
+            },
+          });
+
+          await tx.rosaGiocatore.upsert({
+            where:  { fantaTeamId_giocatoreId: { fantaTeamId, giocatoreId } },
+            update: { categoria: 'FuoriRosa' },
+            create: { fantaTeamId, giocatoreId, categoria: 'FuoriRosa' },
+          });
+
+          await tx.propostaContrattoAsta.update({
+            where: { id: proposta.id },
+            data:  { status: 'EXPIRED_AUTO', contrattoId: contratto.id, durataContratto: 1, categoria: 'FuoriRosa', updatedAt: now },
+          });
+
+          await tx.log.create({
+            data: {
+              azione:    'CREATE',
+              entita:    'contratto',
+              entitaId:  contratto.id,
+              dettaglio: JSON.stringify({
+                tipo:        'asta-auto-expire',
+                propostaId:  proposta.id,
+                giocatoreId, fantaTeamId,
+                durataContratto: 1,
+                categoria:   'FuoriRosa',
+                dataFine,
+              }),
+              adminId: adminUserId,
+            },
+          });
+        });
+        console.log(`[proposte-asta] AUTO-SCADUTA: ${proposta.giocatore.nome} → FuoriRosa 1 anno per ${proposta.fantaTeam.nome}`);
+      }
+    } catch (err) {
+      console.error(`[proposte-asta] Errore auto-expire proposta ${proposta.id}:`, err.message);
+    }
+  }
+}
+
+// ── GET /fanta/proposte-asta ──────────────────────────────────────────────────
+async function showProposte(req, res) {
+  try {
+    await processExpiredProposte(req.user.id);
+
+    const userId = req.user.id;
+    const params = await parametriService.getAll();
+    const durataMin = parseInt(params.contratto_durata_min || '1', 10);
+    const durataMax = parseInt(params.contratto_durata_max || '3', 10);
+
+    const proposte = await prisma.propostaContrattoAsta.findMany({
+      where:   { userId },
+      include: { giocatore: { select: { id: true, nome: true, ruolo: true, squadra: true, valore: true } } },
+      orderBy: [{ status: 'asc' }, { scadenzaAt: 'asc' }],
+    });
+
+    // Per le pending, calcola giorni rimanenti e posizioni rosa disponibili
+    let rosaInfo = null;
+    if (proposte.some(p => p.status === 'PENDING') && req.user.fantaTeam) {
+      const ftId = req.user.fantaTeam.id;
+      const rosaRecords = await prisma.rosaGiocatore.findMany({ where: { fantaTeamId: ftId } });
+      const contratti   = await prisma.contratto.findMany({ where: { fantaTeamId: ftId, valido: true } });
+      const inRosa     = rosaRecords.filter(r => r.categoria === 'InRosa').length;
+      const fuoriRosa  = rosaRecords.filter(r => r.categoria === 'FuoriRosa').length;
+      const u21        = rosaRecords.filter(r => r.categoria === 'U21').length;
+      rosaInfo = {
+        totale:    contratti.length,
+        maxTotale: parseInt(params.rosa_max_giocatori || '25', 10),
+        inRosa,
+        fuoriRosa,
+        maxFuoriRosa: parseInt(params.rosa_max_fuorirosa || '5', 10),
+        u21,
+        maxU21:       parseInt(params.rosa_max_under21  || '2', 10),
+      };
+    }
+
+    res.render('fanta/proposte-asta', {
+      currentUser: req.user,
+      proposte,
+      rosaInfo,
+      durataMin,
+      durataMax,
+      error:   req.query.error   ? decodeURIComponent(req.query.error)   : null,
+      message: req.query.message ? decodeURIComponent(req.query.message) : null,
+    });
+  } catch (err) {
+    console.error('showProposte error:', err.message);
+    res.redirect('/fanta/nominations?error=' + encodeURIComponent('Errore caricamento proposte: ' + err.message));
+  }
+}
+
+// ── POST /fanta/proposte-asta/:id/conferma ────────────────────────────────────
+async function confermaProposta(req, res) {
+  const id = parseInt(req.params.id, 10);
+  if (isNaN(id)) return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent('ID non valido.'));
+
+  try {
+    await processExpiredProposte(req.user.id);
+
+    const params    = await parametriService.getAll();
+    const durataMin = parseInt(params.contratto_durata_min || '1', 10);
+    const durataMax = parseInt(params.contratto_durata_max || '3', 10);
+    const maxFuoriRosa = parseInt(params.rosa_max_fuorirosa || '5', 10);
+    const maxU21       = parseInt(params.rosa_max_under21   || '2', 10);
+    const maxTotale    = parseInt(params.rosa_max_giocatori || '25', 10);
+
+    const proposta = await prisma.propostaContrattoAsta.findUnique({
+      where:   { id },
+      include: { giocatore: { select: { id: true, nome: true, ruolo: true, valore: true } } },
+    });
+
+    if (!proposta)                       return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent('Proposta non trovata.'));
+    if (proposta.userId !== req.user.id) return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent('Non autorizzato.'));
+    if (proposta.status !== 'PENDING')   return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent('Proposta non più modificabile.'));
+
+    // Parse durata e categoria dal form
+    const durata    = parseInt(req.body.durataContratto, 10);
+    const categoria = req.body.categoria;
+
+    if (isNaN(durata) || durata < durataMin || durata > durataMax) {
+      return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent(`Durata non valida (${durataMin}-${durataMax} anni).`));
+    }
+    const categorieLecite = ['InRosa', 'FuoriRosa', 'U21'];
+    if (!categorieLecite.includes(categoria)) {
+      return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent('Posizione rosa non valida.'));
+    }
+
+    const { fantaTeamId, giocatoreId } = proposta;
+
+    // Verifica capienza rosa
+    const rosaRecords = await prisma.rosaGiocatore.findMany({ where: { fantaTeamId } });
+    const contratti   = await prisma.contratto.findMany({ where: { fantaTeamId, valido: true } });
+    const totale      = contratti.length;
+    const fuoriRosa   = rosaRecords.filter(r => r.categoria === 'FuoriRosa').length;
+    const u21         = rosaRecords.filter(r => r.categoria === 'U21').length;
+
+    if (totale >= maxTotale) {
+      return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent(`Rosa piena (${totale}/${maxTotale}). Impossibile accettare.`));
+    }
+    if (categoria === 'FuoriRosa' && fuoriRosa >= maxFuoriRosa) {
+      return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent(`Slot Fuori Rosa pieni (${fuoriRosa}/${maxFuoriRosa}).`));
+    }
+    if (categoria === 'U21' && u21 >= maxU21) {
+      return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent(`Slot U21 pieni (${u21}/${maxU21}).`));
+    }
+
+    const valoreG      = proposta.giocatore.valore ? Number(proposta.giocatore.valore) : null;
+    const destinazione = req.user.nickname || req.user.email;
+    const dataFine     = calcDataFine(proposta.dataStipula, durata, params);
+
+    await prisma.$transaction(async (tx) => {
+      // 1. Invalida contratti precedenti
+      await tx.contratto.updateMany({
+        where: { giocatoreId, valido: true },
+        data:  { valido: false },
+      });
+
+      // 2. Crea contratto con parametri scelti
+      const contratto = await tx.contratto.create({
+        data: {
+          tipo:              'Acquisto',
+          dataStipula:       proposta.dataStipula,
+          durataContratto:   durata,
+          dataFine,
+          giocatoreId,
+          fantaTeamId,
+          valoreGiocatore:   valoreG,
+          importoOperazione: Number(proposta.stipendio),
+          prezzoAcquisto:    Number(proposta.offerta),
+          provenienza:       'Asta',
+          destinazione,
+          valido:            true,
+        },
+      });
+
+      // 3. RosaGiocatore
+      await tx.rosaGiocatore.upsert({
+        where:  { fantaTeamId_giocatoreId: { fantaTeamId, giocatoreId } },
+        update: { categoria },
+        create: { fantaTeamId, giocatoreId, categoria },
+      });
+
+      // 4. Aggiorna proposta
+      await tx.propostaContrattoAsta.update({
+        where: { id },
+        data:  { status: 'ACCEPTED', durataContratto: durata, categoria, contrattoId: contratto.id, updatedAt: new Date() },
+      });
+
+      // 5. Log
+      await tx.log.create({
+        data: {
+          azione:    'CREATE',
+          entita:    'contratto',
+          entitaId:  contratto.id,
+          dettaglio: JSON.stringify({
+            tipo:            'asta-accettazione-presidente',
+            propostaId:      id,
+            giocatoreId,
+            giocatoreNome:   proposta.giocatore.nome,
+            fantaTeamId,
+            durataContratto: durata,
+            categoria,
+            dataFine,
+          }),
+          adminId: req.user.id,
+        },
+      });
+    });
+
+    return res.redirect('/fanta/proposte-asta?message=' + encodeURIComponent(
+      `${proposta.giocatore.nome} aggiunto alla rosa — ${durata} ann${durata === 1 ? 'o' : 'i'}, posizione: ${categoria}.`
+    ));
+  } catch (err) {
+    console.error('confermaProposta error:', err.message);
+    return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent('Errore: ' + err.message));
+  }
+}
+
+module.exports = { showProposte, confermaProposta, processExpiredProposte };

@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <%- include('../partials/head', { title: 'Assegnazione Asta' }) %>
+  <style>
+    .page-header { display:flex; align-items:center; gap:16px; margin-bottom:24px; flex-wrap:wrap; }
+    .page-header h1 { margin:0; }
+    .badge-pct { background:#dbeafe; color:#1e40af; border:1px solid #bfdbfe; padding:3px 10px; border-radius:12px; font-size:.78rem; font-weight:700; }
+
+    .card { background:#fff; border-radius:10px; box-shadow:0 2px 8px rgba(0,0,0,.08); margin-bottom:20px; }
+    .card-header { padding:12px 18px; font-size:.72rem; font-weight:700; text-transform:uppercase; letter-spacing:.5px; color:var(--gray-500); border-bottom:1px solid var(--gray-200); }
+
+    table.assign-table { border-collapse:collapse; width:100%; font-size:.82rem; }
+    table.assign-table th, table.assign-table td { padding:9px 12px; border-bottom:1px solid var(--gray-200); text-align:left; }
+    table.assign-table th { background:var(--gray-50); font-weight:700; }
+    table.assign-table tbody tr:hover { background:#f0fdf4; }
+
+    .ruolo-dot { display:inline-block; width:20px; height:20px; line-height:20px; text-align:center; border-radius:50%; font-weight:800; font-size:.68rem; color:#fff; }
+    .ruolo-P { background:#64748b; } .ruolo-D { background:#2563eb; }
+    .ruolo-C { background:#16a34a; } .ruolo-A { background:#dc2626; }
+
+    .winner { background:#dcfce7; color:#166534; font-weight:700; border-radius:4px; padding:2px 7px; }
+    .no-winner { background:#fee2e2; color:#b91c1c; font-size:.78rem; border-radius:4px; padding:2px 7px; }
+    .virtual { background:#fef9c3; color:#854d0e; font-size:.72rem; border-radius:4px; padding:1px 6px; margin-left:4px; }
+
+    .cascade-item { padding:6px 12px; border-left:3px solid #f59e0b; margin-bottom:4px; border-radius:0 6px 6px 0; background:#fffbeb; font-size:.82rem; }
+    .cascade-item.DROP    { border-color:#dc2626; background:#fff5f5; }
+    .cascade-item.SUBENTRO { border-color:#16a34a; background:#f0fdf4; }
+    .cascade-item.NO_WINNER { border-color:#6b7280; background:#f9fafb; }
+
+    .budget-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:12px; padding:16px; }
+    .budget-card { border:1px solid var(--gray-200); border-radius:8px; padding:12px 14px; font-size:.82rem; }
+    .budget-card .pres { font-weight:700; color:var(--green-dark); }
+    .budget-card .team { font-size:.72rem; color:var(--gray-400); margin-bottom:6px; }
+    .budget-card .row  { display:flex; justify-content:space-between; margin-top:3px; }
+    .budget-card .ok   { color:#16a34a; font-weight:700; }
+    .budget-card .warn { color:#dc2626; font-weight:700; }
+
+    .btn-apply { background:linear-gradient(135deg,#1a3a2a,#2d6a4f); color:#fff; border:none; padding:12px 28px; border-radius:9px; font-size:.95rem; font-weight:700; cursor:pointer; }
+    .btn-apply:hover { opacity:.88; }
+    .btn-apply:disabled { opacity:.45; cursor:not-allowed; }
+    .btn-cancel-all { background:#fee2e2; color:#b91c1c; border:1px solid #fca5a5; padding:10px 22px; border-radius:9px; font-size:.88rem; font-weight:700; cursor:pointer; }
+    .btn-cancel-all:hover { background:#fca5a5; }
+    .btn-cancel-one { padding:3px 10px; font-size:.72rem; font-weight:700; background:#fee2e2; color:#b91c1c; border:1px solid #fca5a5; border-radius:6px; cursor:pointer; white-space:nowrap; }
+    .btn-cancel-one:hover { background:#fca5a5; }
+    .pending-tag { background:#fef9c3; color:#854d0e; border:1px solid #f59e0b; padding:2px 8px; border-radius:999px; font-size:.68rem; font-weight:700; }
+
+    .secondary-offers { font-size:.72rem; color:var(--gray-400); margin-top:3px; }
+    .secondary-offers span { display:inline-block; margin-right:6px; }
+  </style>
+</head>
+<body>
+  <%- include('../partials/nav') %>
+
+  <div class="container" style="max-width:1100px;">
+
+    <div class="page-header">
+      <a href="/fanta/nominations" style="font-size:.85rem;color:var(--green-mid);text-decoration:none;">← Nominations</a>
+      <h1>🏆 Assegnazione Asta</h1>
+      <span style="color:var(--gray-500); font-size:.9rem;"><%= auctionDateStr %></span>
+      <span class="badge-pct">Stipendio: <%= (stipendioPct * 100).toFixed(0) %>%</span>
+    </div>
+
+    <% if (error) { %>
+      <div class="alert alert-error" style="margin-bottom:16px;"><%= error %></div>
+    <% } %>
+    <% if (message) { %>
+      <div style="background:#dcfce7;color:#166534;border-left:4px solid #16a34a;border-radius:6px;padding:10px 16px;margin-bottom:16px;font-weight:600;"><%= message %></div>
+    <% } %>
+    <% if (giaApplicata) { %>
+      <div style="background:#fef9c3;color:#854d0e;border-left:4px solid #f59e0b;border-radius:6px;padding:10px 16px;margin-bottom:16px;font-weight:600;">
+        ⚠️ Questa asta è già stata applicata. Applicare nuovamente sovrascrive solo i giocatori non ancora assegnati.
+      </div>
+    <% } %>
+
+    <!-- ── Proposte assegnazione ── -->
+    <div class="card">
+      <div class="card-header">📋 Proposte di assegnazione (<%= risultati.filter(r => r.assegnato).length %>/<%= risultati.length %>)</div>
+      <div style="overflow-x:auto;">
+        <table class="assign-table">
+          <thead>
+            <tr>
+              <th>R</th>
+              <th>Giocatore</th>
+              <th>Vincitore</th>
+              <th style="text-align:right;">Offerta</th>
+              <th style="text-align:right;">Stipendio</th>
+              <th style="text-align:right;">C. Totale</th>
+              <th>Altre offerte</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% risultati.forEach(function(r) { %>
+            <tr>
+              <td><span class="ruolo-dot ruolo-<%= r.giocatore.ruolo %>"><%= r.giocatore.ruolo %></span></td>
+              <td>
+                <strong><%= r.giocatore.nome %></strong>
+                <% if (r.giocatore.squadra) { %><span style="color:var(--gray-400);font-size:.72rem;margin-left:4px;"><%= r.giocatore.squadra %></span><% } %>
+              </td>
+              <td>
+                <% if (r.asgn) { %>
+                  <span class="winner"><%= r.asgn.presidenteNome %></span>
+                  <span style="font-size:.72rem;color:var(--gray-400);margin-left:4px;"><%= r.asgn.teamNome %></span>
+                  <% if (r.asgn._isVirtual) { %><span class="virtual">base</span><% } %>
+                <% } else { %>
+                  <span class="no-winner">— non assegnato</span>
+                <% } %>
+              </td>
+              <td style="text-align:right;font-weight:700;"><%= r.asgn ? r.asgn.importo.toFixed(2) + ' M' : '—' %></td>
+              <td style="text-align:right;color:#854d0e;"><%= r.asgn ? r.stipendio.toFixed(2) + ' M' : '—' %></td>
+              <td style="text-align:right;font-weight:800;color:var(--green-dark);"><%= r.asgn ? r.cTot.toFixed(2) + ' M' : '—' %></td>
+              <td>
+                <div class="secondary-offers">
+                  <% r.pool.slice(1, 4).forEach(function(o) { %>
+                    <span><%= o.presidenteNome %>: <%= o.importo.toFixed(1) %>M<% if (o._isVirtual) { %><em style="color:#854d0e">(base)</em><% } %></span>
+                  <% }) %>
+                  <% if (r.pool.length > 4) { %><span style="color:var(--gray-300);">+<%= r.pool.length - 4 %></span><% } %>
+                </div>
+              </td>
+            </tr>
+            <% }) %>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ── Riepilogo budget ── -->
+    <% if (budgetSummary.length > 0) { %>
+    <div class="card">
+      <div class="card-header">💰 Impegno finanziario per presidente</div>
+      <div class="budget-grid">
+        <% budgetSummary.forEach(function(b) { %>
+        <div class="budget-card">
+          <div class="pres"><%= b.presidenteNome %></div>
+          <div class="team"><%= b.teamNome %></div>
+          <div class="row"><span>Crediti disp.</span><span><%= b.crediti.toFixed(2) %> M</span></div>
+          <div class="row"><span>Impegno totale</span><span class="<%= b.impegno > b.crediti ? 'warn' : 'ok' %>"><%= b.impegno.toFixed(2) %> M</span></div>
+          <div class="row"><span>Residuo</span><span class="<%= (b.crediti - b.impegno) < 0 ? 'warn' : 'ok' %>"><%= (b.crediti - b.impegno).toFixed(2) %> M</span></div>
+          <div style="margin-top:5px;font-size:.72rem;color:var(--gray-400);">Aggiudicati: <%= b.wins.join(', ') %></div>
+        </div>
+        <% }) %>
+      </div>
+    </div>
+    <% } %>
+
+    <!-- ── Log cascata ── -->
+    <% if (cascadeLog.length > 0) { %>
+    <div class="card">
+      <div class="card-header">⚡ Cascata budget (<%= cascadeLog.length %> eventi)</div>
+      <div style="padding:14px 16px;">
+        <% cascadeLog.forEach(function(ev) { %>
+          <% if (ev.tipo === 'DROP') { %>
+          <div class="cascade-item DROP">
+            ❌ <strong><%= ev.presidente %></strong> supera budget
+            (<%= ev.totalePre.toFixed(2) %>M > <%= ev.crediti.toFixed(2) %>M) →
+            rilascia <strong><%= ev.giocatore %></strong>
+            (prio=<%= ev.priorita ?? '—' %>, offerta <%= ev.offerta.toFixed(2) %>M)
+          </div>
+          <% } else if (ev.tipo === 'SUBENTRO') { %>
+          <div class="cascade-item SUBENTRO">
+            ✅ Subentra <strong><%= ev.presidente %></strong> (<%= ev.team %>) per <strong><%= ev.giocatore %></strong> a <%= ev.importo.toFixed(2) %>M
+          </div>
+          <% } else if (ev.tipo === 'NO_WINNER') { %>
+          <div class="cascade-item NO_WINNER">
+            ⚪ <strong><%= ev.giocatore %></strong> rimane senza vincitore
+          </div>
+          <% } %>
+        <% }) %>
+      </div>
+    </div>
+    <% } %>
+
+    <!-- ── Proposte PENDING (già applicate, in attesa di conferma presidente) ── -->
+    <% if (proposteAttive && proposteAttive.length > 0) { %>
+    <div class="card">
+      <div class="card-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+        <span>⏳ Proposte in attesa di conferma (<%= proposteAttive.length %>)</span>
+        <form method="POST" action="/admin/asta/<%= auctionDateISO %>/annulla"
+              onsubmit="return confirm('Annullare TUTTE le <%= proposteAttive.length %> proposte? I crediti verranno rimborsati ai presidenti e i giocatori tornano nominabili.')">
+          <button type="submit" class="btn-cancel-all">✖ Annulla tutte le proposte</button>
+        </form>
+      </div>
+      <div style="overflow-x:auto;">
+        <table class="assign-table">
+          <thead><tr><th>Giocatore</th><th>Team</th><th style="text-align:right;">Offerta</th><th style="text-align:right;">Costo totale</th><th>Scadenza</th><th></th></tr></thead>
+          <tbody>
+          <% proposteAttive.forEach(function(p) { %>
+            <%
+              const scad = new Date(p.scadenzaAt);
+              const daysLeft = Math.max(0, Math.ceil((scad - new Date()) / (1000*60*60*24)));
+            %>
+            <tr>
+              <td><strong><%= p.giocatore.nome %></strong> <span class="pending-tag">in attesa</span></td>
+              <td><%= p.fantaTeam.nome %></td>
+              <td style="text-align:right;"><%= parseFloat(p.offerta).toFixed(2) %> M</td>
+              <td style="text-align:right;font-weight:800;color:var(--green-dark);"><%= parseFloat(p.costoTotale).toFixed(2) %> M</td>
+              <td style="font-size:.78rem;color:<%= daysLeft <= 1 ? '#dc2626' : 'var(--gray-500)' %>;"><%= daysLeft %> gg</td>
+              <td>
+                <form method="POST" action="/admin/asta/<%= auctionDateISO %>/annulla"
+                      onsubmit="return confirm('Annullare la proposta per <%= p.giocatore.nome %>? I crediti verranno rimborsati.')"
+                      style="margin:0;">
+                  <input type="hidden" name="propostaId" value="<%= p.id %>">
+                  <button type="submit" class="btn-cancel-one">✖ Annulla</button>
+                </form>
+              </td>
+            </tr>
+          <% }) %>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <% } %>
+
+    <!-- ── Pulsante conferma ── -->
+    <% if (!giaApplicata || risultati.some(r => r.assegnato)) { %>
+    <div class="card" style="padding:20px;">
+      <p style="margin:0 0 12px;font-size:.9rem;color:var(--gray-500);">
+        Confermando, verranno create <strong><%= risultati.filter(r => r.assegnato).length %></strong> proposte di contratto
+        (SF scalata subito) — i presidenti avranno 7 giorni per scegliere durata e posizione in rosa.
+        Le proposte sono <strong>annullabili</strong> da qui fino a quando il presidente non le accetta.
+      </p>
+      <form method="POST" action="/admin/asta/<%= auctionDateISO %>/assegna"
+            onsubmit="return confirm('Creare <%= risultati.filter(r => r.assegnato).length %> proposte di contratto? La SF dei presidenti verrà aggiornata subito.')">
+        <button type="submit" class="btn-apply">
+          ✅ Applica assegnazioni (<%= risultati.filter(r => r.assegnato).length %>)
+        </button>
+      </form>
+    </div>
+    <% } %>
+
+  </div>
+</body>
+</html>

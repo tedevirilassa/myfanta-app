@@ -112,4 +112,10 @@ router.get("/mercato/differiti",              showAdminDifferiti);
 router.post("/mercato/differiti/:id/modifica", adminModificaDifferito);
 router.post("/mercato/differiti/:id/annulla",  adminAnnullaDifferito);
 
+// ── Assegnazione asta ────────────────────────────────────
+const astaAssCtrl = require("../controllers/asta-assignment.controller");
+router.get("/asta/:auctionDate/assegna",  astaAssCtrl.showAssegna);
+router.post("/asta/:auctionDate/assegna", express.urlencoded({ extended: false }), astaAssCtrl.applyAssegna);
+router.post("/asta/:auctionDate/annulla", express.urlencoded({ extended: false }), astaAssCtrl.annullaProposte);
+
 module.exports = router;

@@ -2,6 +2,7 @@
 const jwt = require("jsonwebtoken");
 const prisma = require("../lib/prisma");
 const { runWithContext } = require("../services/log.service");
+const { getNotifiche } = require("../services/notifiche.service");
 
 const COOKIE_NAME = "myfanta_token";
 
@@ -62,7 +63,7 @@ async function requireAuth(req, res, next) {
   }
 }
 
-function proceedAfterAuth(req, res, next, user) {
+async function proceedAfterAuth(req, res, next, user) {
   // Espone impersonator a tutte le view (banner globale nel nav)
   res.locals.impersonator = req.impersonator || null;
 
@@ -76,6 +77,17 @@ function proceedAfterAuth(req, res, next, user) {
   ) {
     return res.redirect("/auth/change-password");
   }
+
+  // Notifiche aggregate (mercato, rinnovi, nominations, asta, finestre)
+  try {
+    const notifiche = await getNotifiche(user);
+    res.locals.notifCount = notifiche.count;
+    res.locals.notifItems = notifiche.items;
+  } catch {
+    res.locals.notifCount = 0;
+    res.locals.notifItems = [];
+  }
+
   next();
 }
 

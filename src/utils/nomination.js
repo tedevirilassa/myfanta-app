@@ -54,7 +54,10 @@ function isNominationWindowOpen(
 }
 
 /**
- * Offer window: opens on astaGiorno at oraChiusura, stays open through offertaGiorno.
+ * Offer window: opens on astaGiorno at oraChiusura, closes on offertaGiorno at oraChiusura.
+ * Es. nomination_asta_giorno=3 (mer), nomination_ora_chiusura=23:
+ *   - apre mercoledì alle 23:00
+ *   - chiude giovedì alle 23:00
  */
 function isOfferWindowOpen(
   now = new Date(),
@@ -64,7 +67,8 @@ function isOfferWindowOpen(
   const day  = now.getDay();
   const hour = now.getHours();
   const offertaGiorno = (astaGiorno + 1) % 7;
-  return (day === astaGiorno && hour >= oraChiusura) || day === offertaGiorno;
+  return (day === astaGiorno && hour >= oraChiusura) ||
+         (day === offertaGiorno && hour < oraChiusura);
 }
 
 /**
