@@ -143,6 +143,16 @@ const TABLES = [
     query: `SELECT id, azione, entita, "entitaId", dettaglio, "adminId", "createdAt"
             FROM log_azioni ORDER BY id`,
   },
+  {
+    name: "nominations",
+    query: `SELECT id, "giocatoreId", "userId", "auctionDate", "createdAt", status
+            FROM nominations ORDER BY id`,
+  },
+  {
+    name: "offerte_asta",
+    query: `SELECT id, "giocatoreId", "userId", "fantaTeamId", importo, "encryptedPayload", revealed, priorita, "auctionDate", "createdAt", "updatedAt"
+            FROM offerte_asta ORDER BY id`,
+  },
 ];
 
 // ─── Main ─────────────────────────────────────────────────────────────────────

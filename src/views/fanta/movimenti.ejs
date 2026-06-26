@@ -83,6 +83,10 @@
         <div class="sv"><%= saldoAttuale.stipendi.toFixed(2) %> M</div>
         <div class="sl">Stipendi cumulati</div>
       </div>
+      <div class="mv-card" style="border-top-color:#10b981;">
+        <div class="sv" style="color:#065f46;"><%= (typeof valoreRosaAttuale !== 'undefined' ? valoreRosaAttuale : 0).toFixed(2) %> M</div>
+        <div class="sl">Valore Rosa attuale</div>
+      </div>
       <% } %>
       <div class="mv-card">
         <div class="sv"><%= totalRighe %></div>
@@ -117,8 +121,6 @@
             <th>Descrizione</th>
             <th class="hide-sm" style="text-align:right;">Δ Crediti</th>
             <th class="hide-sm" style="text-align:right;">Δ Stipendi</th>
-            <th class="hide-sm" style="text-align:right;">Δ V.Rosa</th>
-            <th class="hide-sm" style="text-align:right;">V.Rosa</th>
             <th style="text-align:right;">Saldo Crediti</th>
           </tr>
         </thead>
@@ -157,18 +159,6 @@
               <% } else { %>
                 <span class="delta-zero">—</span>
               <% } %>
-            </td>
-            <td class="hide-sm" style="text-align:right;">
-              <% if (r.deltaValoreRosa !== 0) { %>
-                <span class="<%= r.deltaValoreRosa > 0 ? 'delta-pos' : 'delta-neg' %>">
-                  <%= r.deltaValoreRosa > 0 ? '+' : '' %><%= r.deltaValoreRosa.toFixed(2) %>
-                </span>
-              <% } else { %>
-                <span class="delta-zero">—</span>
-              <% } %>
-            </td>
-            <td class="hide-sm" style="text-align:right;">
-              <span style="font-weight:700;color:var(--green-dark);"><%= r.saldoValoreRosa.toFixed(2) %> M</span>
             </td>
             <td style="text-align:right;">
               <span class="saldo-cell <%= r.saldoCrediti < 0 ? 'saldo-neg' : '' %>">

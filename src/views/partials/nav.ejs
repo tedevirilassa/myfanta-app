@@ -67,6 +67,60 @@
     transition:background .15s;
   }
   .nav-home-btn:hover { background:rgba(255,255,255,.28); }
+
+  /* ── BELL NOTIFICATION ── */
+  .nav-bell-wrap { position:relative; display:inline-flex; }
+  .nav-bell {
+    position:relative; display:inline-flex; align-items:center;
+    font-size:1.2rem; text-decoration:none !important;
+    padding:3px 6px; border-radius:6px;
+    transition:background .15s; cursor:pointer;
+    background:none; border:none; color:inherit;
+  }
+  .nav-bell:hover { background:rgba(255,255,255,.18); }
+  .nav-bell-badge {
+    position:absolute; top:-5px; right:-5px;
+    background:#e53e3e; color:#fff;
+    font-size:.62rem; font-weight:800;
+    min-width:17px; height:17px; border-radius:9px;
+    display:flex; align-items:center; justify-content:center;
+    padding:0 3px; line-height:1;
+    border:2px solid var(--green-dark);
+    pointer-events:none;
+  }
+  .nav-bell-dropdown {
+    display:none; position:absolute; top:calc(100% + 10px); right:0;
+    background:#fff; border:1px solid var(--gray-200); border-radius:10px;
+    box-shadow:0 8px 28px rgba(0,0,0,.15); min-width:230px; z-index:300;
+    overflow:hidden;
+  }
+  .nav-bell-wrap:hover .nav-bell-dropdown,
+  .nav-bell-wrap.open .nav-bell-dropdown { display:block; }
+  .nav-bell-dropdown-header {
+    padding:9px 14px; font-size:.72rem; font-weight:700;
+    text-transform:uppercase; letter-spacing:.7px;
+    color:var(--green-dark); background:var(--gray-100);
+    border-bottom:1px solid var(--gray-200);
+  }
+  .nav-bell-item {
+    display:flex; align-items:center; justify-content:space-between;
+    padding:9px 14px; text-decoration:none; color:var(--green-dark);
+    font-size:.84rem; font-weight:600; gap:8px;
+    border-bottom:1px solid var(--gray-100);
+    transition:background .12s;
+  }
+  .nav-bell-item:last-child { border-bottom:none; }
+  .nav-bell-item:hover { background:var(--gray-100); }
+  .nav-bell-item-count {
+    background:#e53e3e; color:#fff; font-size:.65rem; font-weight:800;
+    min-width:18px; height:18px; border-radius:9px;
+    display:inline-flex; align-items:center; justify-content:center;
+    padding:0 4px; flex-shrink:0;
+  }
+  .nav-bell-item-count.info { background:var(--green-dark); }
+  .nav-bell-empty {
+    padding:14px; text-align:center; color:#999; font-size:.83rem;
+  }
 </style>
 <% if (typeof impersonator !== 'undefined' && impersonator) { %>
 <div style="background:#7d5a00; color:#fff; padding:10px 20px; text-align:center; font-size:.88rem; font-weight:600; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; position:sticky; top:0; z-index:200;">
@@ -82,7 +136,7 @@
 </div>
 <% } %>
 <nav>
-  <span class="brand">MyFanta</span>
+  <span class="brand">Lega Manageriale</span>
   <% if (typeof currentUser !== 'undefined' && currentUser) { %>
   <div class="nav-right">
     <%
@@ -98,6 +152,20 @@
       <div class="nav-dd-menu" style="right:0;left:auto;">
         <a href="/profilo">✏️ Il mio profilo</a>
         <a href="/auth/change-password">🔑 Cambia password</a>
+        <% if (currentUser.role === 'ADMIN') { %>
+        <a href="/admin/contratti/riepilogo">📋 Riepilogo Contratti</a>
+        <a href="/admin/pannello">⚙️ Admin</a>
+        <% if (currentUser.email === 'mrdownload@gmail.com') { %>
+        <a href="/fanta/riepilogo">📊 Riepilogo</a>
+        <a href="/fanta/giocatori">⚽ Giocatori</a>
+        <a href="/fanta/finanze">💰 Finanze</a>
+        <a href="/fanta/diario">📖 Diario</a>
+        <a href="/fanta/log">📝 Log</a>
+        <% } %>
+        <% } %>
+        <form action="/auth/logout" method="POST" style="margin:0;">
+          <button type="submit" style="display:block;width:100%;padding:9px 16px;font-size:.85rem;color:#c0392b;font-weight:600;background:none;border:none;cursor:pointer;text-align:left;">🚪 Esci</button>
+        </form>
       </div>
     </div>
     <span class="badge <%= currentUser.role === 'ADMIN' ? 'badge-admin' : 'badge-user' %>"><%= currentUser.role %></span>
@@ -113,27 +181,30 @@
     </div>
     <a href="/fanta/movimenti">💳 Movimenti</a>
     <a href="/fanta/regolamento">📖 Regolamento</a>
-    <% if (currentUser.email === 'mrdownload@gmail.com') { %>
-    <div class="nav-dropdown">
-      <button class="nav-dd-btn">📊 Fogli ▾</button>
-      <div class="nav-dd-menu">
-        <a href="/fanta/riepilogo">📊 Riepilogo</a>
-        <a href="/fanta/giocatori">⚽ Giocatori</a>
-        <a href="/fanta/finanze">💰 Finanze</a>
-        <a href="/fanta/diario">📖 Diario</a>
-        <a href="/fanta/log">📝 Log</a>
+    <a href="/fanta/lista-giocatori">📋 Lista Giocatori</a>
+    <a href="/fanta/nominations">🎯 Le Nomination</a>
+    <a href="/mercato/inbox">🛒 Mercato</a>
+    <div class="nav-bell-wrap" id="nav-bell-wrap">
+      <button class="nav-bell" id="nav-bell-btn" aria-label="Notifiche">
+        🔔
+        <% if (typeof notifCount !== 'undefined' && notifCount > 0) { %>
+        <span class="nav-bell-badge"><%= notifCount > 99 ? '99+' : notifCount %></span>
+        <% } %>
+      </button>
+      <div class="nav-bell-dropdown">
+        <div class="nav-bell-dropdown-header">🔔 Notifiche</div>
+        <% if (typeof notifItems !== 'undefined' && notifItems.length > 0) { %>
+          <% notifItems.forEach(function(it) { %>
+          <a href="<%= it.href %>" class="nav-bell-item">
+            <span><%= it.label %></span>
+            <span class="nav-bell-item-count <%= it.info ? 'info' : '' %>"><%= it.count > 99 ? '99+' : it.count %></span>
+          </a>
+          <% }); %>
+        <% } else { %>
+          <div class="nav-bell-empty">Nessuna notifica</div>
+        <% } %>
       </div>
     </div>
-    <% } %>
-    <a href="/fanta/lista-giocatori">📋 Lista Giocatori</a>
-    <a href="/mercato/inbox">🛒 Mercato</a>
-    <% if (currentUser.role === 'ADMIN') { %>
-      <a href="/admin/contratti/riepilogo">📋 Riepilogo Contratti</a>
-      <a href="/admin/pannello">⚙️ Admin</a>
-    <% } %>
-    <form action="/auth/logout" method="POST">
-      <button type="submit">Esci</button>
-    </form>
   </div>
 
   <!-- Hamburger button (mobile) -->
@@ -151,15 +222,21 @@
       : (currentUser.role === 'ADMIN' ? '/admin/pannello' : '/fanta/rose');
   %>
   <a href="<%= _homeUrlM %>" style="font-weight:800;color:#fff;">🏠 Home — La mia Rosa</a>
+  <% if (typeof notifItems !== 'undefined' && notifItems.length > 0) { %>
+  <span class="nav-mobile-section-title">🔔 Notifiche (<%= typeof notifCount !== 'undefined' ? notifCount : 0 %>)</span>
+  <% notifItems.forEach(function(it) { %>
+  <a href="<%= it.href %>" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+    <%= it.label %>
+    <span style="background:<%= it.info ? '#2d7a4f' : '#e53e3e' %>;color:#fff;font-size:.68rem;font-weight:800;min-width:18px;height:18px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;padding:0 4px;"><%= it.count > 99 ? '99+' : it.count %></span>
+  </a>
+  <% }); %>
+  <% } %>
   <span class="nav-mobile-section-title">👤 <%= currentUser.nickname || currentUser.email.split('@')[0] %></span>
   <a href="/profilo">✏️ Il mio profilo</a>
   <a href="/auth/change-password">🔑 Cambia password</a>
-  <span class="nav-mobile-section-title">Navigazione</span>
-  <a href="/fanta/classifica">💰 Situazione Patrimoniale</a>
-  <a href="/fanta/rose">📋 Rose</a>
-  <a href="/fanta/rinnovi">🔄 Rinnovi</a>
-  <a href="/fanta/rinnovi/check">📋 Riepilogo Rinnovi Check</a>
-  <a href="/fanta/movimenti">💳 Movimenti</a>
+  <% if (currentUser.role === 'ADMIN') { %>
+  <a href="/admin/contratti/riepilogo">📋 Riepilogo Contratti</a>
+  <a href="/admin/pannello">⚙️ Admin</a>
   <% if (currentUser.email === 'mrdownload@gmail.com') { %>
   <a href="/fanta/riepilogo">📊 Riepilogo</a>
   <a href="/fanta/giocatori">⚽ Giocatori</a>
@@ -167,19 +244,34 @@
   <a href="/fanta/diario">📖 Diario</a>
   <a href="/fanta/log">📝 Log</a>
   <% } %>
-  <a href="/fanta/lista-giocatori">📋 Lista Giocatori</a>
-  <a href="/mercato/inbox">🛒 Mercato</a>
-  <% if (currentUser.role === 'ADMIN') { %>
-  <a href="/admin/contratti/riepilogo">📋 Riepilogo Contratti</a>
-  <a href="/admin/pannello">⚙️ Admin</a>
   <% } %>
-  <form action="/auth/logout" method="POST" style="margin-top:8px;">
-    <button type="submit">🚪 Esci</button>
+  <form action="/auth/logout" method="POST" style="padding:4px 24px 12px;">
+    <button type="submit" style="background:none;border:none;color:#e57373;font-size:.9rem;font-weight:600;cursor:pointer;padding:0;">🚪 Esci</button>
   </form>
+  <span class="nav-mobile-section-title">Navigazione</span>
+  <a href="/fanta/classifica">💰 Situazione Patrimoniale</a>
+  <a href="/fanta/rose">📋 Rose</a>
+  <a href="/fanta/rinnovi">🔄 Rinnovi</a>
+  <a href="/fanta/rinnovi/check">📋 Riepilogo Rinnovi Check</a>
+  <a href="/fanta/movimenti">💳 Movimenti</a>
+  <a href="/fanta/lista-giocatori">📋 Lista Giocatori</a>
+  <a href="/fanta/nominations">🎯 Le Nomination</a>
+  <a href="/mercato/inbox">🛒 Mercato</a>
 </div>
 <script>
   document.getElementById('nav-hamburger').addEventListener('click', function() {
     document.getElementById('nav-mobile').classList.toggle('open');
   });
+  // Bell dropdown: toggle on click (per touch e tastiera)
+  const _bellWrap = document.getElementById('nav-bell-wrap');
+  if (_bellWrap) {
+    document.getElementById('nav-bell-btn').addEventListener('click', function(e) {
+      e.stopPropagation();
+      _bellWrap.classList.toggle('open');
+    });
+    document.addEventListener('click', function() {
+      _bellWrap.classList.remove('open');
+    });
+  }
 </script>
 <% } %>

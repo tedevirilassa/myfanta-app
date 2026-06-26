@@ -91,6 +91,7 @@ router.post("/parametri/serie-a-teams", ctrl.saveSerieATeams);
 router.post("/parametri/serie-a-catalogo/add", ctrl.addSerieATeam);
 router.post("/parametri/serie-a-catalogo/remove", ctrl.removeSerieATeam);
 router.post("/parametri/init-ruoli-tm", ctrl.initRuoliTM);
+router.post("/parametri/nomination-calendario", ctrl.saveNominationCalendario);
 router.post("/parametri/:id", ctrl.saveParametro);
 router.get("/rosa", ctrl.listRosa);
 router.get("/rosa/:fantaTeamId", ctrl.showRosa);
@@ -110,5 +111,11 @@ router.post("/realign-ruoli/apply", ctrl.applyRealignRuoli);
 router.get("/mercato/differiti",              showAdminDifferiti);
 router.post("/mercato/differiti/:id/modifica", adminModificaDifferito);
 router.post("/mercato/differiti/:id/annulla",  adminAnnullaDifferito);
+
+// ── Assegnazione asta ────────────────────────────────────
+const astaAssCtrl = require("../controllers/asta-assignment.controller");
+router.get("/asta/:auctionDate/assegna",  astaAssCtrl.showAssegna);
+router.post("/asta/:auctionDate/assegna", express.urlencoded({ extended: false }), astaAssCtrl.applyAssegna);
+router.post("/asta/:auctionDate/annulla", express.urlencoded({ extended: false }), astaAssCtrl.annullaProposte);
 
 module.exports = router;

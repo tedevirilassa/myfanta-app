@@ -1,0 +1,1074 @@
+﻿<!DOCTYPE html>
+<html lang="it">
+<head>
+  <%- include('../partials/head', { title: 'Le Nomination' }) %>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.2.0/crypto-js.min.js"></script>
+  <style>
+    .nominations-grid { display: grid; grid-template-columns: 1fr 280px; gap: 24px; }
+    @media (max-width: 900px) { .nominations-grid { grid-template-columns: 1fr; } }
+
+    /* ── sidebar ── */
+    .info-card {
+      background:#fff; border-radius:10px; padding:18px 20px;
+      box-shadow:0 2px 10px rgba(26,58,42,.08);
+      border-top:3px solid var(--green-mid); position:sticky; top:80px;
+    }
+    .info-row { display:flex; justify-content:space-between; align-items:baseline; margin-bottom:8px; }
+    .info-row .lbl { font-size:.78rem; color:var(--gray-400); text-transform:uppercase; letter-spacing:.4px; }
+    .info-row .val { font-weight:800; color:var(--green-dark); font-size:1rem; }
+
+    /* ── window banners ── */
+    .window-banner { border-radius:8px; padding:10px 16px; margin-bottom:14px; font-size:.85rem; font-weight:600; }
+    .window-open   { background:#eafaf1; color:#145a32; border-left:4px solid #27ae60; }
+    .window-closed { background:#fff5f5; color:#991b1b; border-left:4px solid #e74c3c; }
+
+    /* ── OFFER PHASE ── */
+    .offer-phase-banner {
+      background:linear-gradient(135deg,#1a3a2a,#2d6a4f);
+      color:#fff; border-radius:12px; padding:18px 24px; margin-bottom:20px;
+    }
+    .offer-phase-banner h2 { margin:0 0 4px; font-size:1.1rem; color:#a8f0c6; }
+    .offer-phase-banner p  { margin:0; font-size:.85rem; opacity:.85; }
+
+    .offer-players-grid {
+      display:grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap:14px; margin-bottom:28px;
+    }
+    .offer-player-card {
+      background:#fff; border-radius:10px; padding:16px 18px;
+      box-shadow:0 2px 10px rgba(26,58,42,.09);
+      border-top:3px solid var(--green-mid);
+      display:flex; flex-direction:column; gap:10px;
+    }
+    .offer-player-card.has-my-offer { border-top-color:#f59e0b; }
+    .opc-name { font-weight:700; color:var(--green-dark); font-size:.95rem; }
+    .opc-meta { font-size:.75rem; color:var(--gray-500); }
+    .opc-nominator { font-size:.72rem; color:var(--gray-600); margin-top:2px; }
+
+    .opc-my-offer {
+      background:#fffdf0; border:1px solid #f59e0b; border-radius:8px;
+      padding:8px 12px; font-size:.82rem;
+    }
+    .opc-my-offer strong { color:#92400e; font-size:1rem; }
+
+    .opc-offers-list { font-size:.75rem; color:var(--gray-600); }
+    .opc-offer-row { display:flex; justify-content:space-between; padding:3px 0; border-bottom:1px solid var(--gray-100); }
+    .opc-offer-row:last-child { border-bottom:none; }
+    .opc-offer-row.is-mine { color:var(--green-dark); font-weight:700; }
+
+    /* ── ruolo chip ── */
+    .ruolo-chip { display:inline-block; padding:2px 7px; border-radius:999px; font-size:.68rem; font-weight:800; margin-right:4px; }
+
+    /* ── offer input ── */
+    .offer-input-row { display:flex; gap:8px; align-items:center; }
+    .offer-input-row input[type=number] {
+      flex:1; padding:7px 10px; border:1.5px solid var(--gray-200); border-radius:7px;
+      font-size:.88rem; outline:none; min-width:0;
+    }
+    .offer-input-row input[type=number]:focus { border-color:var(--green-mid); box-shadow:0 0 0 3px rgba(45,106,79,.15); }
+
+    /* ── nomination history ── */
+    .section-divider {
+      display:flex; align-items:center; gap:10px; margin:28px 0 16px;
+      font-size:.72rem; font-weight:700; text-transform:uppercase; letter-spacing:.6px; color:var(--gray-400);
+    }
+    .section-divider::after { content:''; flex:1; height:1px; background:var(--gray-200); }
+
+    .auction-header {
+      display:flex; align-items:center; gap:10px; flex-wrap:wrap;
+      font-size:.78rem; font-weight:700; text-transform:uppercase;
+      letter-spacing:.6px; color:var(--gray-500); margin-bottom:10px;
+    }
+    .auction-badge { background:#fef3c7; color:#92400e; border:1px solid #f59e0b; padding:2px 8px; border-radius:999px; font-size:.68rem; }
+    .presidente-group { margin-bottom:16px; }
+    .presidente-label {
+      font-size:.72rem; font-weight:700; text-transform:uppercase; letter-spacing:.5px;
+      color:var(--green-dark); margin-bottom:6px; padding-left:2px;
+      display:flex; align-items:center; gap:6px;
+    }
+    .is-me-badge { background:#eafaf1; color:#145a32; border:1px solid #58d68d; border-radius:999px; padding:1px 7px; font-size:.65rem; }
+    .nom-card {
+      background:#fff; border-radius:8px; padding:11px 15px;
+      box-shadow:0 1px 5px rgba(26,58,42,.07); margin-bottom:7px;
+      border-left:4px solid var(--green-mid);
+      display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;
+    }
+    .nom-card.is-mine { border-left-color:#f59e0b; background:#fffdf0; }
+    .nom-card .nom-gname { font-weight:700; color:var(--green-dark); font-size:.9rem; }
+    .nom-card .nom-meta  { font-size:.74rem; color:var(--gray-500); margin-top:2px; }
+    .nom-status { font-size:.68rem; font-weight:800; text-transform:uppercase; letter-spacing:.5px; padding:2px 8px; border-radius:999px; background:#eafaf1; color:#145a32; border:1px solid #58d68d; }
+    .nom-status.cancelled { background:#fdecea; color:#7b1d1d; border-color:#e74c3c; }
+    .nom-card.cancelled { opacity:.55; border-left-color:#e74c3c !important; background:#fff5f5 !important; }
+    .btn-annulla {
+      background:none; border:1.5px solid #fca5a5; color:#b91c1c;
+      border-radius:6px; padding:2px 7px; font-size:.72rem; cursor:pointer;
+      font-weight:700; line-height:1.4; transition:background .15s;
+    }
+    .btn-annulla:hover { background:#fdecea; }
+    .btn-annulla-offerta {
+      background:none; border:1.5px solid #fca5a5; color:#b91c1c;
+      border-radius:6px; padding:2px 7px; font-size:.68rem; cursor:pointer;
+      font-weight:700; line-height:1.4; transition:background .15s; white-space:nowrap;
+    }
+    .btn-annulla-offerta:hover { background:#fdecea; }
+    /* ── reveal / ranking ── */
+    .reveal-banner { background:linear-gradient(135deg,#1e3a5f,#1a3a4a); color:#fff; border-radius:10px; padding:16px 20px; margin-bottom:18px; }
+    .reveal-banner h2 { margin:0 0 4px; font-size:1.05rem; }
+    .reveal-banner p  { margin:0; font-size:.82rem; opacity:.85; }
+    .reveal-form-box  { background:#f8fafc; border:1.5px solid #cbd5e1; border-radius:10px; padding:18px; margin-bottom:22px; }
+    .ranking-section  { margin-bottom:24px; }
+    .ranking-section h3 { font-size:.95rem; color:var(--green-dark); margin-bottom:14px; }
+    .ranking-player   { border:1.5px solid var(--gray-200); border-radius:10px; margin-bottom:14px; overflow:hidden; }
+    .ranking-player-header { display:flex; align-items:center; gap:10px; padding:10px 14px; background:#f8fafc; border-bottom:1px solid var(--gray-200); }
+    .ranking-offer-row { display:flex; align-items:center; gap:8px; padding:8px 14px; border-bottom:1px solid #f1f5f9; font-size:.85rem; }
+    .ranking-offer-row:last-child { border-bottom:none; }
+    .ranking-offer-row.winner { background:#f0fdf4; }
+    .rank-badge { font-size:.78rem; font-weight:800; min-width:28px; text-align:center; }
+    .rank-badge.gold { color:#b45309; }
+    .rank-team  { flex:1; font-weight:600; }
+    .rank-importo { font-weight:700; color:var(--green-dark); }
+    .rank-importo.loser { color:var(--gray-400); text-decoration:line-through; }
+    .rank-pending { font-size:.78rem; color:var(--gray-400); font-style:italic; padding:8px 14px; }
+
+    .empty-nominations { text-align:center; padding:50px 20px; color:var(--gray-400); }
+    .empty-nominations span { font-size:2.5rem; display:block; margin-bottom:10px; }
+
+    /* ── toast ── */
+    #toast-container2 { position:fixed; bottom:24px; right:24px; display:flex; flex-direction:column; gap:10px; z-index:9999; pointer-events:none; }
+    .toast2 { padding:11px 18px; border-radius:8px; font-size:.86rem; font-weight:600; box-shadow:0 4px 14px rgba(0,0,0,.18); max-width:340px; animation:toastIn2 .2s ease; }
+    .toast2-success { background:#1a3a2a; color:#fff; }
+
+    /* ── conferma offerte button ── */
+    .btn-conferma-offerte {
+      width:100%; padding:13px 20px; background:linear-gradient(135deg,#1a3a2a,#2d6a4f);
+      color:#fff; border:none; border-radius:10px; font-size:.95rem; font-weight:700;
+      cursor:pointer; margin-bottom:20px; transition:opacity .15s; display:flex;
+      align-items:center; justify-content:center; gap:8px;
+    }
+    .btn-conferma-offerte:hover { opacity:.88; }
+    .btn-conferma-offerte:disabled { opacity:.45; cursor:not-allowed; }
+
+    /* ── modal AES ── */
+    #aes-modal-overlay {
+      position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:10000;
+      display:flex; align-items:center; justify-content:center; padding:16px;
+    }
+    #aes-modal-overlay.hidden { display:none; }
+    #aes-modal {
+      background:#fff; border-radius:14px; padding:28px 28px 24px;
+      max-width:520px; width:100%; box-shadow:0 8px 40px rgba(0,0,0,.25);
+      max-height:90vh; overflow-y:auto;
+    }
+    #aes-modal h3 { margin:0 0 6px; color:var(--green-dark); font-size:1.05rem; }
+    #aes-modal .aes-subtitle { font-size:.8rem; color:var(--gray-400); margin-bottom:18px; }
+    .aes-offerta-row { display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid var(--gray-100); font-size:.88rem; }
+    .aes-offerta-row:last-child { border-bottom:none; }
+    .aes-offerta-nome { font-weight:600; color:var(--green-dark); }
+    .aes-offerta-importo { font-weight:700; color:#92400e; }
+    #aes-modal .pw-row { margin-top:18px; display:flex; flex-direction:column; gap:6px; }
+    #aes-modal .pw-row label { font-size:.8rem; font-weight:700; text-transform:uppercase; letter-spacing:.4px; color:var(--gray-500); }
+    #aes-modal .pw-row input {
+      padding:9px 12px; border:1.5px solid var(--gray-200); border-radius:8px;
+      font-size:.92rem; outline:none;
+    }
+    #aes-modal .pw-row input:focus { border-color:var(--green-mid); box-shadow:0 0 0 3px rgba(45,106,79,.15); }
+    #aes-result-box {
+      margin-top:16px; background:#f0faf4; border:1.5px solid #52b788;
+      border-radius:8px; padding:12px 14px;
+    }
+    #aes-result-box p { font-size:.74rem; font-weight:700; text-transform:uppercase; letter-spacing:.4px; color:var(--green-dark); margin:0 0 6px; }
+    #aes-result-text {
+      font-family:monospace; font-size:.72rem; word-break:break-all;
+      color:#1a3a2a; line-height:1.5; max-height:120px; overflow-y:auto;
+    }
+    #aes-modal .modal-actions { display:flex; gap:10px; margin-top:18px; flex-wrap:wrap; }
+    #aes-modal .modal-actions button { flex:1; min-width:120px; }
+    .toast2-error   { background:#7b1d1d; color:#fff; }
+    @keyframes toastIn2 { from{opacity:0;transform:translateY(10px)} to{opacity:1;transform:none} }
+  </style>
+</head>
+<body>
+  <%- include('../partials/nav') %>
+  <div id="toast-container2"></div>
+
+  <div class="container" style="max-width:1140px;">
+    <div class="page-header">
+      <h1>🎯 Le Nomination</h1>
+      <a href="/fanta/lista-giocatori" class="btn btn-primary btn-sm">📋 Lista Giocatori</a>
+    </div>
+
+    <% if (error) { %><div class="alert alert-error">❌ <%= error %></div><% } %>
+
+    <div class="nominations-grid">
+      <!-- ══ LEFT ══════════════════════════════════════════════ -->
+      <div>
+        <%
+          const _fmtDt = (d) => {
+            if (!d) return '—';
+            return new Date(d).toLocaleDateString('it-IT', { day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' });
+          };
+          const _fmtMon = (d) => {
+            if (!d) return '—';
+            return new Date(d).toLocaleDateString('it-IT', { weekday:'long', day:'2-digit', month:'2-digit', year:'numeric' });
+          };
+          const _ruoloStyle = {
+            P:{ bg:'#dbeafe', color:'#1e40af' },
+            D:{ bg:'#dcfce7', color:'#166534' },
+            C:{ bg:'#fef9c3', color:'#854d0e' },
+            A:{ bg:'#fee2e2', color:'#991b1b' },
+          };
+          const _presName = (user) => (user && user.fantaTeam && user.fantaTeam.nome)
+            ? user.fantaTeam.nome
+            : (user ? (user.nickname || user.email.split('@')[0]) : '—');
+        %>
+
+        <!-- ═══ FASE OFFERTE ════════════════════════════════════ -->
+        <% if (isOfferOpen && nominationsForOffers.length > 0) { %>
+          <div class="offer-phase-banner">
+            <h2>💰 Fase Offerte — Asta <%= _fmtMon(auctionForOffers) %></h2>
+            <p>Le nomination sono chiuse. Inserisci i tuoi importi, genera la stringa AES con la tua password e invia le offerte.</p>
+          </div>
+
+          <div class="offer-players-grid">
+            <%
+              const _ioHoOfferto = offerte.some(o => o.userId === currentUser.id);
+            %>
+            <% if (_ioHoOfferto) { %>
+              <div style="background:#1a3a2a;border:1px solid #52b788;border-radius:8px;padding:12px 16px;margin-bottom:16px;font-size:.87rem;color:#b7e4c7;">
+                ✅ Hai già inviato le tue offerte per questa asta. Non è possibile modificarle.
+              </div>
+            <% } %>
+            <% nominationsForOffers.forEach(function(nom) { %>
+              <%
+                const _playerOffers = offerte.filter(o => o.giocatoreId === nom.giocatoreId);
+                const _myOffer      = _playerOffers.find(o => o.userId === currentUser.id);
+                const _rc           = _ruoloStyle[nom.giocatore.ruolo] || { bg:'#f3f4f6', color:'#374151' };
+                const _valore       = nom.giocatore.valore != null ? Number(nom.giocatore.valore) : null;
+              %>
+              <div class="offer-player-card <%= _myOffer ? 'has-my-offer' : '' %>"
+                   id="opc-<%= nom.giocatoreId %>">
+                <!-- player info -->
+                <div>
+                  <div class="opc-name">
+                    <span class="ruolo-chip" style="background:<%= _rc.bg %>;color:<%= _rc.color %>;">
+                      <%= nom.giocatore.ruolo %>
+                    </span>
+                    <%= nom.giocatore.nome %>
+                  </div>
+                  <div class="opc-meta">
+                    <%= nom.giocatore.squadra || '—' %>
+                    <% if (_valore != null) { %>&nbsp;·&nbsp;<%= _valore.toLocaleString('it-IT',{minimumFractionDigits:1,maximumFractionDigits:1}) %> M<% } %>
+                  </div>
+                  <div class="opc-nominator">Nominato da: <strong><%= _presName(nom.user) %></strong><% if (nom.userId === currentUser.id && !_myOffer) { %> <span style="display:inline-block;background:#fef3c7;color:#92400e;font-size:.65rem;font-weight:700;border-radius:4px;padding:1px 5px;margin-left:4px;">⚠️ tua nomination</span><% } %></div>
+                </div>
+
+                <!-- my offer (if exists) -->
+                <% if (_myOffer) { %>
+                  <div class="opc-my-offer">
+                    🔒 Offerta inviata<% if (_myOffer.encryptedPayload) { %> — cifrata<% } %><% if (_myOffer.priorita) { %> &nbsp;·&nbsp; <strong><%= _myOffer.priorita %>° scelta</strong><% } %>
+                  </div>
+                <% } %>
+
+                <!-- offer input -->
+                <% if (!_myOffer && !_ioHoOfferto) { %>
+                <div class="offer-input-row"
+                     data-giocatore-id="<%= nom.giocatoreId %>"
+                     data-nome="<%= nom.giocatore.nome.replace(/"/g,'&quot;') %>"
+                     data-valore="<%= _valore !== null ? _valore : 0 %>"
+                     <%= nom.userId === currentUser.id ? 'data-is-mine-nom="1"' : '' %>>
+                  <div style="display:flex;gap:8px;align-items:center;">
+                    <select style="flex:0 0 60px;width:60px;padding:8px 4px;border:1.5px solid var(--gray-200);border-radius:8px;font-size:.82rem;color:var(--gray-600);background:#fff;cursor:pointer;text-align:center;" title="Priorità (quale giocatore vuoi di più)">
+                      <option value="">—</option>
+                      <% for (var _pi = 1; _pi <= nominationsForOffers.length; _pi++) { %>
+                        <option value="<%= _pi %>"><%= _pi %>°</option>
+                      <% } %>
+                    </select>
+                    <input type="number" min="0.1" step="0.1"
+                           placeholder="Importo (M)"
+                           style="flex:1;min-width:0;">
+                  </div>
+                </div>
+                <% } %>
+              </div>
+            <% }) %>
+          </div>
+
+          <!-- ── Bottone conferma ─────────────────────────── -->
+          <button class="btn-conferma-offerte" id="btn-conferma-offerte"
+                  data-presidente="<%= currentUser.fantaTeam ? currentUser.fantaTeam.nome : (currentUser.nickname || currentUser.email) %>"
+                  <% if (_ioHoOfferto) { %>disabled title="Offerte già inviate per questa asta"<% } %>>
+            🔐 Conferma e cifra offerte
+          </button>
+
+          <!-- ── Chi ha già offerto (senza riferimenti ai giocatori) ── -->
+          <%
+            const _offerentiFT = [];
+            const _seenFTid    = {};
+            offerte.forEach(function(o) {
+              const _uid      = o.userId;
+              const _teamName = o.user && o.user.fantaTeam ? o.user.fantaTeam.nome : _presName(o.user);
+              if (!_seenFTid[_uid]) {
+                _seenFTid[_uid] = { nome: _teamName, offertaId: o.id };
+                _offerentiFT.push(_seenFTid[_uid]);
+              }
+            });
+          %>
+          <% if (_offerentiFT.length > 0) { %>
+          <div style="background:#1a3a2a;border:1px solid #52b788;border-radius:8px;padding:14px 16px;margin-top:20px;">
+            <div style="font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#52b788;margin-bottom:10px;">👥 Presidenti che hanno già inviato offerte</div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+              <% _offerentiFT.forEach(function(p) { %>
+                <% if (currentUser.role === 'ADMIN') { %>
+                  <span style="display:inline-flex;align-items:center;gap:4px;background:rgba(82,183,136,.18);color:#b7e4c7;border:1px solid rgba(82,183,136,.35);border-radius:20px;padding:3px 8px 3px 10px;font-size:.8rem;">
+                    <%= p.nome %>
+                    <button class="btn-annulla-offerta"
+                            data-offerta-id="<%= p.offertaId %>"
+                            data-nome="<%= p.nome.replace(/"/g,'&quot;') %>"
+                            data-giocatore="tutte"
+                            title="Annulla tutte le offerte di <%= p.nome.replace(/"/g,'&quot;') %>"
+                            style="background:rgba(255,255,255,.15);border:none;border-radius:50%;width:16px;height:16px;line-height:16px;text-align:center;cursor:pointer;font-size:.65rem;color:#fff;padding:0;">✕</button>
+                  </span>
+                <% } else { %>
+                  <span style="background:rgba(82,183,136,.18);color:#b7e4c7;border:1px solid rgba(82,183,136,.35);border-radius:20px;padding:3px 10px;font-size:.8rem;"><%= p.nome %></span>
+                <% } %>
+              <% }); %>
+            </div>
+          </div>
+          <% } %>
+
+          <div class="section-divider">Storico nomination</div>
+        <% } else if (isOfferOpen && nominationsForOffers.length === 0) { %>
+          <div class="window-banner window-closed" style="margin-bottom:20px;">
+            💰 Fase offerte attiva — ma nessun giocatore è stato nominato per questa asta.
+          </div>
+          <div class="section-divider">Storico nomination</div>
+        <% } %>
+
+        <!-- ═══ FASE RIVELAZIONE / CLASSIFICA ═══════════════════ -->
+        <% if (!isOfferOpen && (isRevealPhase || offerteRivelate.length > 0)) { %>
+
+          <% if (isRevealPhase) { %>
+            <div class="reveal-banner">
+              <h2>🔓 Fase Rivelazione — Asta <%= _fmtMon(revealAuctionDate) %></h2>
+              <p>La finestra offerte si è chiusa. Inserisci la tua password AES per rivelare le tue offerte.</p>
+            </div>
+            <div class="reveal-form-box">
+              <div style="font-size:.78rem;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:var(--gray-500);margin-bottom:6px;">Password di decifratura</div>
+              <input type="password" id="reveal-password" placeholder="Password usata per cifrare le offerte…"
+                     style="width:100%;padding:9px 12px;border:1.5px solid var(--gray-200);border-radius:8px;font-size:.92rem;box-sizing:border-box;">
+              <div id="reveal-error" style="display:none;margin-top:10px;" class="alert alert-error"></div>
+              <div style="display:flex;gap:10px;margin-top:12px;">
+                <button class="btn btn-primary" id="btn-decrypt" style="background:#1e3a5f;">🔓 Decifra e rivela</button>
+              </div>
+            </div>
+          <% } %>
+
+          <% if (offerteRivelate.length > 0 || nominationsForReveal.length > 0) { %>
+          <div class="ranking-section">
+            <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+              <h3 style="margin:0;">🏆 Classifica Offerte — Asta <%= _fmtMon(revealAuctionDate) %></h3>
+              <% if (currentUser.role === 'ADMIN' && offerteRivelate.length > 0) { %>
+              <a href="/admin/asta/<%= encodeURIComponent(revealAuctionDate instanceof Date ? revealAuctionDate.toISOString() : revealAuctionDate) %>/assegna"
+                 style="display:inline-block;padding:8px 18px;background:linear-gradient(135deg,#1a3a2a,#2d6a4f);color:#fff;border-radius:8px;font-size:.82rem;font-weight:700;text-decoration:none;">
+                🏆 Assegna giocatori
+              </a>
+              <% } %>
+            </div>
+            <% nominationsForReveal.forEach(function(nom) { %>
+              <%
+                const _rov = offerteRivelate
+                    .filter(function(o){ return o.giocatoreId === nom.giocatore.id; });
+                  // Ordine già calcolato server-side (importo desc → VMR asc → createdAt asc)
+                const _tot = allOfferteReveal.filter(function(o){ return o.giocatoreId === nom.giocatore.id; }).length;
+                const _rev = allOfferteReveal.filter(function(o){ return o.giocatoreId === nom.giocatore.id && o.revealed; }).length;
+                const _rc3 = _ruoloStyle[nom.giocatore.ruolo] || { bg:'#f3f4f6', color:'#374151' };
+              %>
+              <div class="ranking-player">
+                <div class="ranking-player-header">
+                  <span class="ruolo-chip" style="background:<%= _rc3.bg %>;color:<%= _rc3.color %>;"><%= nom.giocatore.ruolo %></span>
+                  <strong><%= nom.giocatore.nome %></strong>
+                  <span style="font-size:.75rem;color:var(--gray-400);"><%= nom.giocatore.squadra || '' %></span>
+                  <span style="margin-left:auto;font-size:.72rem;color:var(--gray-400);"><%= _rev %>/<%= _tot %> rivelate</span>
+                  <% if (currentUser.role === 'ADMIN') { %>
+                  <button class="btn-annulla btn-annulla-nom-reveal"
+                          data-id="<%= nom.id %>"
+                          data-nome="<%= nom.giocatore.nome.replace(/"/g,'&quot;') %>"
+                          title="Annulla nomination ed elimina tutte le offerte per questo giocatore"
+                          style="margin-left:8px;">✕ Annulla nom.</button>
+                  <% } %>
+                </div>
+                <% if (_rov.length > 0) { %>
+                  <%
+                    // Importi che appaiono più di una volta → pareggio
+                    const _impCount = {};
+                    _rov.forEach(function(o){ var k = Number(o.importo); _impCount[k] = (_impCount[k]||0)+1; });
+                    const _tiedImporti = new Set(Object.keys(_impCount).filter(function(k){ return _impCount[k] > 1; }).map(Number));
+                  %>
+                  <% _rov.forEach(function(o, idx) { %>
+                    <%
+                      const _inTie    = _tiedImporti.has(Number(o.importo));
+                      const _teamName = o.user && o.user.fantaTeam ? o.user.fantaTeam.nome : (o.user ? (o.user.nickname || o.user.email) : '—');
+                      const _vmrVal   = (_inTie && o._vmr != null && o._vmr !== Infinity) ? Number(o._vmr).toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:2}) : null;
+                    %>
+                    <div class="ranking-offer-row <%= idx === 0 ? 'winner' : '' %>" style="<%= o._isVirtual ? 'opacity:.65;' : '' %>">
+                      <span class="rank-badge <%= idx === 0 ? 'gold' : '' %>"><%= idx === 0 ? '🥇' : '#' + (idx + 1) %></span>
+                      <span class="rank-team">
+                        <%= _teamName %>
+                        <% if (o._isVirtual) { %><span style="font-size:.68rem;color:#b45309;font-weight:400;margin-left:5px;">(valore base — nessuna offerta inviata)</span><% } %>
+                        <% if (_vmrVal) { %>
+                          <span style="font-size:.68rem;color:var(--gray-400);font-weight:400;margin-left:5px;">VMR&nbsp;<%= _vmrVal %><% if (idx === 0) { %>&nbsp;— vince per reparto più debole<% } %></span>
+                        <% } %>
+                      </span>
+                      <span class="rank-importo <%= idx > 0 ? 'loser' : '' %>"><%= Number(o.importo).toLocaleString('it-IT',{minimumFractionDigits:1,maximumFractionDigits:1}) %> M</span>
+                      <% if (currentUser.role === 'ADMIN' && !o._isVirtual && o.id) { %>
+                      <button class="btn-annulla-offerta-singola"
+                              data-offerta-id="<%= o.id %>"
+                              data-nome="<%= _teamName.replace(/"/g,'&quot;') %>"
+                              title="Rimuovi questa offerta"
+                              style="margin-left:6px;">✕</button>
+                      <% } %>
+                    </div>
+                  <% }) %>
+                <% } %>
+                <% if (_rev < _tot) { %>
+                  <%
+                    const _pendingUsers = allOfferteReveal
+                      .filter(function(o){ return o.giocatoreId === nom.giocatore.id && !o.revealed; })
+                      .map(function(o){ return o.user && o.user.fantaTeam ? o.user.fantaTeam.nome : (o.user ? (o.user.nickname || o.user.email.split('@')[0]) : '?'); });
+                  %>
+                  <div class="rank-pending">⏳ In attesa di:
+                    <% _pendingUsers.forEach(function(nome, i) { %>
+                      <span style="font-weight:600;color:var(--gray-600);"><%= nome %></span><% if (i < _pendingUsers.length - 1) { %>, <% } %>
+                    <% }); %>
+                  </div>
+                <% } %>
+                <% if (_tot === 0) { %>
+                  <div class="rank-pending">Nessuna offerta ricevuta</div>
+                <% } %>
+              </div>
+            <% }) %>
+          </div>
+          <% } %>
+
+          <div class="section-divider">Storico nomination</div>
+        <% } %>
+
+        <!-- ═══ NOMINATION HISTORY ════════════════════════════ -->
+        <%
+          const _byAuction = {};
+          nominations.forEach(function(n) {
+            const k = (n.auctionDate instanceof Date ? n.auctionDate : new Date(n.auctionDate))
+              .toISOString().split('T')[0];
+            if (!_byAuction[k]) _byAuction[k] = [];
+            _byAuction[k].push(n);
+          });
+          const _nextKey = (nextMonday instanceof Date ? nextMonday : new Date(nextMonday))
+            .toISOString().split('T')[0];
+          const _sortedKeys = Object.keys(_byAuction).sort().reverse();
+        %>
+
+        <% if (nominations.length === 0) { %>
+          <div class="empty-nominations">
+            <span>🎯</span>
+            <p>Nessuna nomination ancora.<br>
+              <a href="/fanta/lista-giocatori" style="color:var(--green-mid);font-weight:700;">Vai alla Lista Giocatori</a> per essere il primo.
+            </p>
+          </div>
+        <% } else { %>
+          <% _sortedKeys.forEach(function(auctionKey) { %>
+            <%
+              const _gNoms = _byAuction[auctionKey];
+              const _isNext = auctionKey === _nextKey;
+              const _byPres = {};
+              _gNoms.forEach(function(n) {
+                if (!_byPres[n.userId]) _byPres[n.userId] = { user: n.user, noms: [] };
+                _byPres[n.userId].noms.push(n);
+              });
+            %>
+            <div style="margin-bottom:26px;">
+              <div class="auction-header">
+                🗓 Asta lunedì <%= _fmtMon(_gNoms[0].auctionDate) %>
+                <% if (_isNext) { %><span class="auction-badge">prossima</span><% } %>
+                <span style="color:var(--gray-400);font-weight:500;text-transform:none;font-size:.72rem;">
+                  (<%= _gNoms.length %> nomination, <%= Object.keys(_byPres).length %> presidenti)
+                </span>
+              </div>
+              <% Object.values(_byPres).forEach(function(gruppo) { %>
+                <%
+                  const _pName = _presName(gruppo.user);
+                  const _isMe  = gruppo.noms[0].userId === currentUser.id;
+                %>
+                <div class="presidente-group">
+                  <div class="presidente-label">
+                    👤 <%= _pName %>
+                    <% if (_isMe) { %><span class="is-me-badge">tu</span><% } %>
+                  </div>
+                  <% gruppo.noms.forEach(function(n) { %>
+                    <% const _rc2 = _ruoloStyle[n.giocatore.ruolo] || { bg:'#f3f4f6', color:'#374151' }; %>
+                    <div class="nom-card <%= _isMe ? 'is-mine' : '' %> <%= n.status === 'CANCELLED' ? 'cancelled' : '' %>">
+                      <div>
+                        <div class="nom-gname">
+                          <span class="ruolo-chip" style="background:<%= _rc2.bg %>;color:<%= _rc2.color %>;">
+                            <%= n.giocatore.ruolo %>
+                          </span>
+                          <%= n.giocatore.nome %>
+                        </div>
+                        <div class="nom-meta">
+                          <%= n.giocatore.squadra || '—' %>
+                          <% if (n.giocatore.valore != null) { %>
+                            &nbsp;·&nbsp;<%= Number(n.giocatore.valore).toLocaleString('it-IT',{minimumFractionDigits:1,maximumFractionDigits:1}) %> M
+                          <% } %>
+                          &nbsp;·&nbsp; <%= _fmtDt(n.createdAt) %>
+                        </div>
+                      </div>
+                      <div style="display:flex;align-items:center;gap:8px;">
+                        <span class="nom-status <%= n.status === 'CANCELLED' ? 'cancelled' : '' %>">
+                          <%= n.status === 'CANCELLED' ? 'ANNULLATA' : n.status %>
+                        </span>
+                        <% if (currentUser.role === 'ADMIN' && n.status !== 'CANCELLED') { %>
+                          <button class="btn-annulla"
+                                  data-id="<%= n.id %>"
+                                  data-nome="<%= n.giocatore.nome.replace(/"/g,'&quot;') %>"
+                                  title="Annulla nomination">✕ Annulla</button>
+                        <% } %>
+                      </div>
+                    </div>
+                  <% }) %>
+                </div>
+              <% }) %>
+            </div>
+          <% }) %>
+        <% } %>
+      </div>
+
+      <!-- ══ RIGHT: sidebar ═════════════════════════════════════ -->
+      <div>
+        <div class="info-card">
+          <div style="font-size:.78rem;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:var(--gray-500);margin-bottom:14px;">
+            Stato corrente
+          </div>
+
+          <% if (isOfferOpen) { %>
+            <div class="window-banner" style="background:#1a3a2a;color:#fff;border-left:4px solid #52b788;">
+              💰 Fase Offerte Attiva
+            </div>
+          <% } else { %>
+            <div class="window-banner <%= windowOpen ? 'window-open' : 'window-closed' %>">
+              <% if (windowOpen) { %>✅ Finestra nomination aperta<% } else { %>🔒 Nomination chiuse — riapre mercoledì<% } %>
+            </div>
+          <% } %>
+
+          <div class="info-row">
+            <span class="lbl"><% if (isOfferOpen) { %>Asta in corso<% } else { %>Prossima asta<% } %></span>
+            <span class="val" style="font-size:.82rem;">
+              <%
+                const _sidebarDate = isOfferOpen ? auctionForOffers : nextMonday;
+              %>
+              <% if (_sidebarDate) { %>
+                <%= new Date(_sidebarDate).toLocaleDateString('it-IT', { weekday:'short', day:'2-digit', month:'2-digit', year:'numeric' }) %>
+              <% } else { %>—<% } %>
+            </span>
+          </div>
+
+          <% if (isOfferOpen) { %>
+            <%
+              const _myOfferte = offerte.filter(o => o.userId === currentUser.id);
+            %>
+            <div class="info-row">
+              <span class="lbl">Le mie offerte</span>
+              <span class="val"><%= _myOfferte.length %> / <%= nominationsForOffers.length %></span>
+            </div>
+            <div class="info-row">
+              <span class="lbl">Offerte totali</span>
+              <span class="val"><%= offerte.length %></span>
+            </div>
+          <% } else { %>
+            <%
+              const _nextAll = nominations.filter(function(n) {
+                return (n.auctionDate instanceof Date ? n.auctionDate : new Date(n.auctionDate))
+                  .toISOString().split('T')[0] === _nextKey;
+              });
+            %>
+            <div class="info-row">
+              <span class="lbl">Nomination prossima asta</span>
+              <span class="val"><%= _nextAll.length %></span>
+            </div>
+            <div class="info-row">
+              <span class="lbl">Le mie (prossima asta)</span>
+              <span class="val"><%= mieNominations.length %> / 2</span>
+            </div>
+          <% } %>
+          <div class="info-row">
+            <span class="lbl">Totale nomination</span>
+            <span class="val"><%= nominations.length %></span>
+          </div>
+
+          <hr style="border:none;border-top:1px solid var(--gray-200);margin:14px 0;">
+          <a href="/fanta/lista-giocatori" class="btn btn-primary" style="width:100%;display:block;text-align:center;">
+            🎯 Nomina un giocatore
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Modal AES ─────────────────────────────────────── -->
+  <div id="aes-modal-overlay" class="hidden">
+    <div id="aes-modal">
+      <h3>🔐 Cifra e invia offerte</h3>
+      <p class="aes-subtitle">Inserisci una password: verrà generata la stringa AES da inviare via email agli altri presidenti. Le offerte saranno salvate anche nel sistema.</p>
+
+      <div id="aes-offerta-riepilogo"></div>
+
+      <div class="pw-row">
+        <label for="aes-password">Password di cifratura</label>
+        <input type="password" id="aes-password" placeholder="Password segreta…" autocomplete="off">
+      </div>
+
+      <div id="aes-result-box" style="display:none;">
+        <p>📋 Stringa cifrata (copia e invia via email)</p>
+        <div id="aes-result-text"></div>
+      </div>
+
+      <div class="modal-actions">
+        <button class="btn btn-secondary" id="aes-btn-cancel">Annulla</button>
+        <button class="btn btn-primary" id="aes-btn-genera">🔒 Genera stringa</button>
+        <button class="btn btn-primary" id="aes-btn-copia" style="display:none;">📋 Copia</button>
+        <button class="btn btn-primary" id="aes-btn-invia" style="background:#2d6a4f;">✅ Invia offerte</button>
+      </div>
+    </div>
+  </div>
+
+  <% if (isOfferOpen) { %>
+  <%
+    // Giocatori nominati dall'utente corrente per questa asta senza offerta già inviata
+    const _mieNomAstaData = nominationsForOffers
+      .filter(function(n) { return n.userId === currentUser.id; })
+      .filter(function(n) { return !offerte.find(function(o) { return o.giocatoreId === n.giocatoreId && o.userId === currentUser.id; }); })
+      .map(function(n) { return {
+        giocatoreId: n.giocatoreId,
+        nome:        n.giocatore.nome,
+        valore:      n.giocatore.valore != null ? Math.max(Number(n.giocatore.valore), 0.1) : 0.1,
+      }; });
+  %>
+  <script>
+    var _mieNomAsta  = <%- JSON.stringify(_mieNomAstaData) %>;
+    var _myCrediti   = <%= myCrediti !== null && myCrediti !== undefined ? myCrediti : 'Infinity' %>;
+    var _stipendioPct = <%= stipendioPct !== null && stipendioPct !== undefined ? stipendioPct : 0.10 %>;
+    function showToast2(msg, type) {
+      var tc = document.getElementById('toast-container2');
+      var t  = document.createElement('div');
+      t.className = 'toast2 toast2-' + (type || 'success');
+      t.textContent = msg;
+      tc.appendChild(t);
+      setTimeout(function() { t.remove(); }, 4000);
+    }
+
+    // ── Sincronizzazione priorità: impedisce la stessa posizione su più card ──
+    function _syncPrioritySelects() {
+      var allSelects = Array.from(document.querySelectorAll('.offer-input-row select'));
+      // Priorità già scelte
+      var chosen = {};
+      allSelects.forEach(function(sel) { if (sel.value) chosen[sel.value] = true; });
+      // Massima priorità assegnata → la prossima disponibile è maxChosen+1
+      var maxChosen = Object.keys(chosen).length > 0
+        ? Math.max.apply(null, Object.keys(chosen).map(Number)) : 0;
+      var nextAvail = maxChosen + 1;
+
+      allSelects.forEach(function(sel) {
+        Array.from(sel.options).forEach(function(opt) {
+          if (!opt.value) return; // "—" sempre abilitata
+          var n = parseInt(opt.value, 10);
+          // Disabilita se: già presa da un altro select, OPPURE crea un gap (n > nextAvail)
+          opt.disabled = (chosen[opt.value] && sel.value !== opt.value) || n > nextAvail;
+        });
+      });
+    }
+    // Attacca il listener su tutti i select presenti
+    document.querySelectorAll('.offer-input-row select').forEach(function(sel) {
+      sel.addEventListener('change', _syncPrioritySelects);
+    });
+    _syncPrioritySelects(); // inizializzazione
+
+    // ── Conferma e cifra offerte ─────────────────────────────────────────────
+    var _pendingOfferte = [];
+
+    document.getElementById('btn-conferma-offerte').addEventListener('click', function() {
+      // Raccoglie tutti gli importi inseriti
+      _pendingOfferte = [];
+      var validationErrors = [];
+      document.querySelectorAll('.offer-input-row').forEach(function(row) {
+        var input    = row.querySelector('input[type=number]');
+        var selPri   = row.querySelector('select');
+        var importo  = parseFloat(input.value);
+        var valore   = parseFloat(row.dataset.valore) || 0;
+        var nome     = row.dataset.nome;
+        var priorita = selPri && selPri.value ? parseInt(selPri.value, 10) : null;
+        if (!isNaN(importo) && importo > 0) {
+          var stipendio    = Math.round(valore * _stipendioPct * 100) / 100;
+          var maxConsentito = Math.round((_myCrediti - stipendio) * 100) / 100;
+          if (importo < valore) {
+            validationErrors.push(nome + ': offerta minima ' + valore.toLocaleString('it-IT',{minimumFractionDigits:1,maximumFractionDigits:1}) + ' M (quotazione)');
+          } else if (importo > maxConsentito) {
+            validationErrors.push(nome + ': offerta ' + importo.toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:2}) + ' M supera il massimo consentito di ' + maxConsentito.toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:2}) + ' M (crediti ' + _myCrediti.toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:2}) + ' − stipendio ' + stipendio.toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:2}) + ' M)');
+          } else if (!priorita) {
+            validationErrors.push(nome + ': seleziona una priorità');
+          } else {
+            _pendingOfferte.push({
+              giocatoreId: parseInt(row.dataset.giocatoreId, 10),
+              nome:        nome,
+              importo:     importo,
+              valore:      valore,
+              priorita:    priorita,
+            });
+          }
+        }
+      });
+
+      if (validationErrors.length > 0) {
+        showToast2('❌ ' + validationErrors.join(' | '), 'error');
+        return;
+      }
+
+      // Auto-inclusione obbligatoria: giocatori nominati dall'utente senza rilancio → valore base in coda
+      _mieNomAsta.forEach(function(n) {
+        var alreadyIn = _pendingOfferte.find(function(o) { return o.giocatoreId === n.giocatoreId; });
+        if (!alreadyIn) {
+          _pendingOfferte.push({
+            giocatoreId: n.giocatoreId,
+            nome:        n.nome,
+            importo:     n.valore,
+            valore:      n.valore,
+            priorita:    null,
+            autoAdded:   true,
+          });
+        }
+      });
+
+      if (_pendingOfferte.length === 0) {
+        showToast2('❌ Inserisci almeno un importo prima di confermare', 'error');
+        return;
+      }
+
+      // Popola riepilogo nel modal
+      // Ordina per priorità (se impostata) prima di mostrare il riepilogo
+      _pendingOfferte.sort(function(a, b) {
+        if (a.priorita && b.priorita) return a.priorita - b.priorita;
+        if (a.priorita) return -1;
+        if (b.priorita) return 1;
+        return 0;
+      });
+      var rie = document.getElementById('aes-offerta-riepilogo');
+      rie.innerHTML = _pendingOfferte.map(function(o) {
+        var prefix = o.priorita
+          ? '<span style="color:#92400e;font-weight:800;margin-right:5px;">' + o.priorita + '\u00b0</span>'
+          : (o.autoAdded ? '<span style="color:#6b7280;font-size:.75rem;margin-right:5px;">[obbligo]</span>' : '');
+        var suffix = o.autoAdded ? ' <span style="color:#6b7280;font-size:.75rem;">(valore base)</span>' : '';
+        return '<div class="aes-offerta-row">'
+          + '<span class="aes-offerta-nome">' + prefix + o.nome + '</span>'
+          + '<span class="aes-offerta-importo">' + o.importo.toLocaleString('it-IT',{minimumFractionDigits:1,maximumFractionDigits:1}) + ' M' + suffix + '</span>'
+          + '</div>';
+      }).join('');
+
+      // Reset modal state
+      document.getElementById('aes-password').value = '';
+      document.getElementById('aes-result-box').style.display = 'none';
+      document.getElementById('aes-result-text').textContent  = '';
+      document.getElementById('aes-btn-genera').style.display = '';
+      document.getElementById('aes-btn-copia').style.display  = 'none';
+      // Invia disabilitato finché non si genera la stringa
+      var btnInvia = document.getElementById('aes-btn-invia');
+      btnInvia.disabled = true;
+      btnInvia.title = 'Genera prima la stringa AES';
+
+      document.getElementById('aes-modal-overlay').classList.remove('hidden');
+      setTimeout(function() { document.getElementById('aes-password').focus(); }, 100);
+    });
+
+    // Chiudi modal
+    document.getElementById('aes-btn-cancel').addEventListener('click', function() {
+      document.getElementById('aes-modal-overlay').classList.add('hidden');
+    });
+    document.getElementById('aes-modal-overlay').addEventListener('click', function(e) {
+      if (e.target === this) this.classList.add('hidden');
+    });
+
+    // Genera stringa AES
+    document.getElementById('aes-btn-genera').addEventListener('click', function() {
+      var pw = document.getElementById('aes-password').value.trim();
+      if (!pw) {
+        document.getElementById('aes-password').focus();
+        showToast2('❌ Inserisci la password di cifratura', 'error');
+        return;
+      }
+
+      var encrypted;
+      try {
+              if (typeof CryptoJS === 'undefined') throw new Error('CryptoJS non caricato');
+        var presidente = document.getElementById('btn-conferma-offerte').dataset.presidente || '';
+        var dt = new Date().toLocaleString('it-IT', { day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit', second:'2-digit' });
+        var payload = _pendingOfferte.map(function(o) {
+          return [
+            o.nome,
+            o.valore.toFixed(1) + 'M',
+            o.importo.toFixed(1) + 'M',
+            presidente,
+            dt,
+            o.priorita ? 'priorita:' + o.priorita : (o.autoAdded ? 'priorita:obbligo-base' : 'priorita:\u2014'),
+          ].join('|');
+        }).join('\n');
+        encrypted = CryptoJS.AES.encrypt(payload, pw).toString();
+      } catch (e) {
+        showToast2('❌ Errore cifratura: ' + e.message, 'error');
+        return;
+      }
+
+      document.getElementById('aes-result-text').textContent = encrypted;
+      document.getElementById('aes-result-box').style.display = '';
+      document.getElementById('aes-btn-genera').style.display = 'none';
+      document.getElementById('aes-btn-copia').style.display  = '';
+      // Ora Invia è abilitato
+      var btnInvia = document.getElementById('aes-btn-invia');
+      btnInvia.disabled = false;
+      btnInvia.title    = '';
+    });
+
+    // Copia stringa
+    document.getElementById('aes-btn-copia').addEventListener('click', function() {
+      var txt = document.getElementById('aes-result-text').textContent;
+      navigator.clipboard.writeText(txt).then(function() {
+        showToast2('📋 Stringa copiata negli appunti', 'success');
+      });
+    });
+
+    // Invia offerte al server (solo stringa AES — nessun importo in chiaro)
+    document.getElementById('aes-btn-invia').addEventListener('click', async function() {
+      this.disabled    = true;
+      this.textContent = '⏳ Invio in corso…';
+
+      var encryptedPayload = document.getElementById('aes-result-text').textContent.trim();
+      if (!encryptedPayload) {
+        showToast2('❌ Genera prima la stringa AES con la tua password', 'error');
+        this.disabled    = false;
+        this.textContent = '✅ Invia offerte';
+        return;
+      }
+
+      var errors = [];
+      for (var i = 0; i < _pendingOfferte.length; i++) {
+        var o = _pendingOfferte[i];
+        try {
+          var resp = await fetch('/api/offerte-asta', {
+            method:  'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body:    JSON.stringify({ giocatoreId: o.giocatoreId, encryptedPayload, priorita: o.priorita }),
+          });
+          var data = await resp.json();
+          if (!resp.ok) errors.push(o.nome + ': ' + (data.message || 'errore'));
+        } catch (err) {
+          errors.push(o.nome + ': errore di rete');
+        }
+      }
+
+      document.getElementById('aes-modal-overlay').classList.add('hidden');
+
+      if (errors.length === 0) {
+        showToast2('✅ ' + _pendingOfferte.length + ' offert' + (_pendingOfferte.length === 1 ? 'a inviata' : 'e inviate') + ' con successo!', 'success');
+        setTimeout(function() { location.reload(); }, 1200);
+      } else {
+        showToast2('⚠️ Alcune offerte non sono state registrate: ' + errors.join(', '), 'error');
+        this.disabled    = false;
+        this.textContent = '✅ Invia offerte';
+      }
+    });
+  </script>
+  <% } %>
+
+  <% if (isRevealPhase) { %>
+  <script>
+    var _revEncPayload     = <%- JSON.stringify(myUnrevealedOffers.length > 0 ? (myUnrevealedOffers[0].encryptedPayload || '') : '') %>;
+    var _revNominations    = <%- JSON.stringify(nominationsForReveal.map(function(n){ return { giocatoreId: n.giocatore.id, nome: n.giocatore.nome }; })) %>;
+    var _revAuctionDate    = <%- JSON.stringify(revealAuctionDate) %>;
+    var _decryptedOffers   = null;
+
+    document.getElementById('btn-decrypt').addEventListener('click', async function() {
+      var pw = document.getElementById('reveal-password').value.trim();
+      if (!pw) { document.getElementById('reveal-password').focus(); return; }
+
+      var errBox = document.getElementById('reveal-error');
+      var btn    = this;
+      errBox.style.display = 'none';
+      btn.disabled    = true;
+      btn.textContent = '⏳ Decifratura…';
+
+      try {
+        if (typeof CryptoJS === 'undefined') throw new Error('CryptoJS non caricato');
+        var bytes = CryptoJS.AES.decrypt(_revEncPayload, pw);
+        var plain = bytes.toString(CryptoJS.enc.Utf8);
+        if (!plain || plain.trim() === '') throw new Error('Password errata o payload vuoto.');
+
+        var lines = plain.trim().split('\n');
+        _decryptedOffers = [];
+        lines.forEach(function(line) {
+          // Supporta sia il vecchio separatore ',' che il nuovo '|'
+          var sep   = line.indexOf('|') !== -1 ? '|' : ',';
+          var parts = line.split(sep);
+          if (parts.length < 3) return;
+          var nome = parts[0].trim();
+          // L'importo è nel 3° campo (index 2); gestisce sia "14.5M" che "14,5M" (vecchio it-IT)
+          // Con vecchio separatore ',' e numeri it-IT: campo 2 può essere "14" con campo 3 "5M"
+          // Usiamo regex per trovare il secondo importo nella riga
+          var moneyRe = /(\d+[,.]\d+)M|(\d+)M/g;
+          var moneyHits = [];
+          var mm;
+          // Cerca nella riga ignorando il nome (dalla prima virgola/pipe in poi)
+          var afterName = line.substring(nome.length);
+          while ((mm = moneyRe.exec(afterName)) !== null) {
+            var raw = (mm[1] || mm[2]).replace(',', '.');
+            moneyHits.push(parseFloat(raw));
+          }
+          // moneyHits[0]=valore base, moneyHits[1]=importo offerta
+          var importo = moneyHits.length >= 2 ? moneyHits[1] : (moneyHits.length === 1 ? moneyHits[0] : NaN);
+          var nom = _revNominations.find(function(n) {
+            return n.nome.trim().toLowerCase() === nome.toLowerCase();
+          });
+          if (nom && !isNaN(importo) && importo > 0) {
+            _decryptedOffers.push({ giocatoreId: nom.giocatoreId, nome: nome, importo: importo });
+          }
+        });
+
+        if (_decryptedOffers.length === 0) throw new Error('Nessuna offerta riconosciuta. Verifica la password.');
+
+        // Invio automatico senza conferma
+        btn.textContent = '⏳ Invio…';
+        var resp = await fetch('/api/offerte-asta/rivela', {
+          method:  'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body:    JSON.stringify({ auctionDate: _revAuctionDate, offers: _decryptedOffers }),
+        });
+        var data = await resp.json();
+        if (resp.ok) {
+          location.reload();
+        } else {
+          throw new Error(data.message || 'Errore dal server.');
+        }
+      } catch (e) {
+        errBox.textContent   = '❌ ' + e.message;
+        errBox.style.display = '';
+        btn.disabled    = false;
+        btn.textContent = '🔓 Decifra e rivela';
+        _decryptedOffers = null;
+      }
+    });
+  </script>
+  <% } %>
+
+  <% if (currentUser.role === 'ADMIN') { %>
+  <script>
+    document.querySelectorAll('.btn-annulla').forEach(function(btn) {
+      btn.addEventListener('click', async function() {
+        var nomId = this.dataset.id;
+        var nome  = this.dataset.nome;
+        if (!confirm('Annullare la nomination di ' + nome + '?\nIl giocatore tornerà disponibile per essere nominato.')) return;
+        this.disabled    = true;
+        this.textContent = '⏳';
+        try {
+          var resp = await fetch('/api/nominations/' + nomId + '/annulla', { method: 'POST' });
+          var data = await resp.json();
+          if (resp.ok) {
+            location.reload();
+          } else {
+            alert('Errore: ' + (data.message || 'Impossibile annullare'));
+            this.disabled    = false;
+            this.textContent = '✕ Annulla';
+          }
+        } catch (err) {
+          alert('Errore di rete');
+          this.disabled    = false;
+          this.textContent = '✕ Annulla';
+        }
+      });
+    });
+
+    // ── Annulla offerta (admin, fase offerte) ────────────────────────────────
+    document.querySelectorAll('.btn-annulla-offerta').forEach(function(btn) {
+      btn.addEventListener('click', async function() {
+        var offertaId  = this.dataset.offertaId;
+        var nome       = this.dataset.nome;
+        if (!confirm('Annullare TUTTE le offerte di ' + nome + ' per questa asta?\nVerranno eliminate tutte le righe (la stringa AES copre tutti i giocatori).')) return;
+        this.disabled    = true;
+        this.textContent = '⏳';
+        try {
+          var resp = await fetch('/api/offerte-asta/' + offertaId, { method: 'DELETE' });
+          var data = await resp.json();
+          if (resp.ok) {
+            location.reload();
+          } else {
+            alert('Errore: ' + (data.message || 'Impossibile annullare'));
+            this.disabled    = false;
+            this.textContent = '✕';
+          }
+        } catch (err) {
+          alert('Errore di rete');
+          this.disabled    = false;
+          this.textContent = '✕';
+        }
+      });
+    });
+
+    // ── Annulla nomination fase reveal (admin) ────────────────────────────────
+    document.querySelectorAll('.btn-annulla-nom-reveal').forEach(function(btn) {
+      btn.addEventListener('click', async function() {
+        var nomId = this.dataset.id;
+        var nome  = this.dataset.nome;
+        if (!confirm('Annullare la nomination di ' + nome + '?\nVerranno eliminate anche tutte le offerte per questo giocatore in questa asta.')) return;
+        this.disabled    = true;
+        this.textContent = '⏳';
+        try {
+          var resp = await fetch('/api/nominations/' + nomId + '/annulla', { method: 'POST' });
+          var data = await resp.json();
+          if (resp.ok) {
+            location.reload();
+          } else {
+            alert('Errore: ' + (data.message || 'Impossibile annullare'));
+            this.disabled    = false;
+            this.textContent = '✕ Annulla nom.';
+          }
+        } catch (err) {
+          alert('Errore di rete');
+          this.disabled    = false;
+          this.textContent = '✕ Annulla nom.';
+        }
+      });
+    });
+
+    // ── Rimuovi singola offerta reveal (admin) ────────────────────────────────
+    document.querySelectorAll('.btn-annulla-offerta-singola').forEach(function(btn) {
+      btn.addEventListener('click', async function() {
+        var offertaId = this.dataset.offertaId;
+        var nome      = this.dataset.nome;
+        if (!confirm('Rimuovere l\'offerta di ' + nome + '?\nSolo questa riga verrà eliminata.')) return;
+        this.disabled    = true;
+        this.textContent = '⏳';
+        try {
+          var resp = await fetch('/api/offerte-asta/' + offertaId + '/singola', { method: 'DELETE' });
+          var data = await resp.json();
+          if (resp.ok) {
+            location.reload();
+          } else {
+            alert('Errore: ' + (data.message || 'Impossibile rimuovere'));
+            this.disabled    = false;
+            this.textContent = '✕';
+          }
+        } catch (err) {
+          alert('Errore di rete');
+          this.disabled    = false;
+          this.textContent = '✕';
+        }
+      });
+    });
+  </script>
+  <% } %>
+</body>
+</html>

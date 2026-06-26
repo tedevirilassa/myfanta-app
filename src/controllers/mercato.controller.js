@@ -119,14 +119,16 @@ async function showInviaOfferta(req, res) {
   }
 
   const _params = await parametriService.getAll();
-  const delta   = parseFloat(_params.mercato_p2p_delta || "0.40");
+  const minPct   = parseFloat(_params.contratto_prezzo_min_pct || "0.60");
+  const maxPct   = parseFloat(_params.contratto_prezzo_max_pct || "1.40");
 
   res.render("mercato/invia-offerta", {
     currentUser: req.user,
     altriTeam,
     giocatoriTeamSelezionato,
     preselTeamId: teamIdSel,
-    delta,
+    minPct,
+    maxPct,
     params: _params,
     error: req.query.error ? decodeURIComponent(req.query.error) : null,
     success: req.query.success === "1",
@@ -237,13 +239,14 @@ async function creaOfferta(req, res) {
     return res.status(400).json({ error: "Nessuna quotazione disponibile per questo giocatore. Impossibile validare l'offerta." });
   }
   const valoreRif = Number(ultimaQuot.valore);
-  const ofDelta   = parseFloat(_params.mercato_p2p_delta || "0.40");
-  const minOfferta = Math.round(valoreRif * (1 - ofDelta) * 100) / 100;
-  const maxOfferta = Math.round(valoreRif * (1 + ofDelta) * 100) / 100;
+  const minPct     = parseFloat(_params.contratto_prezzo_min_pct || "0.60");
+  const maxPct     = parseFloat(_params.contratto_prezzo_max_pct || "1.40");
+  const minOfferta = Math.round(valoreRif * minPct * 100) / 100;
+  const maxOfferta = Math.round(valoreRif * maxPct * 100) / 100;
 
   if (importoOfferta < minOfferta || importoOfferta > maxOfferta) {
     return res.status(400).json({
-      error: `L'offerta deve essere tra ${minOfferta.toFixed(2)} M e ${maxOfferta.toFixed(2)} M (±${Math.round(ofDelta*100)}% del valore di mercato ${valoreRif.toFixed(2)} M).`,
+      error: `L'offerta deve essere tra ${minOfferta.toFixed(2)} M e ${maxOfferta.toFixed(2)} M (${Math.round(minPct*100)}%–${Math.round(maxPct*100)}% del valore di mercato ${valoreRif.toFixed(2)} M).`,
       minOfferta, maxOfferta, valoreRif,
     });
   }

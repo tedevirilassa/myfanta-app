@@ -79,6 +79,46 @@
     .empty-state .es-icon { font-size: 3rem; display: block; margin-bottom: 12px; }
     .empty-state p { font-size: .9rem; }
 
+    /* ── nomination banner ─────────────────────────────────── */
+    .nomination-banner {
+      background: #fff;
+      border-radius: 10px;
+      border-left: 4px solid var(--green-mid);
+      box-shadow: 0 2px 8px rgba(26,58,42,.08);
+      padding: 14px 20px;
+      margin-bottom: 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .nomination-banner.window-closed { border-left-color: #e74c3c; background: #fff5f5; }
+    .nomination-banner .nom-pills { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .nom-pill {
+      background: #eafaf1; color: #145a32; border: 1px solid #58d68d;
+      border-radius: 999px; padding: 3px 12px; font-size: .78rem; font-weight: 700;
+    }
+    .nom-pill-empty { background: var(--gray-100); color: var(--gray-500); border: 1px dashed var(--gray-300); }
+
+    /* ── toast notifications ───────────────────────────────── */
+    #toast-container {
+      position: fixed; bottom: 24px; right: 24px;
+      display: flex; flex-direction: column; gap: 10px;
+      z-index: 9999; pointer-events: none;
+    }
+    .toast {
+      padding: 12px 20px; border-radius: 8px; font-size: .88rem; font-weight: 600;
+      box-shadow: 0 4px 16px rgba(0,0,0,.18); max-width: 360px;
+      animation: toastIn .2s ease;
+    }
+    .toast-success { background: #1a3a2a; color: #fff; }
+    .toast-error   { background: #7b1d1d; color: #fff; }
+    @keyframes toastIn { from { opacity:0; transform:translateY(12px); } to { opacity:1; transform:none; } }
+
+    /* ── nomina badge ──────────────────────────────────────── */
+    .badge-nominated { background:#fef3c7; color:#92400e; border:1px solid #f59e0b; }
+
     /* ── modal ─────────────────────────────────────────────── */
     .modal-overlay {
       display:none; position:fixed; inset:0;
@@ -124,6 +164,49 @@
 
     <% if (error) { %>
       <div class="alert alert-error">❌ <%= error %></div>
+    <% } %>
+
+    <!-- ── NOMINATION BANNER ─────────────────────────────── -->
+    <% if (typeof nextMonday !== 'undefined' && nextMonday) { %>
+    <%
+      const _fmtLunedi = (d) => {
+        if (!d) return '—';
+        const dd = new Date(d);
+        return dd.toLocaleDateString('it-IT', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
+      };
+    %>
+    <div class="nomination-banner <%= !windowOpen ? 'window-closed' : '' %>">
+      <div>
+        <strong>🎯 Nomination Asta</strong>
+        &nbsp;·&nbsp; Lunedì <%= _fmtLunedi(nextMonday) %>
+        &nbsp;·&nbsp;
+        <% if (windowOpen) { %>
+          <span style="color:var(--green-dark);font-weight:700;">✅ Finestra aperta</span>
+        <% } else { %>
+          <span style="color:#e74c3c;font-weight:700;">🔒 Finestra chiusa (riapre mercoledì)</span>
+        <% } %>
+        <% if (typeof userCrediti !== 'undefined') { %>
+          &nbsp;·&nbsp; Crediti disponibili: <strong><%= Number(userCrediti).toLocaleString('it-IT', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) %> M</strong>
+        <% } %>
+      </div>
+      <div class="nom-pills">
+        <span style="font-size:.78rem;color:var(--gray-600);font-weight:600;">Le mie nomination:</span>
+        <% if (typeof mieNominations !== 'undefined') { %>
+          <% if (mieNominations.length === 0) { %>
+            <span class="nom-pill nom-pill-empty">– nessuna –</span>
+          <% } %>
+          <% mieNominations.forEach(function(n) { %>
+            <span class="nom-pill"><%= n.giocatore.nome %></span>
+          <% }) %>
+          <% if (mieNominations.length < 2) { %>
+            <span style="font-size:.75rem;color:var(--gray-500);">(<%= 2 - mieNominations.length %> rimaste)</span>
+          <% } else { %>
+            <span style="font-size:.75rem;color:#b45309;font-weight:700;">✓ Limite raggiunto</span>
+          <% } %>
+        <% } %>
+        <a href="/fanta/nominations" style="font-size:.75rem;color:var(--green-mid);font-weight:700;margin-left:4px;">→ Vedi tutte le nomination</a>
+      </div>
+    </div>
     <% } %>
 
     <% if (dataFiltro) { %>
@@ -208,6 +291,16 @@
           </select>
         </div>
 
+        <!-- Stato nomination -->
+        <div class="form-group">
+          <label for="f-nomination">Nomination</label>
+          <select id="f-nomination">
+            <option value="">Tutti</option>
+            <option value="available">Non nominati</option>
+            <option value="nominated">Già nominati</option>
+          </select>
+        </div>
+
         <!-- Stato -->
         <div class="form-group">
           <label for="f-active">Stato</label>
@@ -253,6 +346,7 @@
             <th>Valore €</th>
             <th>Disponibilità</th>
             <th>Stato</th>
+            <th>Nomina</th>
             <% if (currentUser.role === 'ADMIN') { %><th>Azioni</th><% } %>
           </tr>
         </thead>
@@ -277,6 +371,7 @@
                 data-nome="<%= g.nome.toLowerCase() %>"
                 data-avail="<%= g.contratti && g.contratti.length > 0 ? '0' : '1' %>"
                 data-active="<%= g.active ? '1' : '0' %>"
+                data-nomination="<%= g.availability %>"
               >
                 <td class="num-col" style="color:var(--gray-400);font-size:.78rem;"><%= g.id %></td>
                 <td class="nome-col"><%= g.nome %></td>
@@ -306,6 +401,32 @@
                   <span class="badge <%= g.active ? 'active-yes' : 'active-no' %>">
                     <%= g.active ? 'Attivo' : 'Inattivo' %>
                   </span>
+                </td>
+                <!-- ── NOMINA ─────────────────────────────── -->
+                <td>
+                  <% if (g.active && g.availability === 'available' && g.contratti.length === 0) { %>
+                    <%
+                      const _nominaDisabled = !windowOpen || (typeof mieNominations !== 'undefined' && mieNominations.length >= 2);
+                      const _nominaTitle = !windowOpen
+                        ? 'Finestra nomination chiusa'
+                        : (typeof mieNominations !== 'undefined' && mieNominations.length >= 2)
+                          ? 'Hai già 2 nomination per questa asta'
+                          : 'Nomina questo giocatore per l\'asta';
+                      const _valore = g.valore !== null ? Number(g.valore) : 0;
+                    %>
+                    <button
+                      class="btn btn-primary btn-sm btn-nomina"
+                      data-id="<%= g.id %>"
+                      data-nome="<%= g.nome.replace(/'/g, '&#39;').replace(/"/g, '&quot;') %>"
+                      data-valore="<%= _valore %>"
+                      <%= _nominaDisabled ? 'disabled' : '' %>
+                      title="<%= _nominaTitle %>"
+                    >🎯 Nomina</button>
+                  <% } else if (g.availability === 'nominated') { %>
+                    <span class="badge badge-nominated">🔒 Nominato</span>
+                  <% } else { %>
+                    <span style="color:var(--gray-400);font-size:.78rem;">—</span>
+                  <% } %>
                 </td>
                 <% if (currentUser.role === 'ADMIN') { %>
                 <td>
@@ -410,17 +531,19 @@
         const nome        = val("f-nome").toLowerCase();
         const avail       = val("f-avail");
         const active      = val("f-active");
+        const nomination  = val("f-nomination");
 
         let visible = 0;
         rows.forEach(function (row) {
           const rRuolo  = row.dataset.ruolo;
           const rRe     = (row.dataset.ruoloEsteso || "").toLowerCase();
           const rSq     = (row.dataset.squadra || "").toLowerCase();
-          const rEta    = row.dataset.eta !== "" ? parseInt(row.dataset.eta, 10) : null;
-          const rVal    = row.dataset.valore !== "" ? parseFloat(row.dataset.valore) : null;
-          const rNome   = row.dataset.nome;
-          const rAvail  = row.dataset.avail;
-          const rActive = row.dataset.active;
+          const rEta        = row.dataset.eta !== "" ? parseInt(row.dataset.eta, 10) : null;
+          const rVal        = row.dataset.valore !== "" ? parseFloat(row.dataset.valore) : null;
+          const rNome       = row.dataset.nome;
+          const rAvail      = row.dataset.avail;
+          const rActive     = row.dataset.active;
+          const rNomination = row.dataset.nomination;
 
           let show = true;
           if (ruolo       && rRuolo  !== ruolo)                    show = false;
@@ -429,6 +552,7 @@
           if (nome        && rNome.indexOf(nome) === -1)           show = false;
           if (avail       && rAvail  !== avail)                    show = false;
           if (active      && rActive !== active)                   show = false;
+          if (nomination  && rNomination !== nomination)           show = false;
           if (etaMin !== null && (rEta === null || rEta < etaMin)) show = false;
           if (etaMax !== null && (rEta === null || rEta > etaMax)) show = false;
           if (valMin !== null && (rVal === null || rVal < valMin)) show = false;
@@ -445,7 +569,7 @@
         countEl2.textContent = label;
       }
 
-      ["f-ruolo","f-ruolo-esteso","f-squadra","f-avail","f-active"].forEach(function(id) {
+      ["f-ruolo","f-ruolo-esteso","f-squadra","f-avail","f-active","f-nomination"].forEach(function(id) {
         document.getElementById(id).addEventListener("change", applyFilters);
       });
       ["f-eta-min","f-eta-max","f-val-min","f-val-max","f-nome"].forEach(function(id) {
@@ -458,7 +582,7 @@
           window.location.href = "/fanta/lista-giocatori";
           return;
         }
-        ["f-ruolo","f-ruolo-esteso","f-squadra","f-avail"].forEach(function(id) {
+        ["f-ruolo","f-ruolo-esteso","f-squadra","f-avail","f-nomination"].forEach(function(id) {
           document.getElementById(id).value = "";
         });
         document.getElementById("f-active").value = "1";
@@ -470,6 +594,77 @@
 
       applyFilters();
     })();
+  </script>
+
+  <!-- ── TOAST CONTAINER ──────────────────────────────────────── -->
+  <div id="toast-container"></div>
+
+  <script>
+    // ── Toast utility ────────────────────────────────────────────
+    function showToast(msg, type) {
+      var tc = document.getElementById('toast-container');
+      var t  = document.createElement('div');
+      t.className = 'toast toast-' + (type || 'success');
+      t.textContent = msg;
+      tc.appendChild(t);
+      setTimeout(function() { t.remove(); }, 4000);
+    }
+
+    // ── Nomination counter (live) ─────────────────────────────────
+    var _nomCount = <%= typeof mieNominations !== 'undefined' ? mieNominations.length : 0 %>;
+
+    function _refreshNomButtons() {
+      var maxReached = _nomCount >= 2;
+      document.querySelectorAll('.btn-nomina').forEach(function(b) {
+        if (!b.dataset.nominated) {
+          b.disabled = maxReached;
+          if (maxReached) b.title = 'Hai già 2 nomination per questa asta';
+        }
+      });
+    }
+
+    // ── Nomination handler ────────────────────────────────────────
+    document.querySelectorAll('.btn-nomina').forEach(function(btn) {
+      btn.addEventListener('click', async function () {
+        var giocatoreId = this.dataset.id;
+        var nome        = this.dataset.nome;
+        var self        = this;
+
+        // Show loading state
+        self.disabled     = true;
+        self.textContent  = '⏳';
+
+        try {
+          var resp = await fetch('/api/nominations', {
+            method:  'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body:    JSON.stringify({ giocatoreId: parseInt(giocatoreId, 10) }),
+          });
+          var data = await resp.json();
+
+          if (resp.ok) {
+            showToast('✅ ' + nome + ' nominato con successo!', 'success');
+            // Update DOM: replace button with badge
+            var td = self.parentElement;
+            td.innerHTML = '<span class="badge badge-nominated">🔒 Nominato</span>';
+            // Update row's data attribute
+            var row = td.closest('tr');
+            if (row) row.dataset.nomination = 'nominated';
+            // Increment count and refresh other buttons
+            _nomCount++;
+            _refreshNomButtons();
+          } else {
+            showToast('❌ ' + (data.message || 'Errore nomination'), 'error');
+            self.disabled    = false;
+            self.textContent = '🎯 Nomina';
+          }
+        } catch (err) {
+          showToast('❌ Errore di rete. Riprova.', 'error');
+          self.disabled    = false;
+          self.textContent = '🎯 Nomina';
+        }
+      });
+    });
   </script>
 </body>
 </html>

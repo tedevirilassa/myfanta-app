@@ -4,6 +4,9 @@ const router  = express.Router();
 const { requireAuth } = require("../middleware/auth.middleware");
 const ctrl = require("../controllers/fanta.controller");
 const rinnoviCtrl = require("../controllers/rinnovi.controller");
+const nominationCtrl = require("../controllers/nomination.controller");
+const contrattiCtrl = require("../controllers/contratti.controller");
+const proposteAstaCtrl = require("../controllers/proposte-asta.controller");
 
 router.use(requireAuth);
 
@@ -27,6 +30,16 @@ router.get("/rinnovi/pubblico",         rinnoviCtrl.showRinnoviPubblico);
 router.post("/rinnovi/proposte",        rinnoviCtrl.createProposta);
 router.post("/rinnovi/proposte/:id/delete", rinnoviCtrl.deleteProposta);
 router.post("/rinnovi/proposte/ordina", express.json(), rinnoviCtrl.reorderProposte);
+
+// Nominations page
+router.get("/nominations", nominationCtrl.showMieNominations);
+
+// Taglio giocatore
+router.post("/contratti/:id/taglia", express.urlencoded({ extended: false }), contrattiCtrl.tagliaGiocatore);
+
+// Proposte contratto asta
+router.get("/proposte-asta", proposteAstaCtrl.showProposte);
+router.post("/proposte-asta/:id/conferma", express.urlencoded({ extended: false }), proposteAstaCtrl.confermaProposta);
 
 // redirect di default
 router.get("/", (req, res) => res.redirect("/fanta/classifica"));

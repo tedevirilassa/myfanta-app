@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <%- include('../partials/head', { title: 'Le mie proposte asta' }) %>
+  <style>
+    .page-header { margin-bottom:24px; }
+    .page-header h1 { margin:0 0 4px; }
+    .page-header p { margin:0; color:var(--gray-400); font-size:.88rem; }
+
+    .proposta-card {
+      background:#fff; border-radius:12px; box-shadow:0 2px 8px rgba(0,0,0,.08);
+      margin-bottom:18px; overflow:hidden;
+      border-left:4px solid var(--green-mid);
+    }
+    .proposta-card.accepted  { border-left-color:#16a34a; opacity:.75; }
+    .proposta-card.expired   { border-left-color:#6b7280; opacity:.65; }
+    .proposta-card.released  { border-left-color:#dc2626; opacity:.65; }
+
+    .proposta-header {
+      display:flex; align-items:center; justify-content:space-between;
+      padding:14px 18px; border-bottom:1px solid var(--gray-200); flex-wrap:wrap; gap:8px;
+    }
+    .proposta-title { font-size:1.05rem; font-weight:800; color:var(--green-dark); display:flex; align-items:center; gap:10px; }
+    .proposta-title .squadra { font-size:.78rem; color:var(--gray-400); font-weight:500; }
+
+    .badge-status { padding:3px 10px; border-radius:999px; font-size:.72rem; font-weight:700; }
+    .badge-PENDING       { background:#fef9c3; color:#854d0e; border:1px solid #f59e0b; }
+    .badge-ACCEPTED      { background:#dcfce7; color:#166534; border:1px solid #16a34a; }
+    .badge-EXPIRED_AUTO  { background:#f3f4f6; color:#374151; border:1px solid #9ca3af; }
+    .badge-RELEASED      { background:#fee2e2; color:#b91c1c; border:1px solid #fca5a5; }
+
+    .proposta-body { padding:16px 18px; }
+    .costs-row { display:flex; gap:20px; flex-wrap:wrap; margin-bottom:14px; }
+    .cost-item { font-size:.82rem; }
+    .cost-item .lbl { color:var(--gray-400); font-size:.72rem; text-transform:uppercase; letter-spacing:.4px; }
+    .cost-item .val { font-weight:800; color:var(--green-dark); font-size:1rem; }
+
+    .scadenza-bar { font-size:.78rem; color:var(--gray-500); margin-bottom:14px; }
+    .scadenza-bar .days { font-weight:700; color:#dc2626; }
+    .scadenza-bar .days.ok { color:#16a34a; }
+
+    .form-row { display:flex; gap:14px; flex-wrap:wrap; align-items:flex-end; }
+    .form-field { display:flex; flex-direction:column; gap:4px; font-size:.82rem; }
+    .form-field label { font-weight:700; color:var(--gray-500); font-size:.72rem; text-transform:uppercase; letter-spacing:.4px; }
+    .form-field select, .form-field input[type=number] {
+      padding:8px 12px; border:1.5px solid var(--gray-200); border-radius:8px;
+      font-size:.9rem; min-width:140px;
+    }
+    .btn-conferma {
+      padding:9px 22px; background:linear-gradient(135deg,#1a3a2a,#2d6a4f);
+      color:#fff; border:none; border-radius:8px; font-weight:700;
+      font-size:.88rem; cursor:pointer;
+    }
+    .btn-conferma:hover { opacity:.88; }
+
+    .rosa-summary { display:flex; gap:12px; flex-wrap:wrap; margin-bottom:20px; }
+    .rosa-pill {
+      padding:6px 14px; border-radius:8px; font-size:.78rem; font-weight:700;
+      border:1px solid var(--gray-200); background:var(--gray-50);
+    }
+    .rosa-pill.warn { background:#fef9c3; border-color:#f59e0b; color:#854d0e; }
+    .rosa-pill.full { background:#fee2e2; border-color:#fca5a5; color:#b91c1c; }
+
+    .empty-state { text-align:center; padding:48px 20px; color:var(--gray-400); }
+    .empty-state span { font-size:2.5rem; display:block; margin-bottom:10px; }
+  </style>
+</head>
+<body>
+  <%- include('../partials/nav') %>
+
+  <div class="container" style="max-width:760px;">
+
+    <div class="page-header">
+      <h1>🏆 Le mie proposte asta</h1>
+      <p>Hai 7 giorni dall'assegnazione per scegliere durata e posizione in rosa. Dopo la scadenza il giocatore viene inserito automaticamente in Fuori Rosa con 1 anno di contratto.</p>
+    </div>
+
+    <% if (error) { %>
+      <div class="alert alert-error" style="margin-bottom:16px;"><%= error %></div>
+    <% } %>
+    <% if (message) { %>
+      <div style="background:#dcfce7;color:#166534;border-left:4px solid #16a34a;border-radius:6px;padding:10px 16px;margin-bottom:16px;font-weight:600;"><%= message %></div>
+    <% } %>
+
+    <!-- Riepilogo rosa -->
+    <% if (rosaInfo) { %>
+    <div class="rosa-summary">
+      <div class="rosa-pill <%= rosaInfo.totale >= rosaInfo.maxTotale ? 'full' : '' %>">
+        Totale rosa: <%= rosaInfo.totale %>/<%= rosaInfo.maxTotale %>
+      </div>
+      <div class="rosa-pill <%= rosaInfo.fuoriRosa >= rosaInfo.maxFuoriRosa ? 'full' : rosaInfo.fuoriRosa >= rosaInfo.maxFuoriRosa - 1 ? 'warn' : '' %>">
+        Fuori Rosa: <%= rosaInfo.fuoriRosa %>/<%= rosaInfo.maxFuoriRosa %>
+      </div>
+      <div class="rosa-pill <%= rosaInfo.u21 >= rosaInfo.maxU21 ? 'full' : '' %>">
+        U21: <%= rosaInfo.u21 %>/<%= rosaInfo.maxU21 %>
+      </div>
+    </div>
+    <% } %>
+
+    <%
+      const pending  = proposte.filter(p => p.status === 'PENDING');
+      const archived = proposte.filter(p => p.status !== 'PENDING');
+    %>
+
+    <% if (proposte.length === 0) { %>
+      <div class="empty-state">
+        <span>🏟</span>
+        Nessuna proposta di contratto disponibile.
+      </div>
+    <% } %>
+
+    <!-- Proposte PENDING -->
+    <% pending.forEach(function(p) { %>
+      <%
+        const now      = new Date();
+        const scad     = new Date(p.scadenzaAt);
+        const msLeft   = scad - now;
+        const daysLeft = Math.max(0, Math.ceil(msLeft / (1000*60*60*24)));
+        const offerta  = parseFloat(p.offerta);
+        const stip     = parseFloat(p.stipendio);
+        const cTot     = parseFloat(p.costoTotale);
+      %>
+      <div class="proposta-card">
+        <div class="proposta-header">
+          <div class="proposta-title">
+            <span><%= p.giocatore.nome %></span>
+            <% if (p.giocatore.squadra) { %><span class="squadra"><%= p.giocatore.squadra %></span><% } %>
+          </div>
+          <span class="badge-status badge-PENDING">In attesa</span>
+        </div>
+        <div class="proposta-body">
+          <div class="costs-row">
+            <div class="cost-item">
+              <div class="lbl">Offerta pagata</div>
+              <div class="val"><%= offerta.toFixed(2) %> M</div>
+            </div>
+            <div class="cost-item">
+              <div class="lbl">Stipendio annuo</div>
+              <div class="val"><%= stip.toFixed(2) %> M</div>
+            </div>
+            <div class="cost-item">
+              <div class="lbl">Costo totale</div>
+              <div class="val"><%= cTot.toFixed(2) %> M</div>
+            </div>
+          </div>
+
+          <div class="scadenza-bar">
+            ⏱ Scade il <%= scad.toLocaleDateString('it-IT', { day:'2-digit', month:'long', year:'numeric' }) %>
+            — <span class="days <%= daysLeft > 2 ? 'ok' : '' %>"><%= daysLeft %> giorn<%= daysLeft === 1 ? 'o' : 'i' %> rimanent<%= daysLeft === 1 ? 'e' : 'i' %></span>
+          </div>
+
+          <form method="POST" action="/fanta/proposte-asta/<%= p.id %>/conferma">
+            <div class="form-row">
+              <div class="form-field">
+                <label>Durata contratto</label>
+                <select name="durataContratto">
+                  <% for (let d = durataMin; d <= durataMax; d++) { %>
+                  <option value="<%= d %>" <%= d === p.durataContratto ? 'selected' : '' %>><%= d %> ann<%= d === 1 ? 'o' : 'i' %></option>
+                  <% } %>
+                </select>
+              </div>
+              <div class="form-field">
+                <label>Posizione in rosa</label>
+                <select name="categoria">
+                  <option value="InRosa"    <%= p.categoria === 'InRosa'    ? 'selected' : '' %>>In Rosa</option>
+                  <option value="FuoriRosa" <%= p.categoria === 'FuoriRosa' ? 'selected' : '' %>>Fuori Rosa</option>
+                  <option value="U21"       <%= p.categoria === 'U21'       ? 'selected' : '' %>>U21</option>
+                </select>
+              </div>
+              <button type="submit" class="btn-conferma">✅ Conferma acquisto</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    <% }) %>
+
+    <!-- Proposte archiviate -->
+    <% if (archived.length > 0) { %>
+    <div style="margin-top:28px;">
+      <div style="font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:var(--gray-400);margin-bottom:12px;">Storico</div>
+      <% archived.forEach(function(p) { %>
+        <%
+          const offerta = parseFloat(p.offerta);
+          const stip    = parseFloat(p.stipendio);
+          const cTot    = parseFloat(p.costoTotale);
+          const statusLabel = { ACCEPTED: 'Accettata', EXPIRED_AUTO: 'Auto-scaduta (FR 1 anno)', RELEASED: 'Rimesso sul mercato' };
+        %>
+        <div class="proposta-card <%= p.status.toLowerCase().replace('_', '-').replace('expired-auto','expired') %>">
+          <div class="proposta-header">
+            <div class="proposta-title">
+              <span><%= p.giocatore.nome %></span>
+              <% if (p.giocatore.squadra) { %><span class="squadra"><%= p.giocatore.squadra %></span><% } %>
+              <% if (p.durataContratto && p.status !== 'RELEASED') { %>
+              <span style="font-size:.72rem;color:var(--gray-400);font-weight:500;"><%= p.durataContratto %> ann<%= p.durataContratto === 1 ? 'o' : 'i' %> · <%= p.categoria %></span>
+              <% } %>
+            </div>
+            <span class="badge-status badge-<%= p.status %>"><%= statusLabel[p.status] || p.status %></span>
+          </div>
+          <div class="proposta-body" style="padding:10px 18px;">
+            <span style="font-size:.8rem;color:var(--gray-400);">Offerta: <%= offerta.toFixed(2) %>M · Stipendio: <%= stip.toFixed(2) %>M · Totale: <%= cTot.toFixed(2) %>M</span>
+            <% if (p.status === 'RELEASED') { %>
+            <div style="font-size:.78rem;color:#b91c1c;margin-top:4px;font-weight:600;">⚠️ Fuori Rosa piena al momento della scadenza — nessun rimborso crediti.</div>
+            <% } %>
+          </div>
+        </div>
+      <% }) %>
+    </div>
+    <% } %>
+
+  </div>
+</body>
+</html>

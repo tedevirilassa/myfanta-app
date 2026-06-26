@@ -162,4 +162,24 @@ async function saveSerieACatalogo(teams) {
   invalidateCache();
 }
 
-module.exports = { getAll, get, invalidateCache, getRuoliTM, initRuoliTM, upsertRuoloTM, DEFAULT_RUOLI_TM, getSerieATeamNames, saveSerieATeamNames, getSerieACatalogo, saveSerieACatalogo };
+// ── Calendario Nomination ─────────────────────────────────────────────────────
+
+const _NOM_DEFAULTS = { astaGiorno: 1, oraChiusura: 23, maxPerAsta: 2 };
+
+/**
+ * Returns the nomination/auction calendar params from DB.
+ * Falls back to hardcoded defaults if not yet configured.
+ */
+async function getCalendarioNomination() {
+  const p = await getAll();
+  const g = parseInt(p.nomination_asta_giorno,  10);
+  const o = parseInt(p.nomination_ora_chiusura, 10);
+  const m = parseInt(p.nomination_max_per_asta, 10);
+  return {
+    astaGiorno:  (Number.isFinite(g) && g >= 0 && g <= 6)  ? g : _NOM_DEFAULTS.astaGiorno,
+    oraChiusura: (Number.isFinite(o) && o >= 0 && o <= 23) ? o : _NOM_DEFAULTS.oraChiusura,
+    maxPerAsta:  (Number.isFinite(m) && m >= 1)             ? m : _NOM_DEFAULTS.maxPerAsta,
+  };
+}
+
+module.exports = { getAll, get, invalidateCache, getRuoliTM, initRuoliTM, upsertRuoloTM, DEFAULT_RUOLI_TM, getSerieATeamNames, saveSerieATeamNames, getSerieACatalogo, saveSerieACatalogo, getCalendarioNomination };

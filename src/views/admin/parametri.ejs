@@ -266,6 +266,7 @@
         else if (k.startsWith('stipendio_')) sezioni['Stipendi'].params.push(p);
         else if (k.startsWith('mercato_'))   { /* gestiti nel Calendario */ }
         else if (k.startsWith('stagione_'))  { /* gestiti nel Calendario */ }
+        else if (k.startsWith('nomination_')){ /* gestiti nel Calendario Nomination */ }
         else if (k.startsWith('budget_'))    sezioni['Budget'].params.push(p);
         else                                 sezioni['Altro'].params.push(p);
       });
@@ -522,6 +523,56 @@
             <div class="cal-actions">
               <a href="/admin/sync-transfermarkt" class="btn-trigger">▶ Vai a sync</a>
             </div>
+          </div>
+
+          <!-- Nomination Settimanale -->
+          <%
+            const _GIORNI = ['Domenica','Lunedì','Martedì','Mercoledì','Giovedì','Venerdì','Sabato'];
+            const _nomGiorno  = (params.nomination_asta_giorno  != null) ? parseInt(params.nomination_asta_giorno)  : 1;
+            const _nomOra     = (params.nomination_ora_chiusura != null) ? parseInt(params.nomination_ora_chiusura) : 23;
+            const _nomMax     = (params.nomination_max_per_asta != null) ? parseInt(params.nomination_max_per_asta) : 2;
+            const _offGiorno  = (_nomGiorno + 1) % 7;
+          %>
+          <div class="cal-card <%= nominationWindowOpen ? 'cal-active' : 'cal-inactive' %>">
+            <div class="cal-card-header">
+              <div class="cal-card-title">Nomination Settimanale</div>
+              <span class="cal-card-icon">&#127919;</span>
+            </div>
+            <div class="cal-card-desc">
+              Le nomination si chiudono il <strong><%= _GIORNI[_nomGiorno] %></strong> alle <strong><%= _nomOra %>:00</strong>,
+              quando aprono le offerte. Le offerte si chiudono il giorno successivo
+              (<strong><%= _GIORNI[_offGiorno] %></strong>).
+              Ogni presidente può fare al massimo <strong><%= _nomMax %></strong> nomination per sessione.
+            </div>
+            <span class="cal-status <%= nominationWindowOpen ? 'open' : 'closed' %>">
+              <%= nominationWindowOpen ? '&#9679; Nomination aperte' : '&#9675; Nomination chiuse' %>
+            </span>
+            <form action="/admin/parametri/nomination-calendario" method="POST" style="margin-top:10px;">
+              <div class="cal-dates" style="flex-wrap:wrap;gap:10px;">
+                <div class="cal-date-field">
+                  <label>Giorno asta</label>
+                  <select name="astaGiorno" style="padding:6px 10px;border:1.5px solid var(--gray-200);border-radius:7px;font-size:.84rem;background:#fff;outline:none;width:130px;">
+                    <% _GIORNI.forEach(function(g, i) { %>
+                    <option value="<%= i %>" <%= _nomGiorno === i ? 'selected' : '' %>><%= g %></option>
+                    <% }); %>
+                  </select>
+                </div>
+                <div class="cal-date-field">
+                  <label>Ora chiusura nom.</label>
+                  <select name="oraChiusura" style="padding:6px 10px;border:1.5px solid var(--gray-200);border-radius:7px;font-size:.84rem;background:#fff;outline:none;width:90px;">
+                    <% for (var _h = 0; _h <= 23; _h++) { %>
+                    <option value="<%= _h %>" <%= _nomOra === _h ? 'selected' : '' %>><%= _h %>:00</option>
+                    <% } %>
+                  </select>
+                </div>
+                <div class="cal-date-field">
+                  <label>Max nom. per asta</label>
+                  <input type="number" name="maxPerAsta" min="1" max="10" value="<%= _nomMax %>"
+                         style="padding:6px 10px;border:1.5px solid var(--gray-200);border-radius:7px;font-size:.84rem;background:#fff;width:70px;">
+                </div>
+              </div>
+              <button type="submit" class="btn-save-dates" style="margin-top:10px;">&#128190; Salva</button>
+            </form>
           </div>
 
           <!-- Fine Stagione -->
