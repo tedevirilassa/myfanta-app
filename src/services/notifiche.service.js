@@ -34,6 +34,9 @@ function _stagioneCorrente(params) {
 async function getNotifiche(user) {
   if (!user) return { items: [], count: 0 };
 
+  // Se il presidente ha disattivato il banner, restituisce sempre 0
+  if (user.notifBanner === false) return { items: [], count: 0 };
+
   const teamId = user.fantaTeam?.id ?? null;
   const userId = user.id;
   const oggi   = new Date();
@@ -110,6 +113,19 @@ async function getNotifiche(user) {
     if (rimasti <= 0) {
       return { key: 'nominations', label: 'Nomination', count: 0, href: '/fanta/nominations' };
     }
+    // Promemoria urgente: è il giorno dell'asta e non hai ancora nominato nessuno
+    const isAstaDay = oggi.getDay() === astaGiorno;
+    const oreRimaste = oraChiusura - oggi.getHours();
+    if (isAstaDay && usate === 0) {
+      const urgenza = oreRimaste <= 2 ? '🚨' : '⏰';
+      const oreLabel = oreRimaste <= 1 ? 'meno di 1 ora' : `${oreRimaste} or${oreRimaste === 1 ? 'a' : 'e'}`;
+      return {
+        key:   'nominations',
+        label: `${urgenza} Oggi è giorno d'asta! Non hai ancora nominato nessun giocatore — chiude tra ${oreLabel}`,
+        count: rimasti,
+        href:  '/fanta/nominations',
+      };
+    }
     return { key: 'nominations', label: `Nomina giocatore (${usate}/${maxPerAsta})`, count: rimasti, href: '/fanta/nominations' };
   })());
 
@@ -174,6 +190,191 @@ async function getNotifiche(user) {
       href:  '/fanta/proposte-asta',
     };
   })());
+
+  // 9. Proposte asta in scadenza entro 24h
+  tasks.push((async () => {
+    const tra24h = new Date(oggi.getTime() + 24 * 60 * 60 * 1000);
+    const scadono = await prisma.propostaContrattoAsta.count({
+      where: { userId, status: 'PENDING', scadenzaAt: { lte: tra24h } },
+    }).catch(() => 0);
+    if (scadono === 0) return { key: 'proposte_asta_scadenza', label: '', count: 0, href: '/fanta/proposte-asta' };
+    return {
+      key:   'proposte_asta_scadenza',
+      label: `⏰ ${scadono} propost${scadono === 1 ? 'a' : 'e'} asta scad${scadono === 1 ? 'e' : 'ono'} entro 24h`,
+      count: scadono,
+      href:  '/fanta/proposte-asta',
+    };
+  })());
+
+  if (teamId) {
+    const { astaGiorno, oraChiusura } = cal;
+
+    // 10. Nomination degli altri per l'asta corrente (finestra nomination aperta o chiusa-offerte)
+    tasks.push((async () => {
+      const nextAsta = getNextAstaDay(oggi, astaGiorno);
+      const totaleNom = await prisma.nomination.count({
+        where: { auctionDate: nextAsta, status: { not: 'CANCELLED' }, NOT: { userId } },
+      });
+      if (totaleNom === 0) return { key: 'nominations_altri', label: '', count: 0, href: '/fanta/nominations' };
+      return {
+        key:   'nominations_altri',
+        label: `👥 ${totaleNom} giocator${totaleNom === 1 ? 'e nominato' : 'i nominati'} da altri presidenti`,
+        count: totaleNom,
+        href:  '/fanta/nominations',
+        info:  true,
+      };
+    })());
+
+    // 11. Durante finestra offerte: quanti ALTRI presidenti hanno già inviato le offerte
+    tasks.push((async () => {
+      if (!isOfferWindowOpen(oggi, astaGiorno, oraChiusura)) {
+        return { key: 'offerte_asta_altri', label: '', count: 0, href: '/fanta/nominations' };
+      }
+      const auctionDate = getAuctionDayForOffers(oggi, astaGiorno, oraChiusura);
+      // Conta team distinti che hanno offerto (escluso il team corrente)
+      const offerenti = await prisma.offertaAsta.findMany({
+        where:   { auctionDate, NOT: { userId } },
+        select:  { fantaTeamId: true },
+        distinct: ['fantaTeamId'],
+      });
+      if (offerenti.length === 0) return { key: 'offerte_asta_altri', label: '', count: 0, href: '/fanta/nominations' };
+      return {
+        key:   'offerte_asta_altri',
+        label: `📬 ${offerenti.length} president${offerenti.length === 1 ? 'e ha' : 'i hanno'} già inviato le offerte`,
+        count: offerenti.length,
+        href:  '/fanta/nominations',
+        info:  true,
+      };
+    })());
+
+    // 12. Trattative mercato scadute senza risposta (PENDING da > 7 giorni)
+    tasks.push((async () => {
+      const sogliaScadenza = new Date(oggi.getTime() - 7 * 24 * 60 * 60 * 1000);
+      const scadute = await prisma.trattativaMercato.count({
+        where: { fantaTeamRiceventeId: teamId, stato: 'PENDING', createdAt: { lt: sogliaScadenza } },
+      });
+      if (scadute === 0) return { key: 'mercato_scadute', label: '', count: 0, href: '/mercato/inbox' };
+      return {
+        key:   'mercato_scadute',
+        label: `⚠️ ${scadute} offert${scadute === 1 ? 'a' : 'e'} di mercato senz${scadute === 1 ? 'a' : 'a'} risposta da 7+ giorni`,
+        count: scadute,
+        href:  '/mercato/inbox',
+      };
+    })());
+
+    // 13. Giocatori in rosa diventati inattivi (active=false)
+    tasks.push((async () => {
+      const inattivi = await prisma.contratto.count({
+        where: { fantaTeamId: teamId, valido: true, giocatore: { active: false } },
+      });
+      if (inattivi === 0) return { key: 'giocatori_inattivi', label: '', count: 0, href: '/admin/svincoli-inattivi' };
+      return {
+        key:   'giocatori_inattivi',
+        label: `❗ ${inattivi} giocator${inattivi === 1 ? 'e' : 'i'} in rosa non più attiv${inattivi === 1 ? 'o' : 'i'} in Serie A`,
+        count: inattivi,
+        href:  '/admin/svincoli-inattivi',
+      };
+    })());
+
+    // 14. Crediti sotto soglia
+    tasks.push((async () => {
+      const sf = await prisma.situazioneFinanziaria.findFirst({ where: { fantaTeamId: teamId } });
+      if (!sf) return { key: 'crediti_bassi', label: '', count: 0, href: '/fanta/finanze' };
+      const crediti = Number(sf.crediti);
+      if (crediti > 5) return { key: 'crediti_bassi', label: '', count: 0, href: '/fanta/finanze' };
+      const emoji = crediti <= 2 ? '🚨' : '⚠️';
+      return {
+        key:   'crediti_bassi',
+        label: `${emoji} Crediti quasi esauriti: ${crediti.toFixed(2)} M disponibili`,
+        count: 1,
+        href:  '/fanta/finanze',
+      };
+    })());
+
+    // 15. Rosa sotto il minimo di giocatori
+    tasks.push((async () => {
+      const minGiocatori = parseInt(params.rosa_min_giocatori || '25', 10);
+      const totale = await prisma.contratto.count({ where: { fantaTeamId: teamId, valido: true } });
+      if (totale >= minGiocatori) return { key: 'rosa_sotto_min', label: '', count: 0, href: '/fanta/rose/' + teamId };
+      const mancanti = minGiocatori - totale;
+      return {
+        key:   'rosa_sotto_min',
+        label: `⚠️ Rosa incompleta: mancano ${mancanti} giocator${mancanti === 1 ? 'e' : 'i'} al minimo (${totale}/${minGiocatori})`,
+        count: mancanti,
+        href:  '/fanta/rose/' + teamId,
+      };
+    })());
+
+    // 16. Finestra mercato in chiusura (entro 7 giorni)
+    tasks.push((() => {
+      const finestreCheck = [
+        { label: 'Mercato estivo',    i: params.mercato_estivo_inizio    || '01-07', f: params.mercato_estivo_fine    || '15-09', href: '/mercato/inbox' },
+        { label: 'Mercato invernale', i: params.mercato_invernale_inizio || '01-01', f: params.mercato_invernale_fine || '15-02', href: '/mercato/inbox' },
+      ];
+      for (const fm of finestreCheck) {
+        if (!_inFinestra(oggi, fm.i, fm.f)) continue; // non siamo nella finestra
+        const [giF, meF] = fm.f.split('-').map(Number);
+        const annoF = (oggi.getMonth() + 1) > meF ? oggi.getFullYear() + 1 : oggi.getFullYear();
+        const fineDate = new Date(annoF, meF - 1, giF);
+        const msLeft = fineDate - oggi;
+        const daysLeft = Math.ceil(msLeft / (1000 * 60 * 60 * 24));
+        if (daysLeft > 7) continue;
+        return Promise.resolve({
+          key:   'mercato_chiusura',
+          label: `📅 ${fm.label} in scadenza tra ${daysLeft} giorn${daysLeft === 1 ? 'o' : 'i'}`,
+          count: 1,
+          href:  fm.href,
+          info:  true,
+        });
+      }
+      return Promise.resolve({ key: 'mercato_chiusura', label: '', count: 0, href: '/mercato/inbox' });
+    })());
+
+    // 17. Contratti in scadenza questa stagione senza proposta rinnovo (deadline anticipo)
+    tasks.push((async () => {
+      const { annoFine } = _stagioneCorrente(params);
+      const meseAnticipo = parseInt(params.mese_anticipo_scadenze || '6', 10);
+      // Contratti in scadenza quest'anno senza proposta rinnovo
+      const contratti = await prisma.contratto.findMany({
+        where: { fantaTeamId: teamId, tipo: 'Acquisto', valido: true },
+        select: { id: true, dataFine: true, propostaRinnovo: { select: { id: true } } },
+      });
+      const oggi_mese = oggi.getMonth() + 1;
+      const inScadenzaSenzaProposta = contratti.filter(c => {
+        if (!c.dataFine || c.propostaRinnovo) return false;
+        const yyyy = parseInt(String(c.dataFine).split('-')[1], 10);
+        return Number.isFinite(yyyy) && yyyy <= annoFine && oggi_mese >= meseAnticipo;
+      }).length;
+      if (inScadenzaSenzaProposta === 0) return { key: 'rinnovi_scadenza_alert', label: '', count: 0, href: '/fanta/rinnovi' };
+      return {
+        key:   'rinnovi_scadenza_alert',
+        label: `⏰ ${inScadenzaSenzaProposta} contratt${inScadenzaSenzaProposta === 1 ? 'o' : 'i'} in scadenza senza proposta rinnovo`,
+        count: inScadenzaSenzaProposta,
+        href:  '/fanta/rinnovi',
+      };
+    })());
+
+    // 18. Trasferimenti differiti pronti ad attivarsi questo mese
+    tasks.push((async () => {
+      const mm   = String(oggi.getMonth() + 1).padStart(2, '0');
+      const yyyy = oggi.getFullYear();
+      const differiti = await prisma.trattativaMercato.count({
+        where: {
+          stato:           'COMPLETED_DEFERRED',
+          dataDecorrenza:  `${mm}-${yyyy}`,
+          OR: [{ fantaTeamMittenteId: teamId }, { fantaTeamRiceventeId: teamId }],
+        },
+      });
+      if (differiti === 0) return { key: 'differiti_pronti', label: '', count: 0, href: '/mercato/inbox' };
+      return {
+        key:   'differiti_pronti',
+        label: `🔄 ${differiti} trasferiment${differiti === 1 ? 'o differito' : 'i differiti'} in attivazione questo mese`,
+        count: differiti,
+        href:  '/mercato/inbox',
+        info:  true,
+      };
+    })());
+  }
 
   const all    = await Promise.all(tasks);
   const items  = all.filter(r => r.count > 0);

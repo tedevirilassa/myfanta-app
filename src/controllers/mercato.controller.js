@@ -4,7 +4,7 @@
 
 const prisma = require("../lib/prisma");
 const { logAction, logMutation, sfRollbackSQL } = require("../services/log.service");
-const { sendEmailToUser } = require("../services/email.service");
+const { sendEmailToUser, sendNotifEmail, sendNotifEmailToMany } = require("../services/email.service");
 const parametriService = require("../services/parametri.service");
 
 // ── Costanti rimosse: i valori sono ora in tabella Parametro ─────────────────────
@@ -308,14 +308,14 @@ async function creaOfferta(req, res) {
     },
   });
 
-  // Notifica email al presidente ricevente (non bloccante)
+  // Notifica email al presidente ricevente (rispetta preferenza notifEmail)
   const teamRicevente = await prisma.fantaTeam.findUnique({
     where:  { id: fantaTeamRiceventeId },
     select: { user: { select: { id: true, nickname: true } } },
   });
   if (teamRicevente?.user?.id) {
     const linkTrattativa = `${process.env.FRONTEND_BASE_URL || `http://${process.env.HOST || 'localhost'}:${process.env.PORT || 3000}`}/mercato/inbox?trattativaId=${trattativa.id}`;
-    sendEmailToUser(
+    sendNotifEmail(
       teamRicevente.user.id,
       `[FantaLega] 💸 Nuova proposta di mercato ricevuta!`,
       `<p>Il FantaTeam <strong>${trattativa.fantaTeamMittente.nome}</strong> ha appena inviato una proposta ufficiale per l'acquisto di <strong>${trattativa.giocatore.nome}</strong>.</p>
@@ -595,7 +595,7 @@ async function _eseguiTransferimento(trattativa, anniContratto, categoria, userI
   const nomGiocatore = trattativa.giocatore.nome;
   if (immediato) {
     if (trattativa.fantaTeamRicevente.user?.id) {
-      sendEmailToUser(
+      sendNotifEmail(
         trattativa.fantaTeamRicevente.user.id,
         `✅ Trasferimento completato: ${nomGiocatore}`,
         `<p>Il trasferimento di <strong>${nomGiocatore}</strong> al team
@@ -607,7 +607,7 @@ async function _eseguiTransferimento(trattativa, anniContratto, categoria, userI
   } else {
     const destinatari = [trattativa.fantaTeamRicevente.user?.id, trattativa.fantaTeamMittente.user?.id].filter(Boolean);
     for (const uid of destinatari) {
-      sendEmailToUser(
+      sendNotifEmail(
         uid,
         `📅 Trasferimento differito confermato: ${nomGiocatore}`,
         `<p>Il trasferimento di <strong>${nomGiocatore}</strong> dal team
@@ -662,7 +662,7 @@ async function rispondiOfferta(req, res) {
       data:  { stato: "REJECTED", motivoRifiuto },
     });
     if (trattativa.fantaTeamMittente.user?.id) {
-      sendEmailToUser(
+      sendNotifEmail(
         trattativa.fantaTeamMittente.user.id,
         `Offerta rifiutata ❌ per ${trattativa.giocatore.nome}`,
         `<p>La tua offerta di <strong>${Number(trattativa.importoOfferta).toFixed(2)} M</strong>
@@ -691,7 +691,7 @@ async function rispondiOfferta(req, res) {
       data:  { stato: "ACCEPTED" },
     });
     if (trattativa.fantaTeamMittente.user?.id) {
-      sendEmailToUser(
+      sendNotifEmail(
         trattativa.fantaTeamMittente.user.id,
         `Offerta accettata ✅ per ${trattativa.giocatore.nome}`,
         `<p>La tua offerta di <strong>${Number(trattativa.importoOfferta).toFixed(2)} M</strong>
@@ -973,6 +973,31 @@ async function attivaTrattativeDifferite() {
       });
 
       risultati.attivati++;
+
+      // Email a entrambe le parti: trasferimento differito attivato
+      try {
+        const { sendNotifEmail } = require('../services/email.service');
+        const nomG = t.giocatore.nome;
+        const nomBuyer  = t.fantaTeamMittente.nome;
+        const nomSeller = t.fantaTeamRicevente.nome;
+        if (t.fantaTeamMittente.user?.id) {
+          sendNotifEmail(
+            t.fantaTeamMittente.user.id,
+            `🔄 Trasferimento differito attivato: ${nomG}`,
+            `<p><strong>${nomG}</strong> è ora nella tua rosa (${nomBuyer}).</p>
+             <p>Il trasferimento differito da <strong>${nomSeller}</strong> per <strong>${importo.toFixed(2)} M</strong>
+             è stato attivato automaticamente alla decorrenza <strong>${t.dataDecorrenza}</strong>.</p>`
+          );
+        }
+        if (t.fantaTeamRicevente.user?.id) {
+          sendNotifEmail(
+            t.fantaTeamRicevente.user.id,
+            `🔄 Trasferimento differito attivato: ${nomG}`,
+            `<p><strong>${nomG}</strong> ha lasciato la tua rosa (${nomSeller}) e si è trasferito a <strong>${nomBuyer}</strong>.</p>
+             <p>Crediti accreditati per il trasferimento differito con decorrenza <strong>${t.dataDecorrenza}</strong>.</p>`
+          );
+        }
+      } catch { /* fire-and-forget */ }
     } catch (err) {
       risultati.errori.push({ trattativaId: t.id, giocatore: t.giocatore.nome, errore: err.message });
     }

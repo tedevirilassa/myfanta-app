@@ -181,4 +181,53 @@ async function sendEmailTo(toEmail, subject, htmlContent, toName) {
   }
 }
 
-module.exports = { sendEmailToUser, sendEmailTo };
+module.exports = { sendEmailToUser, sendEmailTo, sendNotifEmail, sendNotifEmailToMany };
+
+/**
+ * Come sendEmailToUser, ma rispetta la preferenza notifEmail dell'utente.
+ * Restituisce { ok: false, skipped: true } se l'utente ha disattivato le email.
+ */
+async function sendNotifEmail(userId, subject, htmlContent) {
+  const pref = await prisma.user.findUnique({
+    where:  { id: userId },
+    select: { notifEmail: true, email: true, nickname: true },
+  });
+  if (!pref) return { ok: false, error: 'utente non trovato' };
+  if (pref.notifEmail === false) return { ok: false, skipped: true };
+  const html = wrapLayout(htmlContent, pref.nickname || null);
+  try {
+    if (!process.env.SMTP_USER || !process.env.SMTP_PASS) return { ok: false, error: 'SMTP non configurato' };
+    const info = await transporter.sendMail({
+      from:    process.env.SMTP_FROM || process.env.SMTP_USER,
+      to:      pref.email,
+      subject,
+      html,
+    });
+    return { ok: true, messageId: info.messageId };
+  } catch (err) {
+    console.error(`[email.service] sendNotifEmail userId=${userId}: ${err.message}`);
+    return { ok: false, error: err.message };
+  }
+}
+
+/**
+ * Invia a una lista di userId, rispettando la preferenza notifEmail di ciascuno.
+ * Fire-and-forget: non await necessario.
+ */
+async function sendNotifEmailToMany(userIds, subject, htmlContent) {
+  if (!userIds?.length) return;
+  const users = await prisma.user.findMany({
+    where:  { id: { in: userIds }, notifEmail: true },
+    select: { id: true, email: true, nickname: true },
+  });
+  if (!process.env.SMTP_USER || !process.env.SMTP_PASS) return;
+  for (const u of users) {
+    const html = wrapLayout(htmlContent, u.nickname || null);
+    transporter.sendMail({
+      from:    process.env.SMTP_FROM || process.env.SMTP_USER,
+      to:      u.email,
+      subject,
+      html,
+    }).catch(err => console.error(`[email.service] sendNotifEmailToMany uid=${u.id}: ${err.message}`));
+  }
+}
