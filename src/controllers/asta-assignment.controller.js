@@ -462,6 +462,36 @@ async function applyAssegna(req, res) {
       adminId: req.user.id,
     });
 
+    // Email ai vincitori: invito a completare il contratto (fire-and-forget)
+    try {
+      const { sendNotifEmail } = require('../services/email.service');
+      const proposteCreate = await prisma.propostaContrattoAsta.findMany({
+        where:   { auctionDate, status: 'PENDING' },
+        include: {
+          user:      { select: { id: true } },
+          giocatore: { select: { nome: true } },
+        },
+      });
+      // Raggruppa per userId → un'unica email per presidente con lista giocatori
+      const byUser = {};
+      for (const p of proposteCreate) {
+        if (!byUser[p.userId]) byUser[p.userId] = [];
+        byUser[p.userId].push(p.giocatore.nome);
+      }
+      const scadenzaStr = new Date(auctionDate.getTime() + 7 * 24 * 60 * 60 * 1000)
+        .toLocaleDateString('it-IT', { weekday: 'long', day: '2-digit', month: 'long' });
+      for (const [uid, giocatori] of Object.entries(byUser)) {
+        sendNotifEmail(
+          parseInt(uid),
+          `🏆 Hai aggiudicato ${giocatori.length} giocator${giocatori.length === 1 ? 'e' : 'i'} all'asta!`,
+          `<p>Complimenti! Hai vinto le seguenti offerte d'asta:</p>
+           <ul>${giocatori.map(n => `<li><strong>${n}</strong></li>`).join('')}</ul>
+           <p>Hai tempo fino a <strong>${scadenzaStr}</strong> per scegliere durata del contratto e posizione in rosa.</p>
+           <p><a href="/fanta/proposte-asta" style="background:#2d6a4f;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none;display:inline-block;font-weight:700;">Vai alle proposte</a></p>`
+        );
+      }
+    } catch { /* fire-and-forget */ }
+
     const msg = `Proposte create: ${applicati}. I presidenti hanno 7 giorni per scegliere durata e posizione in rosa.` +
       (errors.length > 0 ? ` Errori: ${errors.join('; ')}` : '');
     const qs  = errors.length > 0

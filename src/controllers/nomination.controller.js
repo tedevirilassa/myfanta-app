@@ -115,6 +115,23 @@ async function createNomination(req, res) {
       },
     });
 
+    // Email a tutti gli altri presidenti attivi con team (rispetta notifEmail)
+    try {
+      const { sendNotifEmailToMany } = require('../services/email.service');
+      const altriPresidenti = await prisma.user.findMany({
+        where:  { isActive: true, id: { not: userId }, fantaTeam: { isNot: null } },
+        select: { id: true },
+      });
+      const altriIds = altriPresidenti.map(u => u.id);
+      const nomTag = req.user.nickname || req.user.email.split('@')[0];
+      sendNotifEmailToMany(
+        altriIds,
+        `🎯 ${nomTag} ha nominato ${nomination.giocatore.nome}`,
+        `<p><strong>${nomTag}</strong> (${fantaTeam.nome}) ha nominato <strong>${nomination.giocatore.nome}</strong> per l'asta di questa settimana.</p>
+         <p>Vai alla <a href="/fanta/nominations">pagina nomination</a> per vedere tutti i giocatori in asta.</p>`
+      );
+    } catch { /* fire-and-forget */ }
+
     return res.status(201).json({ ok: true, nomination });
 
   } catch (err) {
@@ -346,6 +363,44 @@ async function showMieNominations(req, res) {
       }
     }
 
+    // ── Proposte contratto asta PENDING per l'utente corrente ────────────────
+    let proposteAstaPending = [];
+    let rosaInfoPerProposta = null;
+    let durataMin = 1, durataMax = 3;
+
+    if (req.user.fantaTeam) {
+      const params = await parametriService.getAll();
+      durataMin = parseInt(params.contratto_durata_min || '1', 10);
+      durataMax = parseInt(params.contratto_durata_max || '3', 10);
+
+      try {
+        const { processExpiredProposte } = require('../controllers/proposte-asta.controller');
+        await processExpiredProposte(req.user.id);
+      } catch { /* non blocca */ }
+
+      proposteAstaPending = await prisma.propostaContrattoAsta.findMany({
+        where:   { userId: req.user.id, status: 'PENDING' },
+        include: { giocatore: { select: { id: true, nome: true, ruolo: true, squadra: true, valore: true } } },
+        orderBy: { scadenzaAt: 'asc' },
+      }).catch(() => []);
+
+      if (proposteAstaPending.length > 0) {
+        const ftId = req.user.fantaTeam.id;
+        const [rosaRec, contratti] = await Promise.all([
+          prisma.rosaGiocatore.findMany({ where: { fantaTeamId: ftId } }),
+          prisma.contratto.findMany({ where: { fantaTeamId: ftId, valido: true } }),
+        ]);
+        rosaInfoPerProposta = {
+          totale:      contratti.length,
+          maxTotale:   parseInt(params.rosa_max_giocatori  || '25', 10),
+          fuoriRosa:   rosaRec.filter(r => r.categoria === 'FuoriRosa').length,
+          maxFuoriRosa: parseInt(params.rosa_max_fuorirosa || '5', 10),
+          u21:         rosaRec.filter(r => r.categoria === 'U21').length,
+          maxU21:      parseInt(params.rosa_max_under21    || '2', 10),
+        };
+      }
+    }
+
     res.render('fanta/nominations', {
       currentUser: req.user,
       nominations,
@@ -364,6 +419,10 @@ async function showMieNominations(req, res) {
       offerteRivelate,
       nominationsForReveal,
       allOfferteReveal,
+      proposteAstaPending,
+      rosaInfoPerProposta,
+      durataMin,
+      durataMax,
       error: null,
     });
   } catch (err) {
@@ -385,6 +444,10 @@ async function showMieNominations(req, res) {
       offerteRivelate:      [],
       nominationsForReveal: [],
       allOfferteReveal:     [],
+      proposteAstaPending:  [],
+      rosaInfoPerProposta:  null,
+      durataMin:            1,
+      durataMax:            3,
       error:               err.message,
     });
   }

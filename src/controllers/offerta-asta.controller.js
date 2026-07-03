@@ -85,6 +85,26 @@ async function createOfferta(req, res) {
       },
     });
 
+    // Email a tutti gli altri presidenti: "X ha inviato le sue offerte" (fire-and-forget)
+    try {
+      const { sendNotifEmailToMany } = require('../services/email.service');
+      const nomTag = req.user.nickname || req.user.email.split('@')[0];
+      const altriPresidenti = await prisma.user.findMany({
+        where:  { isActive: true, id: { not: userId }, fantaTeam: { isNot: null } },
+        select: { id: true },
+      });
+      // Invia solo una volta per asta (controlla se è la prima offerta di questo presidente)
+      const altreOfferte = await prisma.offertaAsta.count({ where: { userId, auctionDate, id: { not: offerta.id } } });
+      if (altreOfferte === 0) {
+        sendNotifEmailToMany(
+          altriPresidenti.map(u => u.id),
+          `📬 ${nomTag} ha inviato le sue offerte per l'asta`,
+          `<p><strong>${nomTag}</strong> (${fantaTeam.nome}) ha appena inviato le sue offerte per l'asta di questa settimana.</p>
+           <p>Vai alla <a href="/fanta/nominations">pagina nomination</a> per controllare chi ha già offerto.</p>`
+        );
+      }
+    } catch { /* fire-and-forget */ }
+
     return res.status(200).json({ ok: true, offerta });
 
   } catch (err) {

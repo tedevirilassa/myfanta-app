@@ -152,6 +152,7 @@
       <div class="nav-dd-menu" style="right:0;left:auto;">
         <a href="/profilo">✏️ Il mio profilo</a>
         <a href="/auth/change-password">🔑 Cambia password</a>
+        <a href="/fanta/opzioni">⚙️ Opzioni notifiche</a>
         <% if (currentUser.role === 'ADMIN') { %>
         <a href="/admin/contratti/riepilogo">📋 Riepilogo Contratti</a>
         <a href="/admin/pannello">⚙️ Admin</a>
@@ -234,6 +235,7 @@
   <span class="nav-mobile-section-title">👤 <%= currentUser.nickname || currentUser.email.split('@')[0] %></span>
   <a href="/profilo">✏️ Il mio profilo</a>
   <a href="/auth/change-password">🔑 Cambia password</a>
+  <a href="/fanta/opzioni">⚙️ Opzioni notifiche</a>
   <% if (currentUser.role === 'ADMIN') { %>
   <a href="/admin/contratti/riepilogo">📋 Riepilogo Contratti</a>
   <a href="/admin/pannello">⚙️ Admin</a>

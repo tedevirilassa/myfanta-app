@@ -200,6 +200,84 @@
 
     <% if (error) { %><div class="alert alert-error">❌ <%= error %></div><% } %>
 
+    <!-- ══ PROPOSTE ASTA PENDING ═══════════════════════════════════════ -->
+    <% if (typeof proposteAstaPending !== 'undefined' && proposteAstaPending.length > 0) { %>
+    <div style="margin-bottom:28px;">
+      <div style="background:linear-gradient(135deg,#7d5a00,#b8860b);border-radius:14px 14px 0 0;padding:14px 22px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+        <div>
+          <div style="color:#fff;font-size:1.05rem;font-weight:800;">🏆 Hai vinto <%= proposteAstaPending.length %> giocator<%= proposteAstaPending.length === 1 ? 'e' : 'i' %> all'asta!</div>
+          <div style="color:#fde68a;font-size:.8rem;margin-top:2px;">Scegli durata del contratto e posizione in rosa per completare l'acquisto.</div>
+        </div>
+        <a href="/fanta/proposte-asta" style="color:#fde68a;font-size:.78rem;text-decoration:underline;">Vai alla pagina completa →</a>
+      </div>
+
+      <% proposteAstaPending.forEach(function(p, pi) { %>
+      <%
+        const _scad     = new Date(p.scadenzaAt);
+        const _now      = new Date();
+        const _daysLeft = Math.max(0, Math.ceil((_scad - _now) / (1000*60*60*24)));
+        const _offerta  = parseFloat(p.offerta);
+        const _stip     = parseFloat(p.stipendio);
+        const _cTot     = parseFloat(p.costoTotale);
+        const _rc       = { P:'#64748b', D:'#2563eb', C:'#16a34a', A:'#dc2626' };
+        const _rosaFull = rosaInfoPerProposta && rosaInfoPerProposta.totale >= rosaInfoPerProposta.maxTotale;
+        const _frFull   = rosaInfoPerProposta && rosaInfoPerProposta.fuoriRosa >= rosaInfoPerProposta.maxFuoriRosa;
+        const _u21Full  = rosaInfoPerProposta && rosaInfoPerProposta.u21 >= rosaInfoPerProposta.maxU21;
+      %>
+      <div style="background:#fff;border-left:4px solid #b8860b;border-right:1px solid #fde68a;border-bottom:1px solid #fde68a;<%- pi === proposteAstaPending.length - 1 ? 'border-radius:0 0 14px 14px;' : '' %>padding:16px 22px;display:flex;align-items:flex-start;gap:20px;flex-wrap:wrap;">
+
+        <!-- Giocatore info -->
+        <div style="flex:1;min-width:180px;">
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">
+            <span style="background:<%= _rc[p.giocatore.ruolo] || '#64748b' %>;color:#fff;font-size:.68rem;font-weight:800;padding:2px 7px;border-radius:999px;"><%= p.giocatore.ruolo %></span>
+            <span style="font-weight:800;font-size:1rem;color:#1a3a2a;"><%= p.giocatore.nome %></span>
+            <% if (p.giocatore.squadra) { %><span style="font-size:.75rem;color:#6b7280;"><%= p.giocatore.squadra %></span><% } %>
+          </div>
+          <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:.8rem;color:#374151;margin-top:6px;">
+            <span>💰 Offerta: <strong><%= _offerta.toFixed(2) %> M</strong></span>
+            <span>📄 Stipendio: <strong><%= _stip.toFixed(2) %> M/anno</strong></span>
+            <span style="color:#1a3a2a;font-weight:800;">Totale: <%= _cTot.toFixed(2) %> M</span>
+          </div>
+          <div style="margin-top:6px;font-size:.75rem;color:<%= _daysLeft <= 1 ? '#dc2626' : '#6b7280' %>;">
+            ⏱ Scade <%= _scad.toLocaleDateString('it-IT',{day:'2-digit',month:'long'}) %> — <strong><%= _daysLeft %> giorn<%= _daysLeft === 1 ? 'o' : 'i' %></strong>
+          </div>
+        </div>
+
+        <!-- Form conferma -->
+        <% if (_rosaFull) { %>
+        <div style="background:#fee2e2;border-radius:8px;padding:10px 14px;font-size:.82rem;color:#b91c1c;font-weight:600;align-self:center;">
+          ❌ Rosa piena (<%= rosaInfoPerProposta.totale %>/<%= rosaInfoPerProposta.maxTotale %>) — vai a <a href="/fanta/proposte-asta" style="color:#b91c1c;">gestione proposte</a>
+        </div>
+        <% } else { %>
+        <form method="POST" action="/fanta/proposte-asta/<%= p.id %>/conferma" style="display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;">
+          <div style="display:flex;flex-direction:column;gap:3px;">
+            <label style="font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:#6b7280;">Durata</label>
+            <select name="durataContratto" style="padding:7px 10px;border:1.5px solid #d1d5db;border-radius:7px;font-size:.88rem;min-width:110px;">
+              <% for (var _d = durataMin; _d <= durataMax; _d++) { %>
+              <option value="<%= _d %>"><%= _d %> ann<%= _d === 1 ? 'o' : 'i' %></option>
+              <% } %>
+            </select>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:3px;">
+            <label style="font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:#6b7280;">Posizione</label>
+            <select name="categoria" style="padding:7px 10px;border:1.5px solid #d1d5db;border-radius:7px;font-size:.88rem;min-width:130px;">
+              <option value="InRosa">In Rosa</option>
+              <option value="FuoriRosa" selected <%= _frFull ? 'disabled' : '' %>>Fuori Rosa<%= _frFull ? ' (piena)' : '' %></option>
+              <option value="U21" <%= _u21Full ? 'disabled' : '' %>>U21<%= _u21Full ? ' (pieno)' : '' %></option>
+            </select>
+          </div>
+          <button type="submit"
+            style="padding:8px 18px;background:#1a3a2a;color:#fff;border:none;border-radius:8px;font-weight:700;font-size:.88rem;cursor:pointer;white-space:nowrap;"
+            onclick="return confirm('Confermare l\'acquisto di <%= p.giocatore.nome %>?')">
+            ✅ Conferma
+          </button>
+        </form>
+        <% } %>
+      </div>
+      <% }) %>
+    </div>
+    <% } %>
+
     <div class="nominations-grid">
       <!-- ══ LEFT ══════════════════════════════════════════════ -->
       <div>
