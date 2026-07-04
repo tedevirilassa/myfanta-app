@@ -356,12 +356,12 @@ async function getNotifiche(user) {
 
     // 18. Trasferimenti differiti pronti ad attivarsi questo mese
     tasks.push((async () => {
-      const mm   = String(oggi.getMonth() + 1).padStart(2, '0');
-      const yyyy = oggi.getFullYear();
+      const inizioMese = new Date(oggi.getFullYear(), oggi.getMonth(), 1);
+      const fineMese   = new Date(oggi.getFullYear(), oggi.getMonth() + 1, 0, 23, 59, 59, 999);
       const differiti = await prisma.trattativaMercato.count({
         where: {
-          stato:           'COMPLETED_DEFERRED',
-          dataDecorrenza:  `${mm}-${yyyy}`,
+          stato:          'COMPLETED_DEFERRED',
+          dataDecorrenza: { gte: inizioMese, lte: fineMese },
           OR: [{ fantaTeamMittenteId: teamId }, { fantaTeamRiceventeId: teamId }],
         },
       });
@@ -378,10 +378,41 @@ async function getNotifiche(user) {
 
   const all    = await Promise.all(tasks);
   const items  = all.filter(r => r.count > 0);
+
+  // Notifiche banner persistenti non lette (svincoli, etc.)
+  const notifPersistenti = await prisma.notificaBanner.findMany({
+    where:   { userId, letta: false },
+    orderBy: { createdAt: 'desc' },
+    take:    10,
+  });
+  for (const n of notifPersistenti) {
+    items.unshift({
+      key:       `notifica_${n.id}`,
+      label:     n.messaggio,
+      count:     1,
+      href:      `/notifiche/${n.id}/leggi`,
+      dismissibile: true,
+    });
+  }
+
   // Le voci "info:true" contribuiscono con 1 al badge, le altre con il loro conteggio esatto
   const count  = items.reduce((s, r) => s + (r.info ? 1 : r.count), 0);
 
   return { items, count };
 }
 
-module.exports = { getNotifiche };
+/**
+ * Crea una notifica banner persistente per un utente.
+ * Rispetta la preferenza notifBanner dell'utente.
+ */
+async function createNotificaBanner(userId, messaggio, href = '/fanta/movimenti') {
+  const user = await prisma.user.findUnique({
+    where:  { id: userId },
+    select: { notifBanner: true },
+  });
+  if (!user || user.notifBanner === false) return { ok: false, skipped: true };
+  await prisma.notificaBanner.create({ data: { userId, messaggio, href } });
+  return { ok: true };
+}
+
+module.exports = { getNotifiche, createNotificaBanner };

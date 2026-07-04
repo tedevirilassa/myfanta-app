@@ -16,6 +16,7 @@ const profileRoutes    = require("./routes/profile");
 const mercatoRoutes    = require("./routes/mercato");
 const nominationRoutes  = require("./routes/nomination");
 const offertaAstaRoutes = require("./routes/offerta-asta");
+const notificheRoutes   = require("./routes/notifiche");
 
 // Controllers
 const fantaCtrl = require("./controllers/fanta.controller");
@@ -58,8 +59,8 @@ if (process.env.NODE_ENV !== "production") {
 /**
  * 4) Body parsing
  */
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 /**
  * 5) Cookie parsing (utile per auth/session)
@@ -83,6 +84,7 @@ app.use("/profilo", profileRoutes);
 app.use("/mercato", mercatoRoutes);
 app.use("/api/nominations",  nominationRoutes);
 app.use("/api/offerte-asta", offertaAstaRoutes);
+app.use("/notifiche",       notificheRoutes);
 app.use("/health", healthRoutes);
 
 /**

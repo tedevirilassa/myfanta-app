@@ -1,6 +1,7 @@
 
 // src/server.js
 require("dotenv").config();
+require("./lib/logger"); // intercetta console.log/warn/error → logs/app-YYYY-MM-DD.log
 
 const app = require("./app");
 

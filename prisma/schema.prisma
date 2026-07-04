@@ -26,6 +26,7 @@ model User {
   nominations              Nomination[]
   offerteAsta              OffertaAsta[]
   proposteContrattoAsta    PropostaContrattoAsta[]
+  notificheBanner          NotificaBanner[]
 
   @@map("fantapresidenti")
 }
@@ -382,4 +383,20 @@ model PropostaContrattoAsta {
   @@index([userId, status])
   @@index([scadenzaAt, status])
   @@map("proposte_contratto_asta")
+}
+
+// ─── Notifiche Banner ──────────────────────────────────────────────────────────
+// Messaggi persistenti mostrati nel dropdown 🔔 del nav fino alla lettura.
+
+model NotificaBanner {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  messaggio String
+  href      String?  @default("/fanta/my-team")
+  letta     Boolean  @default(false)
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id])
+
+  @@index([userId, letta])
+  @@map("notifiche_banner")
 }

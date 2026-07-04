@@ -182,4 +182,73 @@ async function getCalendarioNomination() {
   };
 }
 
-module.exports = { getAll, get, invalidateCache, getRuoliTM, initRuoliTM, upsertRuoloTM, DEFAULT_RUOLI_TM, getSerieATeamNames, saveSerieATeamNames, getSerieACatalogo, saveSerieACatalogo, getCalendarioNomination };
+// ── Tracking ultimo scraping TM per squadra ─────────────────────────────────
+
+const PARAM_KEY_SCRAPING_OGGI    = 'scraping_tm_oggi';
+const PARAM_KEY_SCRAPING_STORICO = 'scraping_tm_storico';
+
+/**
+ * Ritorna l'array di squadre già scrapate oggi.
+ */
+async function getSquadreScrapeOggi() {
+  const oggi = new Date().toISOString().slice(0, 10);
+  const row = await prisma.parametro.findUnique({ where: { chiave: PARAM_KEY_SCRAPING_OGGI } });
+  if (!row) return [];
+  try {
+    const data = JSON.parse(row.valore);
+    if (data.data !== oggi) return [];
+    return data.squadre || [];
+  } catch { return []; }
+}
+
+/**
+ * Aggiunge una squadra all'elenco di quelle scrapate oggi
+ * e aggiorna lo storico per squadra { nomeSquadra: 'YYYY-MM-DD' }.
+ */
+async function markSquadraScrapataOggi(nomeSquadra) {
+  const oggi = new Date().toISOString().slice(0, 10);
+
+  // Elenco odierno
+  const current = await getSquadreScrapeOggi();
+  if (!current.includes(nomeSquadra)) current.push(nomeSquadra);
+  const valoreOggi = JSON.stringify({ data: oggi, squadre: current });
+  await prisma.parametro.upsert({
+    where:  { chiave: PARAM_KEY_SCRAPING_OGGI },
+    update: { valore: valoreOggi },
+    create: { chiave: PARAM_KEY_SCRAPING_OGGI, valore: valoreOggi, descrizione: 'Squadre già scrapate oggi da TM' },
+  });
+
+  // Storico per squadra
+  const rowStorico = await prisma.parametro.findUnique({ where: { chiave: PARAM_KEY_SCRAPING_STORICO } });
+  let storico = {};
+  try { if (rowStorico) storico = JSON.parse(rowStorico.valore); } catch {}
+  storico[nomeSquadra] = oggi;
+  const valoreStorico = JSON.stringify(storico);
+  await prisma.parametro.upsert({
+    where:  { chiave: PARAM_KEY_SCRAPING_STORICO },
+    update: { valore: valoreStorico },
+    create: { chiave: PARAM_KEY_SCRAPING_STORICO, valore: valoreStorico, descrizione: 'Data ultimo scraping TM per squadra' },
+  });
+}
+
+/**
+ * Ritorna lo storico { nomeSquadra: 'YYYY-MM-DD' }.
+ */
+async function getScrapingStorico() {
+  const row = await prisma.parametro.findUnique({ where: { chiave: PARAM_KEY_SCRAPING_STORICO } });
+  if (!row) return {};
+  try { return JSON.parse(row.valore); } catch { return {}; }
+}
+
+/**
+ * Controlla se TUTTE le squadre attive sono state scrapate entro maxGiorni giorni.
+ */
+async function tutteLeSquadreScrapeRecenti(activeTeamNames, maxGiorni = 2) {
+  const storico = await getScrapingStorico();
+  const limite = new Date();
+  limite.setDate(limite.getDate() - maxGiorni);
+  const limiteStr = limite.toISOString().slice(0, 10);
+  return activeTeamNames.every(nome => storico[nome] && storico[nome] >= limiteStr);
+}
+
+module.exports = { getAll, get, invalidateCache, getRuoliTM, initRuoliTM, upsertRuoloTM, DEFAULT_RUOLI_TM, getSerieATeamNames, saveSerieATeamNames, getSerieACatalogo, saveSerieACatalogo, getCalendarioNomination, getSquadreScrapeOggi, markSquadraScrapataOggi, getScrapingStorico, tutteLeSquadreScrapeRecenti };

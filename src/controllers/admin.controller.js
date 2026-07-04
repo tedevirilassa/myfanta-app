@@ -4,6 +4,8 @@ const authService = require("../services/auth.service");
 const { logAction, sfRollbackSQL } = require("../services/log.service");
 const { cleanNickname } = require("../lib/sanitize");
 const parametriService = require("../services/parametri.service");
+const { sendNotifEmail } = require("../services/email.service");
+const { createNotificaBanner } = require("../services/notifiche.service");
 const { isNominationWindowOpen } = require("../utils/nomination");
 const { syncQuotazioni: runSyncQuotazioni } = require("../services/sync-quotazioni.service");
 const { scrapeSerieA, SERIE_A_TEAMS, scrapeSquadFromBrowser, createBrowser, slugifyRuolo } = require("../services/transfermarkt.service");
@@ -410,7 +412,8 @@ async function runScrapeTransfermarkt(req, res) {
     try { res.write(`data: ${JSON.stringify(data)}\n\n`); } catch { /* client disconnected */ }
   };
 
-  const { squadra } = req.body; // null = tutte
+  const { squadra, forceRescrape } = req.body; // null = tutte; forceRescrape = array squadre da forzare
+  const forceSet = new Set(Array.isArray(forceRescrape) ? forceRescrape : []);
 
   try {
     // Determina catalogo squadre (DB o hardcoded) e filtra per quelle attive
@@ -435,29 +438,22 @@ async function runScrapeTransfermarkt(req, res) {
     const ruoliMap = await parametriService.getRuoliTM();
     const browser  = await createBrowser();
 
-    // Se scraping "tutte", identifica le squadre già scrapate oggi e saltale
-    const oggi = new Date().toISOString().slice(0, 10); // "YYYY-MM-DD"
+    // Identifica le squadre già scrapate oggi; vengono saltate a meno che non siano in forceSet
     let squadreGiaScrape = new Set();
-    if (!squadra) {
-      const quotazioniOggi = await prisma.quotazione.findMany({
-        where: { createdAt: { gte: new Date(oggi + "T00:00:00Z") } },
-        select: { giocatore: { select: { squadra: true } } },
-      });
-      quotazioniOggi.forEach(q => {
-        if (q.giocatore?.squadra) squadreGiaScrape.add(q.giocatore.squadra);
-      });
-    }
+    const giaScrape = await parametriService.getSquadreScrapeOggi();
+    giaScrape.forEach(s => squadreGiaScrape.add(s));
 
     // Raccoglie tutti i giocatori scrapati con il team associato
     const allScraped = [];
     const errori = [];
+    const squadreScrapateOk = new Set(); // solo squadre effettivamente scrapate con successo
 
     const RETRY_MAX   = 3;
     const RETRY_DELAY = 10_000;
 
     for (const team of teamsFiltrati) {
-      // Salta squadre già scrapate oggi (solo in modalità "tutte")
-      if (!squadra && squadreGiaScrape.has(team.nome)) {
+      // Salta squadre già scrapate oggi, a meno che non siano forzate dall'utente
+      if (squadreGiaScrape.has(team.nome) && !forceSet.has(team.nome)) {
         send({ type: "log", msg: `⏭ ${team.nome}: già scrapata oggi, salto.` });
         continue;
       }
@@ -487,6 +483,8 @@ async function runScrapeTransfermarkt(req, res) {
         send({ type: "warn", msg: `  ✗ ${team.nome}: tutti i ${RETRY_MAX} tentativi falliti. Ultimo errore: ${errMsg}` });
       } else {
         allScraped.push(...players);
+        squadreScrapateOk.add(team.nome);
+        await parametriService.markSquadraScrapataOggi(team.nome);
         send({ type: "scraped", team: team.nome, players });
         const delay = 2000 + Math.floor(Math.random() * 2000);
         await new Promise(r => setTimeout(r, delay));
@@ -543,12 +541,19 @@ async function runScrapeTransfermarkt(req, res) {
       }
     }
 
-    // Inattivi: in DB active=true ma non trovati in nessuna rosa scraped oggi.
-    // Calcolato sull'intera base, non per squadra (perch\u00e9 squadra DB potrebbe
-    // essere stale rispetto allo scraping corrente).
-    const attiviNonTrovati = dbGiocatori.filter((g) => g.active && !scrapatiIds.has(g.id));
+    // Inattivi: in DB active=true ma non trovati in nessuna rosa scraped.
+    // Calcolato SOLO sui giocatori delle squadre effettivamente scrapate con successo.
+    // Squadre skippate (già scrapate oggi e non forzate) o con errori NON generano inattivi.
+
+    const attiviNonTrovati = dbGiocatori.filter((g) => g.active && !scrapatiIds.has(g.id) && squadreScrapateOk.has(g.squadra));
     for (const g of attiviNonTrovati) {
       preview.push({ tipo: "inattivo", dbId: g.id, nome: g.nome, squadra: g.squadra, valore: g.valore ? Number(g.valore) : null, stagione: STAGIONE_CORRENTE });
+    }
+
+    // Warning per squadre Serie A non scrapate in questo run
+    const squadreNonScrapate = baseTeams.filter(t => !squadreScrapateOk.has(t.nome) && !errori.includes(t.nome));
+    if (squadreNonScrapate.length > 0) {
+      send({ type: "warn", msg: `\u26a0 Squadre non scrapate (giocatori NON marcati inattivi): ${squadreNonScrapate.map(t => t.nome).join(', ')}` });
     }
 
     send({ type: "done", preview });
@@ -576,6 +581,15 @@ async function importTransfermarkt(req, res) {
   }
 
   const stats = { nuovi: 0, aggiornati: 0, inattivi: 0, quotazioni: 0, errori: 0 };
+  console.log('[importTM] players ricevuti:', players.length, '| primo:', JSON.stringify(players[0]));
+
+  // Helper: converte stringa "YYYY-MM-DD" in Date per Prisma
+  function toDate(s) {
+    if (!s) return null;
+    if (s instanceof Date) return s;
+    // Aggiunge T00:00:00Z se è solo una data
+    return new Date(/T/.test(s) ? s : s + 'T00:00:00.000Z');
+  }
   const _impParams = await parametriService.getAll();
   const STAGIONE_CORRENTE = getStagioneCorrente(_impParams);
 
@@ -599,7 +613,7 @@ async function importTransfermarkt(req, res) {
           active:          true,
           ...(p.ruolo          && { ruolo: p.ruolo }),
           ...(p.ruoloEsteso    && { ruoloEsteso: p.ruoloEsteso }),
-          ...(p.dataNascita    && { dataNascita: p.dataNascita }),
+          ...(p.dataNascita    && { dataNascita: toDate(p.dataNascita) }),
           ...(p.eta != null     && { eta: p.eta }),
         };
         await prisma.giocatore.update({ where: { id: p.dbId }, data: updateData });
@@ -619,7 +633,7 @@ async function importTransfermarkt(req, res) {
             ruoloEsteso:     p.ruoloEsteso   || null,
             squadra:         p.squadra,
             valore:          p.valore,
-            dataNascita:     p.dataNascita   || null,
+            dataNascita:     toDate(p.dataNascita),
             eta:             p.eta           ?? null,
             active:          true,
           },
@@ -634,6 +648,57 @@ async function importTransfermarkt(req, res) {
     } catch (err) {
       stats.errori++;
     }
+  }
+
+  // ── Auto-inattivazione se tutte le squadre Serie A sono state scrapate di recente ──
+  stats.autoInattivati = 0;
+  try {
+    const activeTeamNames = await parametriService.getSerieATeamNames();
+    if (activeTeamNames && activeTeamNames.length > 0) {
+      const tutteRecenti = await parametriService.tutteLeSquadreScrapeRecenti(activeTeamNames, 2);
+      if (tutteRecenti) {
+        // Trova giocatori attivi con squadra in Serie A ma senza quotazione negli ultimi 2 giorni
+        const due_giorni_fa = new Date();
+        due_giorni_fa.setDate(due_giorni_fa.getDate() - 2);
+
+        const attivi = await prisma.giocatore.findMany({
+          where: { active: true, squadra: { in: activeTeamNames } },
+          select: { id: true, nome: true, squadra: true,
+            quotazioni: { where: { createdAt: { gte: due_giorni_fa } }, select: { id: true }, take: 1 },
+          },
+        });
+
+        const candidatiInattivi = attivi.filter(g => g.quotazioni.length === 0);
+        for (const g of candidatiInattivi) {
+          await prisma.giocatore.update({ where: { id: g.id }, data: { active: false } });
+          await logAction({ azione: "UPDATE", entita: "giocatore", entitaId: g.id,
+            dettaglio: { prima: { active: true }, dopo: { active: false }, motivo: "auto-inattivazione scraping completo" },
+            adminId: req.user.id });
+          stats.autoInattivati++;
+        }
+        if (stats.autoInattivati > 0) {
+          console.log(`[importTM] Auto-inattivati ${stats.autoInattivati} giocatori (scraping completo rilevato)`);
+        }
+
+        // Inattiva anche giocatori di squadre non presenti in Serie A configurata
+        const daInattivarePerSquadra = await prisma.giocatore.findMany({
+          where: { active: true, squadra: { notIn: activeTeamNames } },
+          select: { id: true, nome: true, squadra: true },
+        });
+        for (const g of daInattivarePerSquadra) {
+          await prisma.giocatore.update({ where: { id: g.id }, data: { active: false } });
+          await logAction({ azione: "UPDATE", entita: "giocatore", entitaId: g.id,
+            dettaglio: { prima: { active: true }, dopo: { active: false }, motivo: `squadra non in Serie A: ${g.squadra}` },
+            adminId: req.user.id });
+          stats.autoInattivati++;
+        }
+        if (daInattivarePerSquadra.length > 0) {
+          console.log(`[importTM] Inattivati ${daInattivarePerSquadra.length} giocatori di squadre non in Serie A`);
+        }
+      }
+    }
+  } catch (autoErr) {
+    console.error('[importTM] Errore auto-inattivazione:', autoErr.message);
   }
 
   res.json(stats);
@@ -1215,7 +1280,14 @@ async function rollbackLog(req, res) {
   }
 }
 
-module.exports = { listUsers, toggleActive, resetPassword, showInvite, inviteUser, showEditProfile, saveEditProfile, showPannello, inlineEditUser, runSeedGiocatori, showNuovoContratto, saveNuovoContratto, listContrattiRiepilogo, saveEditContratto, annullaContratto, listLog, rollbackLog, changeRole, createGiocatore, updateGiocatore, deleteGiocatore, deleteUser, assignFantaTeam, listSituazioneFinanziaria, assignFantaTeamToSituazione, adjustCrediti, saveUserFields, listParametri, saveParametro, saveSerieATeams, addSerieATeam, removeSerieATeam, initRuoliTM, listRosa, showRosa, saveRosa, syncQuotazioni, showSyncTransfermarkt, runScrapeTransfermarkt, importTransfermarkt, showPremi, savePremi, showPremiCombinati, showPremiClassifica, savePremiClassifica, showRealignRuoli, applyRealignRuoli, listSvincoliInattivi, approveSvincoliInattivi, startImpersonate, stopImpersonate, showCalendarioAzioni, saveCalendarioDate, saveNominationCalendario };
+// ── GET /admin/sync-transfermarkt/check-oggi ────────────────────────────────
+// Restituisce le squadre già scrapate oggi (basato sul parametro DB aggiornato live).
+async function checkScrapingOggi(req, res) {
+  const squadre = await parametriService.getSquadreScrapeOggi();
+  res.json({ squadre: squadre.sort() });
+}
+
+module.exports = { listUsers, toggleActive, resetPassword, showInvite, inviteUser, showEditProfile, saveEditProfile, showPannello, inlineEditUser, runSeedGiocatori, showNuovoContratto, saveNuovoContratto, listContrattiRiepilogo, saveEditContratto, annullaContratto, listLog, rollbackLog, changeRole, createGiocatore, updateGiocatore, deleteGiocatore, deleteUser, assignFantaTeam, listSituazioneFinanziaria, assignFantaTeamToSituazione, adjustCrediti, saveUserFields, listParametri, saveParametro, saveSerieATeams, addSerieATeam, removeSerieATeam, initRuoliTM, listRosa, showRosa, saveRosa, syncQuotazioni, showSyncTransfermarkt, checkScrapingOggi, runScrapeTransfermarkt, importTransfermarkt, showPremi, savePremi, showPremiCombinati, showPremiClassifica, savePremiClassifica, showRealignRuoli, applyRealignRuoli, listSvincoliInattivi, approveSvincoliInattivi, startImpersonate, stopImpersonate, showCalendarioAzioni, saveCalendarioDate, saveNominationCalendario };
 
 // ── POST /admin/users/:id/impersonate ─────────────────────────────────────
 // Genera un JWT in cui `sub` = utente target e `impersonator` = admin reale.
@@ -1355,7 +1427,7 @@ async function listSvincoliInattivi(req, res) {
 
   res.render("admin/svincoli-inattivi", {
     currentUser: req.user,
-    candidati, params,
+    candidati, params, stagione,
     message: req.query.applied ? `Applicati ${req.query.applied} svincoli.` : null,
     error:   req.query.error ? decodeURIComponent(req.query.error) : null,
   });
@@ -1457,8 +1529,53 @@ async function approveSvincoliInattivi(req, res) {
           },
           adminId: req.user.id,
         });
+        // Log su SF per renderlo visibile in /fanta/movimenti
+        if (sf) {
+          await logAction({
+            azione: "UPDATE", entita: "situazione_finanziaria", entitaId: sf.id,
+            dettaglio: {
+              tipo:               "fine-stagione-svincolo",
+              motivo:             "inattivo",
+              giocatoreNome:      c.giocatore.nome,
+              quotazioneAccredito: rimborso,
+              pre:  { crediti: creditiPrima,  stipendi: null, valoreRose: null },
+              post: { crediti: creditiDopo,    stipendi: null, valoreRose: null },
+            },
+            adminId: req.user.id,
+          });
+        }
       });
       applicati++;
+
+      // ── Notifiche al presidente del fantateam ─────────────────────────────
+      const presideneteUserId = c.fantaTeam.user?.id;
+      if (presideneteUserId) {
+        const nomeGiocatore = c.giocatore.nome;
+        const creditiRecuperati = rimborso;
+        const testoRimborso = creditiRecuperati > 0
+          ? `Recuperati <strong>${creditiRecuperati} crediti</strong> (valore TM).`
+          : 'Nessun rimborso (contratto non Acquisto).';
+
+        // Email (rispetta preferenza notifEmail)
+        sendNotifEmail(
+          presideneteUserId,
+          `⚽ Svincolo automatico: ${nomeGiocatore}`,
+          `<p>Il giocatore <strong>${nomeGiocatore}</strong> (${c.giocatore.ruolo} - ${c.giocatore.squadra || '—'}) 
+           è stato <strong>svincolato automaticamente</strong> perché non è più presente nella rosa 
+           di nessuna squadra di Serie A.</p>
+           <p>${testoRimborso}</p>
+           ${creditiRecuperati > 0 ? `<p>I tuoi crediti disponibili sono stati aggiornati di conseguenza.</p>` : ''}
+           <p style="color:#666;font-size:.9em;">Operazione eseguita dall'amministratore. 
+           Per contestazioni contatta il commissioner.</p>`
+        ).catch(e => console.error('[svincolo] email error:', e.message));
+
+        // Banner (rispetta preferenza notifBanner)
+        const msgBanner = creditiRecuperati > 0
+          ? `🚪 Svincolato ${nomeGiocatore} — recuperati ${creditiRecuperati} crediti`
+          : `🚪 Svincolato ${nomeGiocatore} (nessun rimborso)`;
+        createNotificaBanner(presideneteUserId, msgBanner, '/fanta/movimenti')
+          .catch(e => console.error('[svincolo] banner error:', e.message));
+      }
     } catch (err) {
       errori.push(`#${cid}: ${err.message}`);
     }
