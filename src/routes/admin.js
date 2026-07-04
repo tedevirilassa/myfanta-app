@@ -103,6 +103,7 @@ router.get("/premi/:tipo", ctrl.showPremi);
 router.post("/premi/:tipo", ctrl.savePremi);
 router.post("/sync-quotazioni", ctrl.syncQuotazioni);
 router.get("/sync-transfermarkt", ctrl.showSyncTransfermarkt);
+router.get("/sync-transfermarkt/check-oggi", ctrl.checkScrapingOggi);
 router.post("/sync-transfermarkt/scrape", ctrl.runScrapeTransfermarkt);
 router.post("/sync-transfermarkt/import", ctrl.importTransfermarkt);
 router.get("/realign-ruoli", ctrl.showRealignRuoli);

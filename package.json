@@ -5,9 +5,10 @@
   "main": "src/server.js",
   "scripts": {
     "dev": "nodemon src/server.js",
+    "restart:dev": "node scripts/_restart-dev.js",
     "start": "node src/server.js",
-    "build": "prisma generate && PLAYWRIGHT_BROWSERS_PATH=0 npx playwright install --with-deps chromium",
-    "postinstall": "prisma generate && PLAYWRIGHT_BROWSERS_PATH=0 npx playwright install chromium",
+    "build": "prisma generate && cross-env PLAYWRIGHT_BROWSERS_PATH=0 npx playwright install --with-deps chromium",
+    "postinstall": "prisma generate && cross-env PLAYWRIGHT_BROWSERS_PATH=0 npx playwright install chromium",
     "prisma:migrate": "prisma migrate dev",
     "prisma:generate": "prisma generate",
     "prisma:studio": "prisma studio",

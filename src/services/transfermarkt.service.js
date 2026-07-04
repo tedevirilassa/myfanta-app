@@ -16,8 +16,6 @@ const StealthPlugin = require('puppeteer-extra-plugin-stealth');
 
 chromium.use(StealthPlugin());
 
-// ── Stagione corrente ────────────────────────────────────────────────────────
-const STAGIONE_ID = '2025'; // saison_id per 2025/2026
 const BASE_URL    = 'https://www.transfermarkt.it';
 
 // ── Rosa Serie A 2025/2026 ───────────────────────────────────────────────────
@@ -170,7 +168,7 @@ function mapRuolo(ruoloEsteso, ruoliMap) {
  * @returns {Promise<Array>} array giocatori — lancia eccezione su errore (gestita dal retry wrapper)
  */
 async function scrapSquad(browser, team, onLog, ruoliMap = null) {
-  const url  = `${BASE_URL}${team.slug}/saison_id/${STAGIONE_ID}/plus/1`;
+  const url  = `${BASE_URL}${team.slug}/plus/1`;
   const page = await browser.newPage();
 
   try {

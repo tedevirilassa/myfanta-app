@@ -109,6 +109,19 @@
         <span id="scrape-spinner" style="display:none;"><span class="spinner"></span> Scraping in corso… (può richiedere alcuni minuti)</span>
       </div>
 
+      <!-- Dialogo conferma re-scraping squadre già scrapate oggi -->
+      <div id="box-rescrape-confirm" style="display:none; background:#fffbeb; border:1px solid #fbbf24; border-radius:8px; padding:14px 16px; margin-bottom:16px;">
+        <p style="margin:0 0 10px; font-size:.88rem; font-weight:700; color:#92400e;">
+          ⚠ Le seguenti squadre sono già state scrapate oggi. Vuoi rieseguire lo scraping o saltarle?
+        </p>
+        <div id="list-rescrape-confirm" style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px;"></div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button id="btn-confirm-scrape" class="btn btn-primary" style="font-size:.82rem; padding:6px 14px;">▶ Procedi con la scelta</button>
+          <button id="btn-select-all-force" class="btn btn-sm" style="font-size:.82rem; padding:6px 12px; background:var(--gray-200); color:var(--gray-700);">Seleziona tutte</button>
+          <button id="btn-deselect-all-force" class="btn btn-sm" style="font-size:.82rem; padding:6px 12px; background:var(--gray-200); color:var(--gray-700);">Deseleziona tutte</button>
+        </div>
+      </div>
+
       <div id="log-box"><span class="log-log">In attesa di avvio…</span></div>
     </div>
 
@@ -205,9 +218,16 @@
     const impSpinner  = document.getElementById('import-spinner');
     const doneMsgEl   = document.getElementById('done-msg');
     const btnRestart  = document.getElementById('btn-restart');
+    const boxConfirm  = document.getElementById('box-rescrape-confirm');
+    const listConfirm = document.getElementById('list-rescrape-confirm');
+    const btnConfirmScrape    = document.getElementById('btn-confirm-scrape');
+    const btnSelectAllForce   = document.getElementById('btn-select-all-force');
+    const btnDeselectAllForce = document.getElementById('btn-deselect-all-force');
 
     // Dati scraping salvati in memoria
     let scrapedData = [];
+    // squadre già scrapate oggi da forzare (decise dall'utente)
+    let pendingForceRescrape = null; // null = non ancora confermato
 
     // ── Helpers log ───────────────────────────────────────────────────────
     function logLine(msg, cls) {
@@ -230,6 +250,49 @@
 
     // ── FASE 1: Scraping ──────────────────────────────────────────────────
     btnScrape.addEventListener('click', async function () {
+      const squadraFiltro = selSquadra.value;
+      boxConfirm.style.display = 'none';
+      pendingForceRescrape = null;
+
+      // Pre-check: verifica squadre già scrapate oggi
+      try {
+        const chk = await fetch('/admin/sync-transfermarkt/check-oggi');
+        const { squadre } = await chk.json();
+        // Filtra: se squadra singola, controlla solo quella; altrimenti tutte
+        const giaScrapeOggi = squadre.filter(s => !squadraFiltro || s === squadraFiltro);
+
+        if (giaScrapeOggi.length > 0) {
+          listConfirm.innerHTML = '';
+          giaScrapeOggi.forEach(nome => {
+            const lbl = document.createElement('label');
+            lbl.style.cssText = 'display:flex;align-items:center;gap:5px;font-size:.83rem;background:#fff;border:1px solid #fbbf24;border-radius:6px;padding:4px 10px;cursor:pointer;';
+            lbl.innerHTML = `<input type="checkbox" class="chk-force" value="${escHtml(nome)}"> ${escHtml(nome)}`;
+            listConfirm.appendChild(lbl);
+          });
+          boxConfirm.style.display = 'block';
+        } else {
+          avviaScraping(squadraFiltro || null, []);
+        }
+      } catch {
+        avviaScraping(squadraFiltro || null, []);
+      }
+    });
+
+    btnConfirmScrape.addEventListener('click', function () {
+      const squadraFiltro = selSquadra.value;
+      const forceRescrape = [...listConfirm.querySelectorAll('.chk-force:checked')].map(c => c.value);
+      boxConfirm.style.display = 'none';
+      avviaScraping(squadraFiltro || null, forceRescrape);
+    });
+
+    btnSelectAllForce.addEventListener('click', () => {
+      listConfirm.querySelectorAll('.chk-force').forEach(c => c.checked = true);
+    });
+    btnDeselectAllForce.addEventListener('click', () => {
+      listConfirm.querySelectorAll('.chk-force').forEach(c => c.checked = false);
+    });
+
+    async function avviaScraping(squadraFiltro, forceRescrape) {
       clearLog();
       scrapedData = [];
       btnScrape.disabled = true;
@@ -238,13 +301,11 @@
       phDone.style.display     = 'none';
       goStep(1);
 
-      const squadraFiltro = selSquadra.value;
-
       try {
         const resp = await fetch('/admin/sync-transfermarkt/scrape', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ squadra: squadraFiltro || null }),
+          body: JSON.stringify({ squadra: squadraFiltro || null, forceRescrape }),
         });
 
         if (!resp.ok) throw new Error('HTTP ' + resp.status);
@@ -264,7 +325,6 @@
             try {
               const evt = JSON.parse(line.slice(6));
               if (evt.type === 'scraped') {
-                // raccoglie dati
                 scrapedData = scrapedData.concat(evt.players);
                 logLine(`✓ ${evt.team}: ${evt.players.length} giocatori`, 'log-success');
               } else if (evt.type === 'done') {
@@ -286,7 +346,7 @@
         btnScrape.disabled       = false;
         scrSpinner.style.display = 'none';
       }
-    });
+    }
 
     // ── FASE 2: Mostra anteprima ──────────────────────────────────────────
     function showReview(preview) {
@@ -409,6 +469,9 @@
         if (!isNaN(idx) && scrapedData[idx]) selected.push(scrapedData[idx]);
       });
 
+      console.log('[importTM] selected.length:', selected.length);
+      if (selected.length > 0) console.log('[importTM] primo elemento:', JSON.stringify(selected[0]));
+
       if (selected.length === 0) {
         alert('Nessun giocatore selezionato.');
         return;
@@ -433,8 +496,11 @@
           `✅ Importazione completata — ` +
           `<strong>${data.nuovi}</strong> nuovi, ` +
           `<strong>${data.aggiornati}</strong> aggiornati, ` +
-          `<strong>${data.inattivi}</strong> inattivati, ` +
-          `<strong>${data.quotazioni}</strong> quotazioni salvate.`;
+          `<strong>${data.inattivi}</strong> inattivati manualmente, ` +
+          `<strong>${data.quotazioni}</strong> quotazioni salvate.` +
+          (data.autoInattivati > 0
+            ? `<br><span style="color:#b45309;">⚠ Auto-inattivati <strong>${data.autoInattivati}</strong> giocatori: scraping completo di tutte le squadre Serie A rilevato negli ultimi 2 giorni.</span>`
+            : '');
       } catch (err) {
         alert('Errore importazione: ' + err.message);
       } finally {

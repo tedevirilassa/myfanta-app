@@ -319,7 +319,8 @@ async function showGiocatori(req, res) {
 
 async function showListaGiocatori(req, res) {
   try {
-    const dataFiltro = req.query.dataQuotazione || null;
+    const isAdmin = req.user?.role === 'ADMIN';
+    const dataFiltro = isAdmin ? (req.query.dataQuotazione || null) : null;
 
     const giocatori = await prisma.giocatore.findMany({
       orderBy: [{ ruolo: "asc" }, { nome: "asc" }],
@@ -349,15 +350,11 @@ async function showListaGiocatori(req, res) {
 
     // Date distinte disponibili nella tabella quotazioni
     const rawDates = await prisma.$queryRaw`
-      SELECT DISTINCT DATE("createdAt") AS data
+      SELECT DISTINCT DATE("createdAt" AT TIME ZONE 'Europe/Rome')::text AS data
       FROM quotazioni
       ORDER BY data DESC
     `;
-    const dateDisponibili = rawDates.map(r => {
-      const d = r.data;
-      if (d instanceof Date) return d.toISOString().split("T")[0];
-      return String(r.data).split("T")[0];
-    });
+    const dateDisponibili = rawDates.map(r => String(r.data).split("T")[0]);
 
     // Se è selezionata una data specifica, carica i valori storici di quel giorno
     let valoriStorici = null;
@@ -527,7 +524,9 @@ function _mvDescrizione(det, contratto, src, giocatoreMap = new Map()) {
   }
   if (det.tipo === "fine-stagione-svincolo") {
     const gn = det.giocatoreNome || "?";
-    const mot = det.motivo === "rinnovo-bocciato" ? "bocciato" : "scaduto";
+    const mot = det.motivo === "rinnovo-bocciato" ? "bocciato"
+              : det.motivo === "inattivo"          ? "non più in Serie A"
+              : "scaduto";
     const qt  = det.quotazioneAccredito != null ? " +Q" + Number(det.quotazioneAccredito).toFixed(2) : "";
     return `Svincolo (${mot}): ${gn}${qt}`;
   }
