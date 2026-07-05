@@ -146,11 +146,217 @@ async function showClassifica(req, res) {
       }
     }
 
+    // ── Riepilogo movimenti per presidente ──────────────────────────────────
+    // Finestra temporale: da `mercato_privato_inizio` a `stagione_fine` della
+    // stagione corrente (GG-MM da parametri).
+    // Filtri applicati:
+    //  - Contratti: dataStipula (stringa MM-YYYY, parsata come mese-anno)
+    //  - MovimentoFinanziario: createdAt
+    //  - Log premi_erogati: createdAt
+    //
+    // Aggregati per fantaTeamId:
+    //  - acquisti   = sum(prezzoAcquisto)  di Contratto tipo=Acquisto valido
+    //  - cessioni   = sum(prezzoAcquisto)  di Contratto tipo=Acquisto (qualsiasi
+    //                 valido) i cui provenienza mappa a un altro team; attribuita
+    //                 al team venditore
+    //  - prestitiIn = sum(importoOperazione) di Contratto tipo=Prestito con
+    //                 fantaTeamId=<team> (costo del prestito ricevuto)
+    //  - prestitiOut= sum(importoOperazione) di Contratto tipo=Prestito la cui
+    //                 provenienza mappa a <team> (ricavo del prestito ceduto)
+    //  - premi     = sum di dettaglio.movimenti[].premio da Log entita=premi_erogati
+    //  - stipendi  = |sum(importo<0)| di MovimentoFinanziario PAGAMENTO_STIPENDIO_*
+    //                (al netto degli STORNO_STIPENDIO_*)
+
+    // Calcola finestra temporale della stagione corrente
+    const parseGGMM = (ggmm) => {
+      const [gg, mm] = String(ggmm || '').split('-').map(n => parseInt(n, 10));
+      return Number.isFinite(gg) && Number.isFinite(mm) ? { gg, mm } : null;
+    };
+    const meseInizioStag = parseInt((params.stagione_inizio || '01-07').split('-')[1], 10) || 7;
+    const nowD = new Date();
+    const annoInizioStag = (nowD.getMonth() + 1) >= meseInizioStag
+      ? nowD.getFullYear()
+      : nowD.getFullYear() - 1;
+    const buildDate = (ggmm, endOfDay = false) => {
+      const p = parseGGMM(ggmm);
+      if (!p) return null;
+      const year = p.mm >= meseInizioStag ? annoInizioStag : annoInizioStag + 1;
+      return endOfDay
+        ? new Date(year, p.mm - 1, p.gg, 23, 59, 59, 999)
+        : new Date(year, p.mm - 1, p.gg, 0, 0, 0, 0);
+    };
+    const rangeInizio = buildDate(params.mercato_privato_inizio || '01-07', false);
+    const rangeFine   = buildDate(params.stagione_fine          || '15-06', true);
+
+    // Filtro contratti per dataStipula (stringa MM-YYYY → mese/anno).
+    const inRangeStipula = (dataStipulaStr) => {
+      if (!dataStipulaStr || !rangeInizio || !rangeFine) return false;
+      const m = /^(\d{2})-(\d{4})$/.exec(String(dataStipulaStr));
+      if (!m) return false;
+      const dt = new Date(parseInt(m[2], 10), parseInt(m[1], 10) - 1, 1, 12, 0, 0);
+      return dt >= rangeInizio && dt <= rangeFine;
+    };
+
+    const teamIds = classifica.filter(r => r.fantaTeam?.id).map(r => r.fantaTeam.id);
+
+    // Contratti nel range — un solo fetch, poi partizionati in JS
+    const contrattiFinestra = teamIds.length ? await prisma.contratto.findMany({
+      where: { fantaTeamId: { in: teamIds } },
+      select: { id: true, giocatoreId: true, fantaTeamId: true, tipo: true, valido: true, provenienza: true, prezzoAcquisto: true, importoOperazione: true, dataStipula: true },
+    }) : [];
+    const contrattiInRange = contrattiFinestra.filter(c => inRangeStipula(c.dataStipula));
+
+    // Rinnovi = contratti la cui cronologia sul giocatore mostra che il team
+    // immediatamente precedente (per dataStipula, poi id) è lo STESSO team.
+    // Nessun campo di provenienza usato: solo fantaTeamId + storia contratti.
+    const giocatoriInRange = [...new Set(contrattiInRange.map(c => c.giocatoreId))];
+    const storiaContratti = giocatoriInRange.length ? await prisma.contratto.findMany({
+      where: { giocatoreId: { in: giocatoriInRange } },
+      select: { id: true, giocatoreId: true, fantaTeamId: true, dataStipula: true },
+    }) : [];
+    const stipulaOrder = (s) => {
+      const m = /^(\d{2})-(\d{4})$/.exec(String(s || ''));
+      if (!m) return -Infinity;
+      return parseInt(m[2], 10) * 12 + parseInt(m[1], 10);
+    };
+    const perGiocatore = new Map();
+    for (const c of storiaContratti) {
+      if (!perGiocatore.has(c.giocatoreId)) perGiocatore.set(c.giocatoreId, []);
+      perGiocatore.get(c.giocatoreId).push(c);
+    }
+    const rinnoviIds = new Set();
+    for (const [, arr] of perGiocatore) {
+      arr.sort((a, b) => stipulaOrder(a.dataStipula) - stipulaOrder(b.dataStipula) || a.id - b.id);
+      for (let i = 1; i < arr.length; i++) {
+        if (arr[i].fantaTeamId === arr[i - 1].fantaTeamId) rinnoviIds.add(arr[i].id);
+      }
+    }
+
+    // Acquisti (validi, tipo=Acquisto) → sum prezzoAcquisto per team.
+    // I rinnovi (rilevati per cronologia contratti stesso team) sono esclusi.
+    const acquistiByTeam = new Map();
+    for (const c of contrattiInRange) {
+      if (c.tipo !== 'Acquisto' || !c.valido) continue;
+      if (rinnoviIds.has(c.id)) continue;
+      acquistiByTeam.set(c.fantaTeamId, (acquistiByTeam.get(c.fantaTeamId) || 0) + Number(c.prezzoAcquisto || 0));
+    }
+
+    // Mappa provenienza → teamId
+    const teamsForMap = await prisma.fantaTeam.findMany({
+      where: { id: { in: teamIds } },
+      include: { user: { select: { nickname: true, email: true } } },
+    });
+    const provKeyToTeamId = new Map();
+    for (const t of teamsForMap) {
+      const keys = [t.nome, t.user?.nickname, t.user?.email].filter(Boolean);
+      for (const k of keys) provKeyToTeamId.set(k, t.id);
+    }
+
+    // Cessioni: contratti Acquisto (anche invalidi ma con dataStipula in range)
+    // con provenienza mappata → attribuisci al team venditore.
+    const cessioniByTeam = new Map();
+    for (const c of contrattiInRange) {
+      if (c.tipo !== 'Acquisto' || !c.provenienza) continue;
+      const sellerId = provKeyToTeamId.get(c.provenienza);
+      if (!sellerId) continue;
+      cessioniByTeam.set(sellerId, (cessioniByTeam.get(sellerId) || 0) + Number(c.prezzoAcquisto || 0));
+    }
+
+    // Prestiti IN/OUT nel range
+    const prestitiInByTeam  = new Map();
+    const prestitiOutByTeam = new Map();
+    for (const c of contrattiInRange) {
+      if (c.tipo !== 'Prestito') continue;
+      const imp = Number(c.importoOperazione || 0);
+      prestitiInByTeam.set(c.fantaTeamId, (prestitiInByTeam.get(c.fantaTeamId) || 0) + imp);
+      const lenderId = provKeyToTeamId.get(c.provenienza);
+      if (lenderId) prestitiOutByTeam.set(lenderId, (prestitiOutByTeam.get(lenderId) || 0) + imp);
+    }
+
+    const movAgg = teamIds.length ? await prisma.movimentoFinanziario.groupBy({
+      by: ['fantaTeamId', 'causale'],
+      where: {
+        fantaTeamId: { in: teamIds },
+        ...(rangeInizio && rangeFine ? { createdAt: { gte: rangeInizio, lte: rangeFine } } : {}),
+      },
+      _sum: { importo: true },
+    }) : [];
+
+    // Premi classifica: Log entita='premi_erogati' con createdAt nel range.
+    const sfIdToTeamId = new Map();
+    if (teamIds.length) {
+      const sfAll = await prisma.situazioneFinanziaria.findMany({
+        where: { fantaTeamId: { in: teamIds } },
+        select: { id: true, fantaTeamId: true },
+      });
+      for (const s of sfAll) sfIdToTeamId.set(s.id, s.fantaTeamId);
+    }
+    const premiLogs = teamIds.length ? await prisma.log.findMany({
+      where: {
+        entita: 'premi_erogati', azione: 'CREATE', rollbacked: false,
+        ...(rangeInizio && rangeFine ? { createdAt: { gte: rangeInizio, lte: rangeFine } } : {}),
+      },
+      select: { dettaglio: true },
+    }) : [];
+    const premiByTeam = new Map();
+    for (const l of premiLogs) {
+      if (!l.dettaglio) continue;
+      let d; try { d = JSON.parse(l.dettaglio); } catch { continue; }
+      const mov = Array.isArray(d.movimenti) ? d.movimenti : [];
+      for (const m of mov) {
+        const tid = sfIdToTeamId.get(m.sfId);
+        if (!tid) continue;
+        premiByTeam.set(tid, (premiByTeam.get(tid) || 0) + Number(m.premio || 0));
+      }
+    }
+
+    const STIP_CAUSALI     = ['PAGAMENTO_STIPENDIO_RINNOVO','PAGAMENTO_STIPENDIO_P2P','PAGAMENTO_STIPENDIO_PLURIENNALE'];
+    const STIP_STORNO      = ['STORNO_STIPENDIO_P2P','STORNO_STIPENDIO_INATTIVO'];
+
+    const riepilogoMovimenti = classifica.filter(r => r.fantaTeam?.id).map(r => {
+      const tid = r.fantaTeam.id;
+      const acquisti = Number(acquistiByTeam.get(tid) || 0);
+      const cessioni = Number(cessioniByTeam.get(tid) || 0);
+      const prestitiIn  = Number(prestitiInByTeam.get(tid)  || 0);
+      const prestitiOut = Number(prestitiOutByTeam.get(tid) || 0);
+
+      let premi = Number(premiByTeam.get(tid) || 0);
+      let stipendi = 0, storni = 0;
+      for (const m of movAgg) {
+        if (m.fantaTeamId !== tid) continue;
+        const val = Number(m._sum.importo || 0);
+        if (m.causale === 'PREMIO_CLASSIFICA')       premi    += Math.max(0, val);
+        else if (STIP_CAUSALI.includes(m.causale))   stipendi += Math.max(0, -val);
+        else if (STIP_STORNO.includes(m.causale))    storni   += Math.max(0, val);
+      }
+      const stipendiNetti = Math.max(0, stipendi - storni);
+
+      return {
+        fantaTeamId:    tid,
+        team:           r.fantaTeam.nome,
+        nomePresidente: r.nomePresidente,
+        acquisti:       Math.round(acquisti    * 100) / 100,
+        cessioni:       Math.round(cessioni    * 100) / 100,
+        prestitiIn:     Math.round(prestitiIn  * 100) / 100,
+        prestitiOut:    Math.round(prestitiOut * 100) / 100,
+        premi:          Math.round(premi       * 100) / 100,
+        stipendi:       Math.round(stipendiNetti * 100) / 100,
+      };
+    }).sort((a, b) => b.acquisti - a.acquisti);
+
     res.render("fanta/classifica", {
       classifica,
       currentUser: req.user,
       teamsPerCombobox,
       teamDetail,
+      riepilogoMovimenti,
+      riepilogoRange: {
+        inizio: rangeInizio,
+        fine:   rangeFine,
+        inizioLabel: params.mercato_privato_inizio || '01-07',
+        fineLabel:   params.stagione_fine || '15-06',
+        stagione:    `${annoInizioStag}-${annoInizioStag + 1}`,
+      },
       salaryCapPct: parseFloat(params.rinnovi_salary_cap_pct || "0.25"),
       error: null,
     });
@@ -161,6 +367,9 @@ async function showClassifica(req, res) {
       currentUser: req.user,
       teamsPerCombobox: [],
       teamDetail: null,
+      riepilogoMovimenti: [],
+      riepilogoRange: null,
+      salaryCapPct: 0.25,
       error: "Errore nel caricamento dei dati: " + err.message,
     });
   }

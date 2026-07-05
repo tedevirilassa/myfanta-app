@@ -200,6 +200,57 @@
         <div style="font-size:.85rem; color:var(--gray-400);"><%= mostPlayers.giocatoriTesserati %> tesserati</div>
       </div>
     </div>
+
+    <% if (typeof riepilogoMovimenti !== 'undefined' && riepilogoMovimenti.length > 0) { %>
+    <div class="card" style="margin-top:24px; padding:0; overflow-x:auto;">
+      <div style="padding:16px 20px; border-bottom:1px solid var(--gray-200);">
+        <h2 style="margin:0; font-size:1.15rem; color:var(--green-dark);">📊 Riepilogo movimenti per presidente</h2>
+        <% if (typeof riepilogoRange !== 'undefined' && riepilogoRange && riepilogoRange.inizio && riepilogoRange.fine) {
+          const fmt = (d) => d.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' });
+        %>
+          <div style="font-size:.8rem; color:var(--gray-700); margin-top:6px;">
+            📅 Finestra stagione <strong><%= riepilogoRange.stagione %></strong>:
+            dal <strong><%= fmt(riepilogoRange.inizio) %></strong>
+            (inizio mercato privato) al <strong><%= fmt(riepilogoRange.fine) %></strong>
+            (fine stagione).
+          </div>
+        <% } %>
+        <div style="font-size:.75rem; color:var(--gray-400); margin-top:4px;">
+          Acquisti e cessioni dai contratti registrati nel range (per <code>dataStipula</code>). Prestiti IN come ricevente, Prestiti OUT come cedente.
+          Premi e stipendi dai movimenti/log registrati nel range (per <code>createdAt</code>).
+        </div>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Presidente</th>
+            <th>Team</th>
+            <th style="text-align:right;">💸 Acquisti</th>
+            <th style="text-align:right;">💵 Cessioni</th>
+            <th style="text-align:right;">🔁 Prestiti IN</th>
+            <th style="text-align:right;">🔂 Prestiti OUT</th>
+            <th style="text-align:right;">🏆 Premi ricevuti</th>
+            <th style="text-align:right;">💰 Stipendi pagati</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% riepilogoMovimenti.forEach(r => { %>
+            <tr>
+              <td><strong><%= r.nomePresidente %></strong></td>
+              <td style="color:var(--gray-700);"><%= r.team %></td>
+              <td style="text-align:right; color:#b91c1c; font-weight:700;"><%= r.acquisti.toFixed(2) %></td>
+              <td style="text-align:right; color:#15803d; font-weight:700;"><%= r.cessioni.toFixed(2) %></td>
+              <td style="text-align:right; color:#b45309;"><%= r.prestitiIn.toFixed(2) %></td>
+              <td style="text-align:right; color:#15803d;"><%= r.prestitiOut.toFixed(2) %></td>
+              <td style="text-align:right; color:#15803d; font-weight:700;"><%= r.premi.toFixed(2) %></td>
+              <td style="text-align:right; color:#b91c1c;"><%= r.stipendi.toFixed(2) %></td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+    <% } %>
+
     <% } %>
 
   </div>
