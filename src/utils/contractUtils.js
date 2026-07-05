@@ -35,7 +35,15 @@ function parseExpiry(expiryDate) {
 }
 
 /**
- * Calcola gli anni residui di un contratto applicando la "Regola di Giugno".
+ * Calcola gli anni residui di un contratto sulla base dei mesi rimanenti
+ * fino alla scadenza. Applica anche la "Regola di Giugno".
+ *
+ * Regola conversione mesi → anni:
+ *   - mesi rimanenti <= 0  → 0
+ *   - 1..12                → 1
+ *   - 13..24               → 2
+ *   - 25..36               → 3
+ *   - ...e così via (Math.ceil(mesi / 12))
  *
  * @param {Date|string} expiryDate Data di scadenza (Date, "MM-YYYY" o ISO)
  * @param {Date} [today] Riferimento "oggi" (override per i test)
@@ -51,19 +59,15 @@ function getRemainingContractYears(expiryDate, today = new Date()) {
   const annoScadenza = dataScadenza.getFullYear();
   const meseScadenza = dataScadenza.getMonth(); // 6 = Luglio
 
-  // Regola di Giugno
+  // Regola di Giugno: durante Giugno, se la scadenza è nell'anno corrente,
+  // mostra 0 per abilitare la gestione anticipata dei rinnovi.
   if (annoOggi === annoScadenza && meseOggi === 5) {
     return 0;
   }
 
-  let anni = annoScadenza - annoOggi;
-
-  // Se il mese corrente è oltre la scadenza, l'anno è già "consumato"
-  if (meseOggi > meseScadenza) {
-    anni -= 1;
-  }
-
-  return anni < 0 ? 0 : anni;
+  const mesiRimanenti = (annoScadenza - annoOggi) * 12 + (meseScadenza - meseOggi);
+  if (mesiRimanenti <= 0) return 0;
+  return Math.ceil(mesiRimanenti / 12);
 }
 
 module.exports = {
