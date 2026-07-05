@@ -16,12 +16,31 @@
 //   });
 //
 // Throw `InsufficientCreditiError` se `checkCapienza && nuovoSaldo < 0`.
+//
+// NOTIFICA PRESIDENTE (Fase 2):
+//   Se opts.notify !== false (default true) e il codice chiamante è avvolto
+//   in `withMovimentoNotifiche(...)`, l'ID del movimento viene accodato in
+//   una coda ALS e — a $transaction committata — viene inviato al presidente
+//   banner + email con importo, saldo pre, saldo post e link alla pagina
+//   movimenti. Se il chiamante NON avvolge, il movimento viene comunque
+//   creato correttamente ma nessuna notifica viene inviata.
+
+const { enqueueMovimento } = require("./notifiche-movimento.service");
 
 const CAUSALI = Object.freeze({
   PAGAMENTO_STIPENDIO_RINNOVO:     "PAGAMENTO_STIPENDIO_RINNOVO",
   PAGAMENTO_STIPENDIO_P2P:         "PAGAMENTO_STIPENDIO_P2P",
   PAGAMENTO_STIPENDIO_PLURIENNALE: "PAGAMENTO_STIPENDIO_PLURIENNALE",
   STORNO_STIPENDIO_P2P:            "STORNO_STIPENDIO_P2P",
+  STORNO_STIPENDIO_INATTIVO:       "STORNO_STIPENDIO_INATTIVO",
+  TRASFERIMENTO_P2P_ACQUISTO:      "TRASFERIMENTO_P2P_ACQUISTO",
+  TRASFERIMENTO_P2P_VENDITA:       "TRASFERIMENTO_P2P_VENDITA",
+  ATTIVAZIONE_DIFFERITO:           "ATTIVAZIONE_DIFFERITO",
+  ACQUISTO_ASTA:                   "ACQUISTO_ASTA",
+  PREMIO_CLASSIFICA:               "PREMIO_CLASSIFICA",
+  AGGIUSTAMENTO_MANUALE:           "AGGIUSTAMENTO_MANUALE",
+  PENALE_TAGLIO:                   "PENALE_TAGLIO",
+  SVINCOLO_RIMBORSO_CLAUSOLA:      "SVINCOLO_RIMBORSO_CLAUSOLA",
   ALTRO:                           "ALTRO",
 });
 
@@ -52,11 +71,17 @@ async function _findSF(tx, { sfId, fantaTeamId }) {
  * @param {number}   opts.fantaTeamId
  * @param {number}   opts.deltaCrediti            segno: <0 addebito, >0 accredito
  * @param {number}   [opts.deltaStipendi=0]       segno: <0 storno, >0 nuovo carico
+ * @param {number}   [opts.deltaPatrimonio]       default = deltaCrediti; passalo esplicito
+ *                                                se il patrimonio cambia in modo differente
+ *                                                da crediti (es. cessione: crediti include
+ *                                                rimborso stipendio ma patrimonio solo il
+ *                                                cartellino).
  * @param {keyof CAUSALI} opts.causale
  * @param {object}   [opts.contesto]              JSON libero: contrattoId, giocatoreNome, ...
  * @param {number}   opts.adminId
  * @param {boolean}  [opts.checkCapienza=true]    se true e deltaCrediti<0 e saldoPost<0 → throw
  * @param {string}   [opts.azioneLog="UPDATE"]
+ * @param {boolean}  [opts.notify=true]           se true e caller è dentro withMovimentoNotifiche → accoda notifica al presidente
  * @returns {Promise<{ movimento, log, sf, pre, post }>}
  */
 async function modificaCreditiTeam(tx, opts) {
@@ -64,11 +89,13 @@ async function modificaCreditiTeam(tx, opts) {
     sfId, fantaTeamId,
     deltaCrediti = 0,
     deltaStipendi = 0,
+    deltaPatrimonio,
     causale,
     contesto = null,
     adminId,
     checkCapienza = true,
     azioneLog = "UPDATE",
+    notify = true,
   } = opts;
 
   if (!CAUSALI[causale]) {
@@ -89,10 +116,11 @@ async function modificaCreditiTeam(tx, opts) {
     stipendi:   Number(sf.stipendi),
     patrimonio: Number(sf.patrimonio),
   };
+  const deltaPatr = Number.isFinite(deltaPatrimonio) ? deltaPatrimonio : deltaCrediti;
   const post = {
     crediti:    r2(pre.crediti + deltaCrediti),
     stipendi:   r2(pre.stipendi + deltaStipendi),
-    patrimonio: r2(pre.patrimonio + deltaCrediti), // patrimonio = crediti + valoreRose; varia come crediti
+    patrimonio: r2(pre.patrimonio + deltaPatr),
   };
 
   if (checkCapienza && deltaCrediti < 0 && post.crediti < 0) {
@@ -110,6 +138,7 @@ async function modificaCreditiTeam(tx, opts) {
     sfId: sf.id,
     fantaTeamId: sf.fantaTeamId,
     deltaCrediti, deltaStipendi,
+    deltaPatrimonio: deltaPatr,
     pre, post,
     contesto: contesto || null,
   };
@@ -131,8 +160,14 @@ async function modificaCreditiTeam(tx, opts) {
       causale,
       contesto: contesto ? JSON.stringify(contesto) : null,
       logId: log.id,
+      creditiPre:  pre.crediti,
+      creditiPost: post.crediti,
     },
   });
+
+  // Accoda notifica al presidente (viene inviata a $transaction committata,
+  // solo se il codice chiamante è dentro `withMovimentoNotifiche`).
+  if (notify !== false) enqueueMovimento(movimento.id);
 
   return { movimento, log, sf, pre, post };
 }

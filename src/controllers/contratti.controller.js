@@ -4,6 +4,8 @@
 const prisma                     = require('../lib/prisma');
 const { logAction, sfRollbackSQL } = require('../services/log.service');
 const { getRemainingContractYears } = require('../utils/contractUtils');
+const { modificaCreditiTeam, CAUSALI } = require('../services/finanze.service');
+const { withMovimentoNotifiche }       = require('../services/notifiche-movimento.service');
 
 // ── POST /fanta/contratti/:id/taglia ────────────────────────────────────────
 // Taglia un giocatore sotto contratto di tipo Acquisto.
@@ -65,7 +67,9 @@ async function tagliaGiocatore(req, res) {
       );
     }
 
-    // 6. Verifica crediti sufficienti
+    // 6. Verifica crediti sufficienti (pre-check leggibile per l'utente).
+    //    Il servizio finanze.modificaCreditiTeam verifica comunque la capienza,
+    //    ma qui ritorniamo un messaggio user-friendly senza aprire la transazione.
     const creditiPre = Number(sf.crediti);
     if (costo > 0 && creditiPre < costo) {
       return res.redirect(
@@ -76,106 +80,105 @@ async function tagliaGiocatore(req, res) {
       );
     }
 
-    // 7. Transazione atomica
+    // Snapshot pre valoreRose/stipendi/patrimonio/giocatoriTesserati (per log rollback)
     const valoreRosePre         = Number(sf.valoreRose);
     const stipendiPre           = Number(sf.stipendi);
     const patrimonioPre         = Number(sf.patrimonio);
     const giocatoriTesseratiPre = sf.giocatoriTesserati;
 
-    const creditiPost         = Math.round((creditiPre    - costo)    * 100) / 100;
-    const valoreRosePost      = Math.round((valoreRosePre - valore)   * 100) / 100;
-    const stipendiPost        = Math.round((stipendiPre   - stipendio) * 100) / 100;
-    const patrimonioPost      = Math.round((patrimonioPre - costo - valore) * 100) / 100;
-    const giocatoriTesseratiPost = Math.max(0, giocatoriTesseratiPre - 1);
+    // 7. Transazione atomica — dentro withMovimentoNotifiche per far arrivare
+    //    banner + email al presidente (una email per causale PENALE_TAGLIO).
+    //    Se costo=0 (ultimo anno di contratto) non c'è movimento finanziario
+    //    né notifica: si aggiornano solo le colonne SF "di rosa".
+    await withMovimentoNotifiche(async () => {
+      await prisma.$transaction(async (tx) => {
+        // a) Invalida contratto
+        await tx.contratto.update({
+          where: { id: contrattoId },
+          data:  { valido: false, destinazione: 'Svincolato' },
+        });
 
-    await prisma.$transaction(async (tx) => {
-      // a) Invalida contratto
-      await tx.contratto.update({
-        where: { id: contrattoId },
-        data:  { valido: false, destinazione: 'Svincolato' },
-      });
+        // b) Rimuovi dalla rosa
+        await tx.rosaGiocatore.deleteMany({
+          where: { fantaTeamId: contratto.fantaTeamId, giocatoreId: contratto.giocatoreId },
+        });
 
-      // b) Rimuovi dalla rosa
-      await tx.rosaGiocatore.deleteMany({
-        where: { fantaTeamId: contratto.fantaTeamId, giocatoreId: contratto.giocatoreId },
-      });
-
-      // c) Aggiorna SF
-      await tx.situazioneFinanziaria.update({
-        where: { id: sf.id },
-        data: {
-          crediti:            creditiPost,
-          valoreRose:         valoreRosePost,
-          stipendi:           stipendiPost,
-          patrimonio:         patrimonioPost,
-          giocatoriTesserati: giocatoriTesseratiPost,
-        },
-      });
-
-      // d) Log contratto
-      await tx.log.create({
-        data: {
-          azione:    'UPDATE',
-          entita:    'contratto',
-          entitaId:  contrattoId,
-          dettaglio: JSON.stringify({
-            tipo:          'taglio',
-            giocatoreId:   contratto.giocatoreId,
-            giocatoreNome: contratto.giocatore.nome,
-            fantaTeamId:   contratto.fantaTeamId,
-            anniRimanenti: anniRim,
-            costo,
-            stipendio,
-          }),
-          adminId: req.user.id,
-        },
-      });
-
-      // e) Log SF
-      await tx.log.create({
-        data: {
-          azione:    'UPDATE',
-          entita:    'situazione_finanziaria',
-          entitaId:  sf.id,
-          dettaglio: JSON.stringify({
-            tipo:          'taglio',
-            contrattoId,
-            giocatoreId:   contratto.giocatoreId,
-            giocatoreNome: contratto.giocatore.nome,
-            fantaTeamId:   contratto.fantaTeamId,
-            anniRimanenti: anniRim,
-            costo,
-            pre:  { crediti: creditiPre, valoreRose: valoreRosePre, stipendi: stipendiPre, patrimonio: patrimonioPre, giocatoriTesserati: giocatoriTesseratiPre },
-            post: { crediti: creditiPost, valoreRose: valoreRosePost, stipendi: stipendiPost, patrimonio: patrimonioPost, giocatoriTesserati: giocatoriTesseratiPost },
-            rollbackSQL: sfRollbackSQL(sf.id, {
-              crediti: creditiPre, valoreRose: valoreRosePre,
-              stipendi: stipendiPre, patrimonio: patrimonioPre,
-              giocatoriTesserati: giocatoriTesseratiPre,
-            }),
-          }),
-          adminId: req.user.id,
-        },
-      });
-
-      // f) MovimentoFinanziario se c'è un costo
-      if (costo > 0) {
-        await tx.movimentoFinanziario.create({
-          data: {
-            fantaTeamId: contratto.fantaTeamId,
-            sfId:        sf.id,
-            importo:     -costo,
-            causale:     'ALTRO',
-            contesto:    JSON.stringify({
-              operazione:    'taglio',
-              giocatoreNome: contratto.giocatore.nome,
-              giocatoreId:   contratto.giocatoreId,
+        // c) Movimento finanziario: penale (se dovuta) + rimozione stipendio
+        //    corrente dal monte + adeguamento patrimonio (perdita valore rosa +
+        //    esborso penale). Il servizio scrive MovimentoFinanziario + Log e
+        //    accoda la notifica al presidente.
+        if (costo > 0) {
+          await modificaCreditiTeam(tx, {
+            sfId:            sf.id,
+            fantaTeamId:     contratto.fantaTeamId,
+            deltaCrediti:    -costo,
+            deltaStipendi:   -stipendio,
+            deltaPatrimonio: -(costo + valore),
+            causale:         CAUSALI.PENALE_TAGLIO,
+            contesto: {
+              operazione:      'taglio',
+              giocatoreNome:   contratto.giocatore.nome,
+              giocatoreId:     contratto.giocatoreId,
               contrattoId,
-              anniRimanenti: anniRim,
+              anniRimanenti:   anniRim,
               stipendio,
+              valoreGiocatore: valore,
+              costoPenale:     costo,
+            },
+            adminId:       req.user.id,
+            checkCapienza: true,
+          });
+
+          // Aggiorna colonne SF non gestite da modificaCreditiTeam
+          // (valoreRose, giocatoriTesserati). Il patrimonio è già stato
+          // aggiornato nel passo precedente tramite deltaPatrimonio.
+          await tx.situazioneFinanziaria.update({
+            where: { id: sf.id },
+            data: {
+              valoreRose:         Math.round((valoreRosePre - valore) * 100) / 100,
+              giocatoriTesserati: Math.max(0, giocatoriTesseratiPre - 1),
+            },
+          });
+        } else {
+          // Taglio in ultimo anno: nessuna penale. Aggiorna direttamente le
+          // colonne SF impattate (stipendi, patrimonio, valoreRose, giocatori).
+          await tx.situazioneFinanziaria.update({
+            where: { id: sf.id },
+            data: {
+              stipendi:           Math.round((stipendiPre   - stipendio) * 100) / 100,
+              patrimonio:         Math.round((patrimonioPre - valore)    * 100) / 100,
+              valoreRose:         Math.round((valoreRosePre - valore)    * 100) / 100,
+              giocatoriTesserati: Math.max(0, giocatoriTesseratiPre - 1),
+            },
+          });
+        }
+
+        // d) Log contratto (audit)
+        await tx.log.create({
+          data: {
+            azione:    'UPDATE',
+            entita:    'contratto',
+            entitaId:  contrattoId,
+            dettaglio: JSON.stringify({
+              tipo:          'taglio',
+              giocatoreId:   contratto.giocatoreId,
+              giocatoreNome: contratto.giocatore.nome,
+              fantaTeamId:   contratto.fantaTeamId,
+              anniRimanenti: anniRim,
+              costo,
+              stipendio,
+              rollbackSQL:   sfRollbackSQL(sf.id, {
+                crediti:            creditiPre,
+                valoreRose:         valoreRosePre,
+                stipendi:           stipendiPre,
+                patrimonio:         patrimonioPre,
+                giocatoriTesserati: giocatoriTesseratiPre,
+              }),
             }),
+            adminId: req.user.id,
           },
         });
-      }
+      });
     });
 
     return res.redirect(
@@ -188,7 +191,6 @@ async function tagliaGiocatore(req, res) {
 
   } catch (err) {
     console.error('tagliaGiocatore error:', err.message);
-    const ftId = req.params.fantaTeamId || '';
     return res.redirect(
       `/fanta/rose?error=` + encodeURIComponent('Errore durante il taglio: ' + err.message),
     );

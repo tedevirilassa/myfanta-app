@@ -6,6 +6,8 @@ const prisma = require("../lib/prisma");
 const { logAction, logMutation, sfRollbackSQL } = require("../services/log.service");
 const { sendEmailToUser, sendNotifEmail, sendNotifEmailToMany } = require("../services/email.service");
 const parametriService = require("../services/parametri.service");
+const { modificaCreditiTeam, CAUSALI } = require("../services/finanze.service");
+const { withMovimentoNotifiche } = require("../services/notifiche-movimento.service");
 
 // ── Costanti rimosse: i valori sono ora in tabella Parametro ─────────────────────
 // mercato_p2p_delta            (default 0.40)
@@ -428,21 +430,36 @@ async function _eseguiTransferimento(trattativa, anniContratto, categoria, userI
         throw new Error(`Crediti insufficienti: hai ${creditiBuyer.toFixed(2)} M, serve ${totaleDovuto.toFixed(2)} M (cartellino ${importo.toFixed(2)} + stipendio ${stipendioNuovo.toFixed(2)}).`);
       }
 
-      const creditiBuyerNuovi    = Math.round((creditiBuyer - totaleDovuto) * 100) / 100;
-      const patrimonioBuyerNuovi = Math.round((Number(sfBuyer.patrimonio) - totaleDovuto) * 100) / 100;
-      const stipendiBuyerNuovi   = Math.round((Number(sfBuyer.stipendi)   + stipendioNuovo) * 100) / 100;
-
-      await tx.situazioneFinanziaria.update({
-        where: { id: sfBuyer.id },
-        data:  { crediti: creditiBuyerNuovi, patrimonio: patrimonioBuyerNuovi, stipendi: stipendiBuyerNuovi },
+      const movBuyerRes = await modificaCreditiTeam(tx, {
+        sfId:            sfBuyer.id,
+        fantaTeamId:     trattativa.fantaTeamMittenteId,
+        deltaCrediti:    -totaleDovuto,
+        deltaStipendi:   +stipendioNuovo,
+        deltaPatrimonio: -totaleDovuto, // (crediti - totale) + valoreRose invariato al momento; il patrimonio viene ricomputato altrove
+        causale:         CAUSALI.TRASFERIMENTO_P2P_ACQUISTO,
+        contesto: {
+          trattativaId:    id,
+          giocatoreId:     trattativa.giocatoreId,
+          giocatoreNome:   trattativa.giocatore.nome,
+          contropartiteTeam: trattativa.fantaTeamRicevente.nome,
+          ruolo:           "acquirente",
+          importoCartellino: importo,
+          stipendioIniziale: stipendioNuovo,
+          totale:          totaleDovuto,
+          dataDecorrenza:  dataDecorrenza || null,
+          stagione,
+        },
+        adminId:      userId,
+        checkCapienza: false, // già validato sopra con messaggio custom
       });
       movimentoBuyer = {
         sfId:       sfBuyer.id,
         ruolo:      "acquirente",
         presidente: trattativa.fantaTeamMittente.user?.nickname,
-        crediti:    { prima: creditiBuyer,               dopo: creditiBuyerNuovi },
-        patrimonio: { prima: Number(sfBuyer.patrimonio), dopo: patrimonioBuyerNuovi },
-        stipendi:   { prima: Number(sfBuyer.stipendi),   dopo: stipendiBuyerNuovi },
+        crediti:    { prima: movBuyerRes.pre.crediti,    dopo: movBuyerRes.post.crediti },
+        patrimonio: { prima: movBuyerRes.pre.patrimonio, dopo: movBuyerRes.post.patrimonio },
+        stipendi:   { prima: movBuyerRes.pre.stipendi,   dopo: movBuyerRes.post.stipendi },
+        movimentoId: movBuyerRes.movimento.id,
       };
 
       // ── B. SF venditore ───────────────────────────────────────────────────────
@@ -452,21 +469,40 @@ async function _eseguiTransferimento(trattativa, anniContratto, categoria, userI
       });
       if (!sfSeller) throw new Error(`Situazione finanziaria non trovata per il venditore (teamId=${trattativa.fantaTeamRiceventeId}).`);
 
-      const creditiSellerNuovi    = Math.round((Number(sfSeller.crediti)    + importo + rimborsoSeller) * 100) / 100;
-      const patrimonioSellerNuovi = Math.round((Number(sfSeller.patrimonio) + importo) * 100) / 100;
-      const stipendiSellerNuovi   = Math.round((Number(sfSeller.stipendi)   - rimborsoSeller) * 100) / 100;
+      const deltaCreditiSeller    = Math.round((importo + rimborsoSeller) * 100) / 100;
+      const deltaStipendiSeller   = -rimborsoSeller;
+      const deltaPatrimonioSeller = importo; // solo cartellino (rimborso stipendio non incide sul patrimonio)
 
-      await tx.situazioneFinanziaria.update({
-        where: { id: sfSeller.id },
-        data:  { crediti: creditiSellerNuovi, patrimonio: patrimonioSellerNuovi, stipendi: stipendiSellerNuovi },
+      const movSellerRes = await modificaCreditiTeam(tx, {
+        sfId:            sfSeller.id,
+        fantaTeamId:     trattativa.fantaTeamRiceventeId,
+        deltaCrediti:    deltaCreditiSeller,
+        deltaStipendi:   deltaStipendiSeller,
+        deltaPatrimonio: deltaPatrimonioSeller,
+        causale:         CAUSALI.TRASFERIMENTO_P2P_VENDITA,
+        contesto: {
+          trattativaId:      id,
+          giocatoreId:       trattativa.giocatoreId,
+          giocatoreNome:     trattativa.giocatore.nome,
+          contropartiteTeam: trattativa.fantaTeamMittente.nome,
+          ruolo:             "venditore",
+          importoCartellino: importo,
+          rimborsoStipendio: rimborsoSeller,
+          totale:            deltaCreditiSeller,
+          dataDecorrenza:    dataDecorrenza || null,
+          stagione,
+        },
+        adminId:       userId,
+        checkCapienza: false,
       });
       movimentoSeller = {
         sfId:       sfSeller.id,
         ruolo:      "venditore",
         presidente: trattativa.fantaTeamRicevente.user?.nickname,
-        crediti:    { prima: Number(sfSeller.crediti),    dopo: creditiSellerNuovi },
-        patrimonio: { prima: Number(sfSeller.patrimonio), dopo: patrimonioSellerNuovi },
-        stipendi:   { prima: Number(sfSeller.stipendi),   dopo: stipendiSellerNuovi },
+        crediti:    { prima: movSellerRes.pre.crediti,    dopo: movSellerRes.post.crediti },
+        patrimonio: { prima: movSellerRes.pre.patrimonio, dopo: movSellerRes.post.patrimonio },
+        stipendi:   { prima: movSellerRes.pre.stipendi,   dopo: movSellerRes.post.stipendi },
+        movimentoId: movSellerRes.movimento.id,
       };
 
       // ── C. Invalida contratto attuale ─────────────────────────────────────────
@@ -513,7 +549,7 @@ async function _eseguiTransferimento(trattativa, anniContratto, categoria, userI
             giocatoreId: trattativa.giocatoreId,
           },
         },
-        create: { fantaTeamId: trattativa.fantaTeamMittenteId, giocatoreId: trattativa.giocatoreId, categoria },
+        create: { fantaTeamId: trattativa.fantaTeamMittenteId, giocatoreId: trattativa.giocatoreId, categoria, stagione: stagioneCorrente() },
         update: { categoria },
       });
 
@@ -810,6 +846,10 @@ async function attivaTrattativeDifferite() {
   const yyyyOggi = oggi.getFullYear();
   const stagione = stagioneCorrente();
 
+  // ID admin di sistema per i log del job automatico
+  const sysAdmin = await prisma.user.findFirst({ where: { role: "ADMIN" }, select: { id: true } });
+  const SYS_ADMIN_ID = sysAdmin?.id ?? 1;
+
   const pendenti = await prisma.trattativaMercato.findMany({
     where: { stato: "COMPLETED_DEFERRED" },
     include: {
@@ -943,6 +983,7 @@ async function attivaTrattativeDifferite() {
             fantaTeamId: t.fantaTeamMittenteId,
             giocatoreId: t.giocatoreId,
             categoria:   t.categoriaProposta || "InRosa",
+            stagione,
           },
         });
 
@@ -969,7 +1010,7 @@ async function attivaTrattativeDifferite() {
             sfRollbackSQL(movSellerAct?.sfId, movSellerAct ? { crediti: movSellerAct.crediti.prima, patrimonio: movSellerAct.patrimonio.prima, stipendi: movSellerAct.stipendi.prima } : null),
           ].filter(Boolean),
         },
-        adminId: null,
+        adminId: SYS_ADMIN_ID,
       });
 
       risultati.attivati++;

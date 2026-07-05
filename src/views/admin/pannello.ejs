@@ -97,6 +97,53 @@
       <div class="alert alert-error">❌ <%= error %></div>
     <% } %>
 
+    <!-- ══ STATO JOB AUTOMATICI ═══════════════════════════════════ -->
+    <% if (typeof step2bStatus !== 'undefined' && step2bStatus) { %>
+    <div class="section-title">🤖 Job automatici</div>
+    <div class="tool-card" id="card-step2b" style="border-top-color: <%= step2bStatus.alreadyRun ? '#2d6a4f' : '#e07a00' %>;">
+      <div class="tool-info">
+        <h3>
+          💸 Step 2B · Stipendi pluriennali
+          <% if (step2bStatus.alreadyRun) { %>
+            <span style="font-size:.72rem;background:#2d6a4f;color:#fff;padding:2px 8px;border-radius:4px;margin-left:6px;">✅ Eseguito</span>
+          <% } else { %>
+            <span style="font-size:.72rem;background:#e07a00;color:#fff;padding:2px 8px;border-radius:4px;margin-left:6px;">⏳ In attesa</span>
+          <% } %>
+        </h3>
+        <p>
+          Stagione corrente: <strong><%= step2bStatus.stagione %></strong>.
+          <% if (step2bStatus.alreadyRun && step2bStatus.lastBatch) { %>
+            <br>Ultima esecuzione: <strong><%= new Date(step2bStatus.lastRunAt).toLocaleString('it-IT') %></strong>
+            (<%= step2bStatus.lastBatch.contratti %> contratti, addebito totale <strong><%= step2bStatus.lastBatch.totaleAddebito.toFixed(2) %>M</strong>,
+            batch <code style="font-size:.75rem;"><%= step2bStatus.lastBatch.batchId %></code>,
+            trigger: <em><%= step2bStatus.lastBatch.source %></em>).
+            <% if ((step2bStatus.lastBatch.warningsCapienza||[]).length > 0) { %>
+              <br>⚠️ <%= step2bStatus.lastBatch.warningsCapienza.length %> team con saldo negativo dopo l'addebito.
+            <% } %>
+          <% } else { %>
+            <br>Non ancora eseguito per questa stagione.
+            <br>Prossimo trigger automatico: <strong><%= new Date(step2bStatus.prossimoTrigger).toLocaleString('it-IT') %></strong>
+            (cron 03:00 del 1° del mese di inizio stagione).
+          <% } %>
+        </p>
+      </div>
+      <div class="tool-actions" style="flex-direction:column; align-items:flex-end; gap:8px;">
+        <% if (!step2bStatus.alreadyRun) { %>
+          <button id="btn-step2b-auto" class="btn btn-primary btn-sm">
+            ▶ Esegui ora (auto)
+          </button>
+          <button id="btn-step2b-force" class="btn btn-sm" style="border:1.5px solid #c62828;color:#c62828;background:#fff;">
+            ⚠ Forza (ignora blocco capienza)
+          </button>
+        <% } %>
+        <a href="/admin/fine-stagione" class="btn btn-sm" style="border:1.5px solid var(--gray-200);background:#fff;">
+          Vai a Fine Stagione
+        </a>
+        <span id="step2b-msg" style="font-size:.78rem;color:var(--gray-600);"></span>
+      </div>
+    </div>
+    <% } %>
+
     <!-- ══ STRUMENTI ══════════════════════════════════════════════ -->
     <div class="section-title">🛠 Strumenti</div>
 
@@ -263,6 +310,52 @@
           spinner.style.display = "none";
         }
       });
+    })();
+  </script>
+
+  <script>
+    // ── Step 2B automatico ──────────────────────────────────────
+    (function () {
+      const btnAuto  = document.getElementById("btn-step2b-auto");
+      const btnForce = document.getElementById("btn-step2b-force");
+      const msg      = document.getElementById("step2b-msg");
+      if (!btnAuto && !btnForce) return;
+
+      async function run(force) {
+        const b = force ? btnForce : btnAuto;
+        if (force && !confirm("Forzare l'esecuzione ignorando il blocco capienza? Alcuni team potrebbero andare in rosso.")) return;
+        b.disabled = true;
+        if (btnAuto) btnAuto.disabled = true;
+        if (btnForce) btnForce.disabled = true;
+        msg.textContent = "⏳ Elaborazione…";
+        msg.style.color = "var(--gray-600)";
+        try {
+          const r = await fetch("/admin/fine-stagione/step/2b/esegui-auto", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ force: !!force }),
+          });
+          const j = await r.json();
+          if (!j.ok) {
+            msg.textContent = "❌ " + (j.error || "Errore sconosciuto");
+            msg.style.color = "#c62828";
+            b.disabled = false;
+            return;
+          }
+          msg.textContent = j.messaggio || "OK";
+          msg.style.color = j.blocked ? "#e07a00" : "#2d6a4f";
+          // Ricarica per aggiornare la card di stato
+          setTimeout(() => location.reload(), 1500);
+        } catch (err) {
+          msg.textContent = "❌ " + err.message;
+          msg.style.color = "#c62828";
+          if (btnAuto) btnAuto.disabled = false;
+          if (btnForce) btnForce.disabled = false;
+        }
+      }
+
+      if (btnAuto)  btnAuto.addEventListener("click",  () => run(false));
+      if (btnForce) btnForce.addEventListener("click", () => run(true));
     })();
   </script>
 </body>

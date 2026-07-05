@@ -47,6 +47,8 @@ router.post("/fine-stagione/step/2/preview", fineStagioneCtrl.previewStep2);
 router.post("/fine-stagione/step/2/esegui",  fineStagioneCtrl.eseguiStep2);
 router.post("/fine-stagione/step/2b/preview", fineStagioneCtrl.previewStep2B);
 router.post("/fine-stagione/step/2b/esegui",  fineStagioneCtrl.eseguiStep2B);
+router.post("/fine-stagione/step/2b/esegui-auto", fineStagioneCtrl.eseguiStep2BAuto);
+router.get ("/fine-stagione/step/2b/status", fineStagioneCtrl.statusStep2BAuto);
 router.post("/fine-stagione/step/2b/annulla", fineStagioneCtrl.annullaStep2B);
 router.post("/fine-stagione/step/3/preview", fineStagioneCtrl.previewStep3);
 router.post("/fine-stagione/step/3/esegui",  fineStagioneCtrl.eseguiStep3);

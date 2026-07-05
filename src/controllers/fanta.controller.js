@@ -438,6 +438,15 @@ function _mvExtractDeltas(det, src) {
       valoreRosa: 0,
     };
   }
+  if (src === "differita") {
+    const mv = det.movimento;
+    if (!mv) return { crediti: 0, stipendi: 0, valoreRosa: 0 };
+    return {
+      crediti:    _mvDelta(mv.crediti),
+      stipendi:   _mvDelta(mv.stipendi),
+      valoreRosa: 0,
+    };
+  }
   if (det.movimento) {
     const m = det.movimento;
     return {
@@ -460,6 +469,13 @@ function _mvExtractDeltas(det, src) {
       valoreRosa: _mvDelta2(det.pre && det.pre.valoreRose, det.post && det.post.valoreRose),
     };
   }
+  if (det.tipo === "movimento-finanziario") {
+    return {
+      crediti:    Number(det.deltaCrediti  || 0),
+      stipendi:   Number(det.deltaStipendi || 0),
+      valoreRosa: 0,
+    };
+  }
   // generic prima/dopo
   if (det.prima && det.dopo) {
     return {
@@ -471,12 +487,19 @@ function _mvExtractDeltas(det, src) {
   return { crediti: 0, stipendi: 0, valoreRosa: 0 };
 }
 function _mvTipoOp(det, src) {
-  if (src === "premi")                              return "PREMIO";
-  if (src === "rinnovo")                            return "RINNOVO";
+  if (src === "premi")   return "PREMIO";
+  if (src === "rinnovo")  return "RINNOVO";
+  if (src === "differita") {
+    return det.movimento && det.movimento.ruolo === "venditore" ? "VENDITA" : "ACQUISTO";
+  }
   if (det.movimento && det.movimento.ruolo === "acquirente") return "ACQUISTO";
   if (det.movimento && det.movimento.ruolo === "venditore")  return "VENDITA";
   if (det.operazione === "aggiustamento_crediti")   return "AGGIUSTAMENTO";
   if (det.tipo === "fine-stagione-svincolo")        return "SVINCOLO";
+  if (det.tipo === "movimento-finanziario") {
+    if ((det.causale || "").startsWith("STORNO")) return "STORNO";
+    return "STIPENDIO";
+  }
   return "ALTRO";
 }
 function _mvDescrizione(det, contratto, src, giocatoreMap = new Map()) {
@@ -485,6 +508,16 @@ function _mvDescrizione(det, contratto, src, giocatoreMap = new Map()) {
     const pct  = det.percentuale || "";
     const prem = det.premio      != null ? Number(det.premio).toFixed(2) + " M" : "";
     return `Premio classifica – pos. ${pos}${pct ? " (" + pct + ")" : ""}${prem ? " → +" + prem : ""}`;
+  }
+  if (src === "differita") {
+    const mv  = det.movimento;
+    const fd  = det._fullDet || {};
+    const nome = fd.giocatoreNome || "?";
+    const cart = fd.importo != null ? Number(fd.importo).toFixed(2) + " M" : "?";
+    const dec  = fd.decorrenza || "";
+    if (mv && mv.ruolo === "venditore")
+      return `Vendita differita: ${nome} \u2014 cartellino ${cart}${dec ? " (dec. " + dec + ")" : ""}`;
+    return `Acquisto differito: ${nome} \u2014 cartellino ${cart}${dec ? " (dec. " + dec + ")" : ""}`;
   }
   if (src === "trattativa_p2p") {
     const mv     = det.movimento;
@@ -537,6 +570,24 @@ function _mvDescrizione(det, contratto, src, giocatoreMap = new Map()) {
     const newStip = det.post && det.post.importoOperazione != null ? Number(det.post.importoOperazione).toFixed(2) : "?";
     const durata  = det.post && det.post.durataContratto ? det.post.durataContratto + "a" : "";
     return `Rinnovo: ${nome} \u2013 stip. ${oldStip} \u2192 ${newStip} M${durata ? " (" + durata + ")" : ""}`;
+  }
+  if (det.tipo === "movimento-finanziario") {
+    const ctx    = det.contesto || {};
+    const nome   = ctx.giocatoreNome || "?";
+    const causale = det.causale || "";
+    if (causale === "STORNO_STIPENDIO_INATTIVO")
+      return `Rimborso stipendio (non pi\u00f9 in Serie A): ${nome}`;
+    if (causale === "STORNO_STIPENDIO_P2P")
+      return `Storno stipendio P2P: ${nome}`;
+    if (causale === "PAGAMENTO_STIPENDIO_PLURIENNALE") {
+      const stip = Math.abs(Number(det.deltaCrediti || 0)).toFixed(2);
+      return `Stipendio annuale: ${nome} (${stip} M)`;
+    }
+    if (causale === "PAGAMENTO_STIPENDIO_RINNOVO") {
+      const stip = Math.abs(Number(det.deltaCrediti || 0)).toFixed(2);
+      return `Stipendio rinnovo: ${nome} (${stip} M)`;
+    }
+    return `Movimento finanziario: ${causale}`;
   }
   return det.tipo || det.operazione || "Movimento";
 }
@@ -637,12 +688,56 @@ async function showMovimenti(req, res) {
     logsTrattative.push({ _raw: l, _mv: mv, _fullDet: det });
   }
 
-  // ── 4. Unisci e ordina ASC (createdAt ASC, id ASC — determinismo assoluto)
+  // ── 5. Movimenti finanziari (stipendi pagati e storni stipendio)
+  const movimentiFinanziari = sfIds.length
+    ? await prisma.movimentoFinanziario.findMany({
+        where: { sfId: { in: sfIds } },
+        include: { log: { select: { rollbacked: true } } },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      })
+    : [];
+
+  // ── 6. Trasferimenti differiti attivati
+  const allDifferitiLogs = await prisma.log.findMany({
+    where: { entita: "trattativa_mercato", azione: "UPDATE" },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
+  const logsDifferiti = [];
+  for (const l of allDifferitiLogs) {
+    let det = {};
+    try { det = JSON.parse(l.dettaglio || "{}"); } catch { continue; }
+    if (det.tipo_operazione !== "attivazione_differita") continue;
+    if (!Array.isArray(det.movimenti)) continue;
+    const mv = det.movimenti.find((m) => sfIdSet.has(m.sfId));
+    if (!mv) continue;
+    logsDifferiti.push({ _raw: l, _mv: mv, _fullDet: det });
+  }
+
+  // ── Unisci e ordina ASC (createdAt ASC, id ASC — determinismo assoluto)
   const allEntries = [
     ...logsSf.map((l)  => ({ id: l.id, createdAt: l.createdAt, rollbacked: l.rollbacked, _src: "sf",            _log: l,        _det: null })),
     ...logsPremi.map((x) => ({ id: x._raw.id, createdAt: x._raw.createdAt, rollbacked: x._raw.rollbacked, _src: "premi",  _log: x._raw,   _det: x._mv })),
     ...logsRinnovi.map((x) => ({ id: x._raw.id, createdAt: x._raw.createdAt, rollbacked: x._raw.rollbacked, _src: "rinnovo", _log: x._raw, _det: x._det })),
     ...logsTrattative.map((x) => ({ id: x._raw.id, createdAt: x._raw.createdAt, rollbacked: x._raw.rollbacked, _src: "trattativa_p2p", _log: x._raw, _det: { movimento: x._mv, _fullDet: x._fullDet } })),
+    ...logsDifferiti.map((x)  => ({ id: x._raw.id, createdAt: x._raw.createdAt, rollbacked: x._raw.rollbacked, _src: "differita",      _log: x._raw, _det: { movimento: x._mv, _fullDet: x._fullDet } })),
+    ...movimentiFinanziari.map((mf) => {
+      let ctx = {};
+      try { ctx = mf.contesto ? JSON.parse(mf.contesto) : {}; } catch {}
+      return {
+        id: mf.id,
+        createdAt: mf.createdAt,
+        rollbacked: mf.log?.rollbacked || false,
+        _src: "movimento_finanziario",
+        _log: null,
+        _det: {
+          tipo:          "movimento-finanziario",
+          causale:       mf.causale,
+          deltaCrediti:  Number(mf.importo),
+          deltaStipendi: 0,
+          contesto:      ctx,
+        },
+      };
+    }),
   ].sort((a, b) => {
     const dt = new Date(a.createdAt) - new Date(b.createdAt);
     if (dt !== 0) return dt;

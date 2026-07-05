@@ -972,14 +972,15 @@ async function eseguiStep4(req, res) {
 
 // ── STEP 2B · Stipendi pluriennali (addebito annuale + riallineamento invernali) ──
 //
-// Cosa fa: addebita lo stipendio annuale dei contratti che continueranno nella
-// stagione nuova (dataFine.anno > annoFineStagione) e, per i contratti firmati
+// Cosa fa: addebita lo stipendio annuale di TUTTI i contratti Acquisto validi
+// che coprono almeno la stagione entrante, ossia con dataFine >= (meseInizio)-(annoFineStagione)
+// (es. dataFine >= "07-2027" per la stagione 2026-2027). Per i contratti firmati
 // in sessione invernale che vivranno il loro primo rollover (dataStipula
 // inizia per "01-" AND anno == annoFineStagione), raddoppia importoOperazione
 // per allinearlo dal 5% al 10%, addebitando lo stipendio pieno.
 //
-// Esclusi: i contratti vecchi delle proposte APPROVED (li chiude Step 4, che
-// crea il nuovo contratto e — in finalizzaRinnovi — addebita l'ingaggio nuovo).
+// Esclusi: contratti con dataFine < soglia (ultimo anno, verranno svincolati da
+// Step 3) e i contratti vecchi delle proposte APPROVED (li chiude Step 4).
 // U21 partecipano normalmente.
 // Capienza: NON bloccante. I team con saldo negativo finale finiscono nel
 // warning del report.
@@ -1002,11 +1003,17 @@ async function _planStep2B(client, ctx) {
     },
   });
 
+  // Soglia: paga lo stipendio se dataFine >= (meseInizio)-(annoFineStagione).
+  // Es. stagione 2026-2027 → paga se dataFine >= "07-2027".
+  // Contratti con dataFine < 07-2027 sono in ultimo anno e verranno svincolati
+  // a fine stagione corrente (Step 3), quindi non pagano lo stipendio annuale.
+  const sogliaMonthNum = ctx.annoFineStagione * 12 + ctx.meseInizio;
   const enriched = [];
   for (const c of candidati) {
     if (!c.dataFine || !/^\d{2}-\d{4}$/.test(c.dataFine)) continue;
-    const annoFine = parseInt(c.dataFine.split("-")[1], 10);
-    if (annoFine <= ctx.annoFineStagione) continue; // svincolo, gestito da Step 3
+    const [mmStr, yyyyStr] = c.dataFine.split("-");
+    const dataFineMonthNum = parseInt(yyyyStr, 10) * 12 + parseInt(mmStr, 10);
+    if (dataFineMonthNum < sogliaMonthNum) continue; // svincolo, gestito da Step 3
 
     const stipendioAttuale = c.importoOperazione ? Number(c.importoOperazione) : 0;
     const isInvernale = typeof c.dataStipula === "string"
@@ -1087,123 +1094,144 @@ async function previewStep2B(req, res) {
   } catch (e) { _jsonReply(res, false, { step: "2B" }, e.message); }
 }
 
-async function eseguiStep2B(req, res) {
-  try {
-    const ctx = await _buildCtx();
-    const ADMIN_ID = req.user.id;
-    const batchId = `step2b-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+// Core: esegue Step 2B senza dipendere da req/res.
+// Ritornato anche l'elenco degli addebiti per notifiche.
+async function _executeStep2BCore(ADMIN_ID, opts = {}) {
+  const ctx = await _buildCtx();
+  const batchId = `step2b-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
-    const result = await prisma.$transaction(async (tx) => {
-      const { candidati } = await _planStep2B(tx, ctx);
-      const dettagliOk = [];
-      const warningsCapienza = [];
+  const result = await prisma.$transaction(async (tx) => {
+    const { candidati } = await _planStep2B(tx, ctx);
+    const dettagliOk = [];
+    const warningsCapienza = [];
 
-      for (const cand of candidati) {
-        // Trova SF target
-        let sf = await tx.situazioneFinanziaria.findFirst({
-          where: { fantaTeamId: cand.fantaTeamId },
+    for (const cand of candidati) {
+      // Trova SF target
+      let sf = await tx.situazioneFinanziaria.findFirst({
+        where: { fantaTeamId: cand.fantaTeamId },
+      });
+      if (!sf && cand.presNome) {
+        sf = await tx.situazioneFinanziaria.findFirst({
+          where: { nomePresidente: cand.presNome },
         });
-        if (!sf && cand.presNome) {
-          sf = await tx.situazioneFinanziaria.findFirst({
-            where: { nomePresidente: cand.presNome },
-          });
-        }
-        if (!sf) {
-          throw new Error(`SF non trovata per fantaTeamId=${cand.fantaTeamId} (contratto #${cand.contrattoId}).`);
-        }
-
-        // 1) Riallineamento contratto invernale (con log dedicato per rollback)
-        let contrattoLogId = null;
-        if (cand.riallineamentoInvernale) {
-          await tx.contratto.update({
-            where: { id: cand.contrattoId },
-            data:  { importoOperazione: cand.stipendioAddebito },
-          });
-          const contrattoLog = await tx.log.create({
-            data: {
-              azione: "UPDATE", entita: "contratto", entitaId: cand.contrattoId,
-              dettaglio: JSON.stringify({
-                tipo: "fine-stagione-step2B-riallineamento-invernale",
-                batchId, stagioneOld: ctx.stagioneOld,
-                prima: { importoOperazione: cand.stipendioAttuale },
-                dopo:  { importoOperazione: cand.stipendioAddebito },
-                giocatoreId: cand.giocatoreId, giocatoreNome: cand.giocatoreNome,
-                fantaTeamId: cand.fantaTeamId, teamNome: cand.teamNome,
-              }),
-              adminId: ADMIN_ID,
-            },
-          });
-          contrattoLogId = contrattoLog.id;
-        }
-
-        // 2) Addebito stipendio (NO check capienza, warning gestito a parte)
-        const mov = await modificaCreditiTeam(tx, {
-          sfId: sf.id,
-          fantaTeamId: cand.fantaTeamId,
-          deltaCrediti:  -cand.stipendioAddebito,
-          deltaStipendi: 0,   // gli stipendi annuali della rosa restano come somma dei contratti
-          causale: CAUSALI.PAGAMENTO_STIPENDIO_PLURIENNALE,
-          contesto: {
-            batchId,
-            step: "2B",
-            contrattoId: cand.contrattoId,
-            giocatoreId: cand.giocatoreId,
-            giocatoreNome: cand.giocatoreNome,
-            riallineamento_invernale: cand.riallineamentoInvernale,
-            contrattoLogId,
-            stipendioAttuale: cand.stipendioAttuale,
-            stipendioAddebito: cand.stipendioAddebito,
-            dataStipula: cand.dataStipula,
-            dataFine: cand.dataFine,
-          },
-          adminId: ADMIN_ID,
-          checkCapienza: false,
-        });
-
-        dettagliOk.push({
-          contrattoId: cand.contrattoId,
-          giocatoreNome: cand.giocatoreNome,
-          teamNome: cand.teamNome,
-          stipendioAddebito: cand.stipendioAddebito,
-          riallineamentoInvernale: cand.riallineamentoInvernale,
-          movimentoId: mov.movimento.id,
-          movimentoLogId: mov.log.id,
-          contrattoLogId,
-          creditiPre: mov.pre.crediti,
-          creditiPost: mov.post.crediti,
-        });
-
-        if (mov.post.crediti < 0) {
-          warningsCapienza.push({
-            fantaTeamId: cand.fantaTeamId, teamNome: cand.teamNome,
-            creditiPre: mov.pre.crediti, addebito: cand.stipendioAddebito,
-            creditiPost: mov.post.crediti, contrattoId: cand.contrattoId,
-          });
-        }
+      }
+      if (!sf) {
+        throw new Error(`SF non trovata per fantaTeamId=${cand.fantaTeamId} (contratto #${cand.contrattoId}).`);
       }
 
-      // Log batch riepilogativo
-      await tx.log.create({
-        data: {
-          azione: "UPDATE", entita: "fine_stagione", entitaId: null,
-          dettaglio: JSON.stringify({
-            tipo: "fine-stagione-step2B-stipendi-pluriennali-batch",
-            batchId, stagioneOld: ctx.stagioneOld,
-            contratti: dettagliOk.length,
-            riallineamentiInvernali: dettagliOk.filter((x) => x.riallineamentoInvernale).length,
-            totaleAddebito: Math.round(dettagliOk.reduce((s, x) => s + x.stipendioAddebito, 0) * 100) / 100,
-            warningsCapienza,
-            dataEsecuzione: new Date().toISOString(),
-          }),
-          adminId: ADMIN_ID,
+      let contrattoLogId = null;
+      if (cand.riallineamentoInvernale) {
+        await tx.contratto.update({
+          where: { id: cand.contrattoId },
+          data:  { importoOperazione: cand.stipendioAddebito },
+        });
+        const contrattoLog = await tx.log.create({
+          data: {
+            azione: "UPDATE", entita: "contratto", entitaId: cand.contrattoId,
+            dettaglio: JSON.stringify({
+              tipo: "fine-stagione-step2B-riallineamento-invernale",
+              batchId, stagioneOld: ctx.stagioneOld,
+              prima: { importoOperazione: cand.stipendioAttuale },
+              dopo:  { importoOperazione: cand.stipendioAddebito },
+              giocatoreId: cand.giocatoreId, giocatoreNome: cand.giocatoreNome,
+              fantaTeamId: cand.fantaTeamId, teamNome: cand.teamNome,
+            }),
+            adminId: ADMIN_ID,
+          },
+        });
+        contrattoLogId = contrattoLog.id;
+      }
+
+      const mov = await modificaCreditiTeam(tx, {
+        sfId: sf.id,
+        fantaTeamId: cand.fantaTeamId,
+        deltaCrediti:  -cand.stipendioAddebito,
+        deltaStipendi: 0,
+        causale: CAUSALI.PAGAMENTO_STIPENDIO_PLURIENNALE,
+        contesto: {
+          batchId,
+          step: "2B",
+          source: opts.source || "manuale",
+          contrattoId: cand.contrattoId,
+          giocatoreId: cand.giocatoreId,
+          giocatoreNome: cand.giocatoreNome,
+          riallineamento_invernale: cand.riallineamentoInvernale,
+          contrattoLogId,
+          stipendioAttuale: cand.stipendioAttuale,
+          stipendioAddebito: cand.stipendioAddebito,
+          dataStipula: cand.dataStipula,
+          dataFine: cand.dataFine,
         },
+        adminId: ADMIN_ID,
+        checkCapienza: false,
+        notify: false, // il job Step 2B invia 1 notifica aggregata per team
       });
 
-      return { batchId, contratti: dettagliOk.length, riallineamenti: dettagliOk.filter((x) => x.riallineamentoInvernale).length, warningsCapienza, dettagli: dettagliOk };
-    }, { timeout: 90_000 });
+      dettagliOk.push({
+        contrattoId: cand.contrattoId,
+        giocatoreId: cand.giocatoreId,
+        giocatoreNome: cand.giocatoreNome,
+        fantaTeamId: cand.fantaTeamId,
+        teamNome: cand.teamNome,
+        presNome: cand.presNome,
+        stipendioAddebito: cand.stipendioAddebito,
+        riallineamentoInvernale: cand.riallineamentoInvernale,
+        movimentoId: mov.movimento.id,
+        movimentoLogId: mov.log.id,
+        contrattoLogId,
+        creditiPre: mov.pre.crediti,
+        creditiPost: mov.post.crediti,
+      });
 
+      if (mov.post.crediti < 0) {
+        warningsCapienza.push({
+          fantaTeamId: cand.fantaTeamId, teamNome: cand.teamNome,
+          creditiPre: mov.pre.crediti, addebito: cand.stipendioAddebito,
+          creditiPost: mov.post.crediti, contrattoId: cand.contrattoId,
+        });
+      }
+    }
+
+    await tx.log.create({
+      data: {
+        azione: "UPDATE", entita: "fine_stagione", entitaId: null,
+        dettaglio: JSON.stringify({
+          tipo: "fine-stagione-step2B-stipendi-pluriennali-batch",
+          batchId, stagioneOld: ctx.stagioneOld,
+          source: opts.source || "manuale",
+          contratti: dettagliOk.length,
+          riallineamentiInvernali: dettagliOk.filter((x) => x.riallineamentoInvernale).length,
+          totaleAddebito: Math.round(dettagliOk.reduce((s, x) => s + x.stipendioAddebito, 0) * 100) / 100,
+          warningsCapienza,
+          dataEsecuzione: new Date().toISOString(),
+        }),
+        adminId: ADMIN_ID,
+      },
+    });
+
+    return {
+      batchId,
+      contratti: dettagliOk.length,
+      riallineamenti: dettagliOk.filter((x) => x.riallineamentoInvernale).length,
+      warningsCapienza,
+      dettagli: dettagliOk,
+    };
+  }, { timeout: 90_000 });
+
+  return { ...result, ctx };
+}
+
+async function eseguiStep2B(req, res) {
+  try {
+    const ADMIN_ID = req.user.id;
+    const result = await _executeStep2BCore(ADMIN_ID, { source: "manuale" });
     _jsonReply(res, true, {
-      step: "2B", ...result,
+      step: "2B",
+      batchId: result.batchId,
+      contratti: result.contratti,
+      riallineamenti: result.riallineamenti,
+      warningsCapienza: result.warningsCapienza,
+      dettagli: result.dettagli,
       messaggio: `Step 2B applicato: ${result.contratti} contratti, ${result.riallineamenti} riallineamenti invernali, ${result.warningsCapienza.length} team in rosso. batchId=${result.batchId}.`,
     });
   } catch (e) { _jsonReply(res, false, { step: "2B" }, e.message); }
@@ -1304,11 +1332,46 @@ async function annullaStep2B(req, res) {
   } catch (e) { _jsonReply(res, false, { step: "2B", azione: "annulla" }, e.message); }
 }
 
+// ── STEP 2B · Trigger automatico (cron-like) via HTTP ────────────────────────
+// Body opzionale: { force: true } per bypassare il blocco capienza.
+async function eseguiStep2BAuto(req, res) {
+  try {
+    const force = req.body?.force === true || req.body?.force === "true";
+    const step2bJob = require("../jobs/step2b.job");
+    const r = await step2bJob.runAuto({
+      source: "http-manual",
+      adminId: req.user?.id ?? null,
+      force,
+    });
+    let messaggio;
+    if (r.skipped) {
+      messaggio = `Step 2B non eseguito: ${r.reason || "già fatto"}.`;
+    } else if (r.blocked) {
+      messaggio = `Step 2B BLOCCATO: ${r.warningsCapienza.length} team andrebbero in rosso. Richiedi 'force=true' per forzare.`;
+    } else if (r.ok) {
+      messaggio = `Step 2B (auto) applicato: ${r.contratti} contratti, ${r.riallineamenti} riallineamenti, ${r.warningsCapienza.length} warning capienza. batchId=${r.batchId}.`;
+    }
+    _jsonReply(res, true, { step: "2B", auto: true, ...r, messaggio });
+  } catch (e) { _jsonReply(res, false, { step: "2B", auto: true }, e.message); }
+}
+
+// ── STEP 2B · Stato job automatico ───────────────────────────────────────────
+async function statusStep2BAuto(req, res) {
+  try {
+    const step2bJob = require("../jobs/step2b.job");
+    const status = await step2bJob.getStatus();
+    _jsonReply(res, true, { step: "2B", auto: true, status });
+  } catch (e) { _jsonReply(res, false, { step: "2B", auto: true }, e.message); }
+}
+
 module.exports = {
   showFineStagione, eseguiFineStagione,
   previewStep1, eseguiStep1,
   previewStep2, eseguiStep2,
   previewStep2B, eseguiStep2B, annullaStep2B,
+  eseguiStep2BAuto, statusStep2BAuto,
   previewStep3, eseguiStep3,
   previewStep4, eseguiStep4,
+  // Helper esportati per il job Step 2B automatico
+  _buildCtx, _planStep2B, _executeStep2BCore,
 };
