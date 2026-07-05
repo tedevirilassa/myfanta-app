@@ -6,6 +6,12 @@ const parametriService = require('../services/parametri.service');
 const { logAction, sfRollbackSQL } = require('../services/log.service');
 const { getRemainingContractYears } = require('../utils/contractUtils');
 
+function _stagione() {
+  const d = new Date();
+  const y = d.getMonth() >= 6 ? d.getFullYear() : d.getFullYear() - 1;
+  return `${y}-${y + 1}`;
+}
+
 // ── Helper: calcola dataFine dal formato dataStipula MM-YYYY + durata ─────────
 function calcDataFine(dataStipula, durata, params) {
   const [mm, yyyy] = dataStipula.split('-').map(Number);
@@ -94,7 +100,7 @@ async function processExpiredProposte(adminUserId = 1) {
           await tx.rosaGiocatore.upsert({
             where:  { fantaTeamId_giocatoreId: { fantaTeamId, giocatoreId } },
             update: { categoria: 'FuoriRosa' },
-            create: { fantaTeamId, giocatoreId, categoria: 'FuoriRosa' },
+            create: { fantaTeamId, giocatoreId, categoria: 'FuoriRosa', stagione: _stagione() },
           });
 
           await tx.propostaContrattoAsta.update({
@@ -266,7 +272,7 @@ async function confermaProposta(req, res) {
       await tx.rosaGiocatore.upsert({
         where:  { fantaTeamId_giocatoreId: { fantaTeamId, giocatoreId } },
         update: { categoria },
-        create: { fantaTeamId, giocatoreId, categoria },
+        create: { fantaTeamId, giocatoreId, categoria, stagione: _stagione() },
       });
 
       // 4. Aggiorna proposta

@@ -51,7 +51,7 @@ async function logAction({ azione, entita, entitaId = null, dettaglio = null, ad
         entita,
         entitaId:  entitaId  ?? null,
         dettaglio: finalDettaglio ? JSON.stringify(finalDettaglio) : null,
-        adminId,
+        ...(adminId != null ? { adminId } : {}),
       },
     });
   } catch (err) {

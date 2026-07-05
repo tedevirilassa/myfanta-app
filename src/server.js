@@ -14,6 +14,9 @@ process.on("unhandledRejection", (reason) => {
 
 const server = app.listen(PORT, () => {
   console.log(`✅ [pid=${process.pid}] Server avviato sulla porta ${PORT}`, JSON.stringify(server.address()));
+  // Step 2B: solo esecuzione manuale via admin (POST /admin/fine-stagione/step/2b/esegui|esegui-auto).
+  // Cron automatico disabilitato per volontà del cliente — il pagamento degli stipendi
+  // pluriennali deve essere sempre avviato consapevolmente da un admin.
 });
 
 server.on("close", () => console.log(`⚠️  [pid=${process.pid}] server CLOSED`));

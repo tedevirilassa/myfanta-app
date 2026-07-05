@@ -190,6 +190,15 @@ enum CausaleFinanziaria {
   PAGAMENTO_STIPENDIO_P2P
   PAGAMENTO_STIPENDIO_PLURIENNALE
   STORNO_STIPENDIO_P2P
+  STORNO_STIPENDIO_INATTIVO
+  TRASFERIMENTO_P2P_ACQUISTO
+  TRASFERIMENTO_P2P_VENDITA
+  ATTIVAZIONE_DIFFERITO
+  ACQUISTO_ASTA
+  PREMIO_CLASSIFICA
+  AGGIUSTAMENTO_MANUALE
+  PENALE_TAGLIO
+  SVINCOLO_RIMBORSO_CLAUSOLA
   ALTRO
 }
 
@@ -202,6 +211,8 @@ model MovimentoFinanziario {
   contesto    String?             @db.Text             // JSON libero (contrattoId, giocatoreNome, ...)
   logId       Int?                                     // log collegato per audit/rollback
   log         Log?                @relation(fields: [logId], references: [id])
+  creditiPre  Decimal?            @db.Decimal(10, 2)   // saldo crediti PRIMA del movimento (nullable per legacy)
+  creditiPost Decimal?            @db.Decimal(10, 2)   // saldo crediti DOPO il movimento (nullable per legacy)
   createdAt   DateTime            @default(now())
 
   @@index([fantaTeamId])
@@ -231,6 +242,7 @@ model RosaGiocatore {
   fantaTeamId  Int
   giocatoreId  Int
   categoria    CategoriaRosa  @default(InRosa)
+  stagione     String
   createdAt    DateTime       @default(now())
   updatedAt    DateTime       @default(now()) @updatedAt
   fantaTeam    FantaTeam      @relation(fields: [fantaTeamId], references: [id])

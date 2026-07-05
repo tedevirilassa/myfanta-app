@@ -11,6 +11,7 @@ const { syncQuotazioni: runSyncQuotazioni } = require("../services/sync-quotazio
 const { scrapeSerieA, SERIE_A_TEAMS, scrapeSquadFromBrowser, createBrowser, slugifyRuolo } = require("../services/transfermarkt.service");
 const { spawn } = require("child_process");
 const path = require("path");
+const { modificaCreditiTeam, CAUSALI } = require("../services/finanze.service");
 
 const DEFAULT_PASSWORD = "primalogin2026";
 
@@ -1460,6 +1461,9 @@ async function approveSvincoliInattivi(req, res) {
   let applicati = 0;
   const errori = [];
 
+  const { withMovimentoNotifiche } = require("../services/notifiche-movimento.service");
+
+  await withMovimentoNotifiche(async () => {
   for (const cid of ids) {
     try {
       const c = await prisma.contratto.findUnique({
@@ -1493,6 +1497,7 @@ async function approveSvincoliInattivi(req, res) {
         continue;
       }
 
+      let stipendioRimborsato = 0;
       await prisma.$transaction(async (tx) => {
         await tx.contratto.update({
           where: { id: cid },
@@ -1544,6 +1549,35 @@ async function approveSvincoliInattivi(req, res) {
             adminId: req.user.id,
           });
         }
+        // Storno stipendio anticipato (Step 2B) se il contratto era pluriennale e il salary era già stato addebitato
+        if (sf) {
+          const movStipendio = await tx.movimentoFinanziario.findFirst({
+            where: {
+              sfId: sf.id,
+              causale: { in: ["PAGAMENTO_STIPENDIO_PLURIENNALE", "PAGAMENTO_STIPENDIO_RINNOVO"] },
+              importo: { lt: 0 },
+              contesto: { contains: `"contrattoId":${cid}` },
+            },
+          });
+          if (movStipendio) {
+            stipendioRimborsato = Math.abs(Number(movStipendio.importo));
+            await modificaCreditiTeam(tx, {
+              sfId:         sf.id,
+              fantaTeamId:  sf.fantaTeamId || c.fantaTeamId,
+              deltaCrediti: +stipendioRimborsato,
+              deltaStipendi: 0,
+              causale:      CAUSALI.STORNO_STIPENDIO_INATTIVO,
+              contesto: {
+                contrattoId:        cid,
+                giocatoreNome:      c.giocatore.nome,
+                movimentoStornatoId: movStipendio.id,
+                motivo:             "inattivo - squadra non in Serie A",
+              },
+              adminId:      req.user.id,
+              checkCapienza: false,
+            });
+          }
+        }
       });
       applicati++;
 
@@ -1552,9 +1586,13 @@ async function approveSvincoliInattivi(req, res) {
       if (presideneteUserId) {
         const nomeGiocatore = c.giocatore.nome;
         const creditiRecuperati = rimborso;
-        const testoRimborso = creditiRecuperati > 0
-          ? `Recuperati <strong>${creditiRecuperati} crediti</strong> (valore TM).`
-          : 'Nessun rimborso (contratto non Acquisto).';
+        const righeRimborso = [];
+        if (creditiRecuperati > 0) righeRimborso.push(`<strong>${creditiRecuperati} M</strong> quotazione TM`);
+        if (stipendioRimborsato  > 0) righeRimborso.push(`<strong>${stipendioRimborsato} M</strong> stipendio annuale rimborsato`);
+        const testoRimborso = righeRimborso.length > 0
+          ? `Recuperati: ${righeRimborso.join(' + ')}.`
+          : 'Nessun rimborso (contratto non Acquisto o nessun pagamento stipendio registrato).';
+        const totaleRecuperato = Math.round((creditiRecuperati + stipendioRimborsato) * 100) / 100;
 
         // Email (rispetta preferenza notifEmail)
         sendNotifEmail(
@@ -1564,14 +1602,14 @@ async function approveSvincoliInattivi(req, res) {
            è stato <strong>svincolato automaticamente</strong> perché non è più presente nella rosa 
            di nessuna squadra di Serie A.</p>
            <p>${testoRimborso}</p>
-           ${creditiRecuperati > 0 ? `<p>I tuoi crediti disponibili sono stati aggiornati di conseguenza.</p>` : ''}
+           ${totaleRecuperato > 0 ? `<p>I tuoi crediti disponibili sono stati aggiornati di conseguenza.</p>` : ''}
            <p style="color:#666;font-size:.9em;">Operazione eseguita dall'amministratore. 
            Per contestazioni contatta il commissioner.</p>`
         ).catch(e => console.error('[svincolo] email error:', e.message));
 
         // Banner (rispetta preferenza notifBanner)
-        const msgBanner = creditiRecuperati > 0
-          ? `🚪 Svincolato ${nomeGiocatore} — recuperati ${creditiRecuperati} crediti`
+        const msgBanner = totaleRecuperato > 0
+          ? `🚪 Svincolato ${nomeGiocatore} — recuperati ${totaleRecuperato} M`
           : `🚪 Svincolato ${nomeGiocatore} (nessun rimborso)`;
         createNotificaBanner(presideneteUserId, msgBanner, '/fanta/movimenti')
           .catch(e => console.error('[svincolo] banner error:', e.message));
@@ -1580,6 +1618,7 @@ async function approveSvincoliInattivi(req, res) {
       errori.push(`#${cid}: ${err.message}`);
     }
   }
+  }); // fine withMovimentoNotifiche
 
   let url = `/admin/svincoli-inattivi?applied=${applicati}`;
   if (errori.length > 0) url += `&error=${encodeURIComponent("Errori: " + errori.join("; "))}`;
@@ -1831,10 +1870,17 @@ async function showPannello(req, res) {
   const catalogo = await parametriService.getSerieACatalogo() || SERIE_A_TEAMS;
   const activeTeamNames = await parametriService.getSerieATeamNames();
   const serieATeams = activeTeamNames || catalogo.map(t => t.nome);
+  let step2bStatus = null;
+  try {
+    step2bStatus = await require("../jobs/step2b.job").getStatus();
+  } catch (e) {
+    console.error("[pannello] step2b status errore:", e && e.message ? e.message : e);
+  }
   res.render("admin/pannello", {
     users,
     currentUser: req.user,
     serieATeams,
+    step2bStatus,
     message: req.query.saved ? "Profilo aggiornato." : null,
     error: null,
   });
@@ -3311,7 +3357,7 @@ async function saveRosa(req, res) {
     await prisma.rosaGiocatore.upsert({
       where: { fantaTeamId_giocatoreId: { fantaTeamId, giocatoreId } },
       update: { categoria: cat },
-      create: { fantaTeamId, giocatoreId, categoria: cat },
+      create: { fantaTeamId, giocatoreId, categoria: cat, stagione },
     });
   }
 
