@@ -765,9 +765,10 @@
     var _drawerList = document.getElementById('nom-drawer-list');
 
     // Se le nomination per questa asta sono già state inviate in questa sessione,
-    // nascondi subito il drawer al caricamento della pagina.
+    // nascondi subito il drawer al caricamento della pagina e blocca i pulsanti.
     if (_drawer && _auctionKey && sessionStorage.getItem(_ssKey) === '1') {
       _drawer.classList.add('hidden');
+      _lockNominations();
     }
 
     // Pulsante × per chiudere manualmente
@@ -845,6 +846,20 @@
     // Attacca handler ai pulsanti ritira pre-esistenti (SSR)
     document.querySelectorAll('.btn-ritira').forEach(function(b) { _attachRitiraHandler(b); });
 
+    // ── Lock nomination (dopo invio) ─────────────────────────────
+    function _lockNominations() {
+      // Disabilita tutti i pulsanti Nomina in modo permanente
+      document.querySelectorAll('.btn-nomina').forEach(function(b) {
+        b.disabled = true;
+        b.title = 'Nomination già inviate per questa asta';
+      });
+      // Rimuove i pulsanti × (ritira) dal drawer
+      document.querySelectorAll('.btn-ritira').forEach(function(b) { b.remove(); });
+      // Nasconde il footer del drawer (bottone Invia)
+      var footer = document.querySelector('.nom-drawer-footer');
+      if (footer) footer.style.display = 'none';
+    }
+
     function _refreshNomButtons() {
       var maxReached = _nomCount >= _nomMax;
       document.querySelectorAll('.btn-nomina').forEach(function(b) {
@@ -915,6 +930,8 @@
             _btnInvia.textContent = '✅ Inviato!';
             // Salva in sessionStorage: non rimostrare il drawer per questa asta
             if (_auctionKey) sessionStorage.setItem(_ssKey, '1');
+            // Blocca modifiche: disabilita Nomina e rimuovi × dal drawer
+            _lockNominations();
             setTimeout(function() {
               if (_drawer) _drawer.classList.add('hidden');
             }, 1200);
