@@ -123,21 +123,19 @@ async function createNomination(req, res) {
       },
     });
 
-    // Email a tutti gli altri presidenti attivi con team (rispetta notifEmail)
+    // Notifica consolidata: accumula le nomination della stessa sessione
+    // e invia un'unica email + banner dopo 45 s dall'ultima nomination.
     try {
-      const { sendNotifEmailToMany } = require('../services/email.service');
-      const altriPresidenti = await prisma.user.findMany({
-        where:  { isActive: true, id: { not: userId }, fantaTeam: { isNot: null } },
-        select: { id: true },
-      });
-      const altriIds = altriPresidenti.map(u => u.id);
+      const { scheduleNominationNotif } = require('../services/nomination-notifier.service');
       const nomTag = req.user.nickname || req.user.email.split('@')[0];
-      sendNotifEmailToMany(
-        altriIds,
-        `🎯 ${nomTag} ha nominato ${nomination.giocatore.nome}`,
-        `<p><strong>${nomTag}</strong> (${fantaTeam.nome}) ha nominato <strong>${nomination.giocatore.nome}</strong> per l'asta di questa settimana.</p>
-         <p>Vai alla <a href="/fanta/nominations">pagina nomination</a> per vedere tutti i giocatori in asta.</p>`
-      );
+      scheduleNominationNotif({
+        nominatorUserId: userId,
+        nominatorTag:    nomTag,
+        teamNome:        fantaTeam.nome,
+        auctionDate,
+        giocatoreNome:   nomination.giocatore.nome,
+        giocatoreRuolo:  nomination.giocatore.ruolo,
+      });
     } catch { /* fire-and-forget */ }
 
     return res.status(201).json({ ok: true, nomination });
