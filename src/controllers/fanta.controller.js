@@ -533,7 +533,16 @@ async function showListaGiocatori(req, res) {
 
     const giocatori = await prisma.giocatore.findMany({
       orderBy: [{ ruolo: "asc" }, { nome: "asc" }],
-      include: { contratti: { where: { valido: true }, select: { id: true } } },
+      include: {
+        contratti: {
+          where: { valido: true },
+          select: {
+            id: true,
+            fantaTeamId: true,
+            fantaTeam: { select: { nome: true } },
+          },
+        },
+      },
     });
 
     // Nomination data for this user
