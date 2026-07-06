@@ -128,5 +128,6 @@ router.post("/snapshots-finanziari",            snapCtrl.creaSnapshot);
 router.get ("/snapshots-finanziari/api/list",   snapCtrl.apiList);
 router.get ("/snapshots-finanziari/:id",        snapCtrl.getSnapshot);
 router.post("/snapshots-finanziari/:id/delete", snapCtrl.deleteSnapshot);
-
+// ── Scrittura fogli Google ────────────────────────────────────────────────────
+router.post("/sync-transfermarkt/write-quotazioni", ctrl.writeQuotazioniToSheet);
 module.exports = router;
