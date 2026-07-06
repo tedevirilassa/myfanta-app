@@ -1381,12 +1381,15 @@ async function showRosaDettaglio(req, res) {
 
     const isOwner = fantaTeam.user?.id === req.user.id;
 
+    const params = await parametriService.getAll();
+
     res.render("fanta/rosa-dettaglio", {
       fantaTeam,
       presidente: fantaTeam.user?.nickname || fantaTeam.user?.email || "—",
       giocatori,
       stagione,
       isOwner,
+      params,
       currentUser: req.user,
       error: null,
       message: req.query.message ? decodeURIComponent(req.query.message) : null,
