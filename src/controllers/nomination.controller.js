@@ -563,6 +563,14 @@ async function ritiraNomination(req, res) {
     return res.status(409).json({ error: 'WINDOW_CLOSED', message: 'Finestra nomination chiusa: non puoi più ritirare nomination.' });
   }
 
+  // Controlla il lock server-side: se l'utente ha già inviato le nomination per questa asta, blocca.
+  const auctionDate = getNextAstaDay(new Date(), astaGiorno);
+  const lockKey = `nom_inviata_${userId}_${auctionDate.toISOString().split('T')[0]}`;
+  const lockParam = await prisma.parametro.findUnique({ where: { chiave: lockKey } }).catch(() => null);
+  if (lockParam?.valore === '1') {
+    return res.status(409).json({ error: 'NOMINATIONS_LOCKED', message: 'Hai già inviato la lista definitiva. Non puoi più modificare le nomination per questa asta.' });
+  }
+
   let nomination = null;
   try {
     await prisma.$transaction(async (tx) => {
@@ -618,6 +626,15 @@ async function inviaRiepilogoNominations(req, res) {
       nominations:     mieNoms.map(n => ({ nome: n.giocatore.nome, ruolo: n.giocatore.ruolo })),
     });
   } catch { /* non blocca */ }
+
+  // Salva il lock server-side: impedisce ritratte successive
+  const lockKey = `nom_inviata_${userId}_${auctionDate.toISOString().split('T')[0]}`;
+  await prisma.parametro.upsert({
+    where:  { chiave: lockKey },
+    update: { valore: '1' },
+    create: { chiave: lockKey, valore: '1', descrizione: `Nomination inviate utente ${userId} asta ${auctionDate.toISOString().split('T')[0]}` },
+  }).catch(() => {});
+  parametriService.invalidateCache();
 
   return res.json({ ok: true, count: mieNoms.length });
 }
