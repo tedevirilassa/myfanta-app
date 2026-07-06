@@ -584,6 +584,17 @@ async function importTransfermarkt(req, res) {
   const stats = { nuovi: 0, aggiornati: 0, inattivi: 0, quotazioni: 0, errori: 0 };
   console.log('[importTM] players ricevuti:', players.length, '| primo:', JSON.stringify(players[0]));
 
+  // Pre-carica quali giocatori "update" erano inattivi nel DB: sono i potenziali rientri
+  const updateIds = players.filter(p => p.tipo === 'update' && p.dbId).map(p => p.dbId);
+  const eranoinattivi = updateIds.length
+    ? await prisma.giocatore.findMany({
+        where:  { id: { in: updateIds }, active: false },
+        select: { id: true, nome: true },
+      })
+    : [];
+  const eranoInativiSet = new Set(eranoinattivi.map(g => g.id));
+  const rientrati = []; // giocatori che tornano active=true dopo essere stati inattivi
+
   // Helper: converte stringa "YYYY-MM-DD" in Date per Prisma
   function toDate(s) {
     if (!s) return null;
@@ -624,6 +635,10 @@ async function importTransfermarkt(req, res) {
         await logAction({ azione: "UPDATE", entita: "giocatore", entitaId: p.dbId, dettaglio: { dopo: updateData }, adminId: req.user.id });
         stats.aggiornati++;
         stats.quotazioni++;
+        // Traccia rientri (era inattivo, ora torna active=true)
+        if (eranoInativiSet.has(p.dbId)) {
+          rientrati.push({ id: p.dbId, nome: p.nome, squadra: p.squadra });
+        }
 
       } else if (p.tipo === "nuovo") {
         // Nota: transfermarktId NON viene più scritto: match solo per nome.
@@ -700,6 +715,14 @@ async function importTransfermarkt(req, res) {
     }
   } catch (autoErr) {
     console.error('[importTM] Errore auto-inattivazione:', autoErr.message);
+  }
+
+  // Notifica presidenti con diritto di riscatto su giocatori rientrati in Serie A
+  if (rientrati.length > 0) {
+    const { checkRientriAndNotify } = require('../services/riscatto-rientro.service');
+    checkRientriAndNotify(rientrati).catch(e =>
+      console.error('[importTM] Errore checkRientriAndNotify:', e.message)
+    );
   }
 
   res.json(stats);
@@ -1288,6 +1311,62 @@ async function checkScrapingOggi(req, res) {
   res.json({ squadre: squadre.sort() });
 }
 
+// ── GET /admin/prelazioni ────────────────────────────────────────────────────
+// Lista tutte le prelazioni con stato e dati del giocatore/team/utente.
+async function listPrelazioni(req, res) {
+  const ora = new Date();
+  // Auto-decade le prelazioni scadute prima di mostrare la lista
+  await prisma.prelazione.updateMany({
+    where: { stato: 'PENDING', scadenzaAt: { lt: ora } },
+    data:  { stato: 'DECADUTA' },
+  });
+
+  const prelazioni = await prisma.prelazione.findMany({
+    orderBy: { createdAt: 'desc' },
+    include: {
+      // Non usiamo @relation nel modello, quindi join manuale tramite query separata
+    },
+  });
+
+  // Arricchisce con dati giocatore, team, utente in bulk
+  const gIds  = [...new Set(prelazioni.map(p => p.giocatoreId))];
+  const ftIds = [...new Set(prelazioni.map(p => p.fantaTeamId))];
+  const uIds  = [...new Set(prelazioni.map(p => p.userId))];
+
+  const [giocatori, teams, users] = await Promise.all([
+    prisma.giocatore.findMany({ where: { id: { in: gIds } }, select: { id: true, nome: true, squadra: true, ruolo: true } }),
+    prisma.fantaTeam.findMany({ where: { id: { in: ftIds } }, select: { id: true, nome: true } }),
+    prisma.user.findMany({ where: { id: { in: uIds } }, select: { id: true, nickname: true, email: true } }),
+  ]);
+
+  const gMap  = Object.fromEntries(giocatori.map(g => [g.id, g]));
+  const ftMap = Object.fromEntries(teams.map(t => [t.id, t]));
+  const uMap  = Object.fromEntries(users.map(u => [u.id, u]));
+
+  const rows = prelazioni.map(p => ({
+    ...p,
+    giocatore: gMap[p.giocatoreId]  || null,
+    fantaTeam: ftMap[p.fantaTeamId] || null,
+    user:      uMap[p.userId]       || null,
+  }));
+
+  res.render('admin/prelazioni', {
+    currentUser: req.user,
+    prelazioni:  rows,
+    message: req.query.msg  || null,
+    error:   req.query.err  || null,
+  });
+}
+
+// ── POST /admin/prelazioni/:id/decadi ────────────────────────────────────────
+// Permette all'admin di far decadere manualmente una prelazione.
+async function decadiPrelazione(req, res) {
+  const id = parseInt(req.params.id, 10);
+  if (!Number.isFinite(id)) return res.redirect('/admin/prelazioni?err=ID+non+valido');
+  await prisma.prelazione.update({ where: { id }, data: { stato: 'DECADUTA' } });
+  res.redirect('/admin/prelazioni?msg=Prelazione+annullata');
+}
+
 // ── GET /admin/export-quotazioni-csv ─────────────────────────────────────────
 // Genera e restituisce un CSV (sep=;) con tutti i giocatori attivi e l'ultima
 // quotazione Transfermarkt. Formato: Num;Nome;RuoloEsteso;Ruolo;Squadra;Eta;QuotAggiornata
@@ -1336,7 +1415,7 @@ async function exportQuotazioniCsv(req, res) {
   res.send('\uFEFF' + csv); // BOM UTF-8 per compatibilità Excel
 }
 
-module.exports = { listUsers, toggleActive, resetPassword, showInvite, inviteUser, showEditProfile, saveEditProfile, showPannello, inlineEditUser, runSeedGiocatori, showNuovoContratto, saveNuovoContratto, listContrattiRiepilogo, saveEditContratto, annullaContratto, listLog, rollbackLog, changeRole, createGiocatore, updateGiocatore, deleteGiocatore, deleteUser, assignFantaTeam, listSituazioneFinanziaria, assignFantaTeamToSituazione, adjustCrediti, saveUserFields, listParametri, saveParametro, saveSerieATeams, addSerieATeam, removeSerieATeam, initRuoliTM, listRosa, showRosa, saveRosa, syncQuotazioni, showSyncTransfermarkt, checkScrapingOggi, runScrapeTransfermarkt, importTransfermarkt, exportQuotazioniCsv, showPremi, savePremi, showPremiCombinati, showPremiClassifica, savePremiClassifica, showRealignRuoli, applyRealignRuoli, listSvincoliInattivi, approveSvincoliInattivi, startImpersonate, stopImpersonate, showCalendarioAzioni, saveCalendarioDate, saveNominationCalendario };
+module.exports = { listUsers, toggleActive, resetPassword, showInvite, inviteUser, showEditProfile, saveEditProfile, showPannello, inlineEditUser, runSeedGiocatori, showNuovoContratto, saveNuovoContratto, listContrattiRiepilogo, saveEditContratto, annullaContratto, listLog, rollbackLog, changeRole, createGiocatore, updateGiocatore, deleteGiocatore, deleteUser, assignFantaTeam, listSituazioneFinanziaria, assignFantaTeamToSituazione, adjustCrediti, saveUserFields, listParametri, saveParametro, saveSerieATeams, addSerieATeam, removeSerieATeam, initRuoliTM, listRosa, showRosa, saveRosa, syncQuotazioni, showSyncTransfermarkt, checkScrapingOggi, runScrapeTransfermarkt, importTransfermarkt, exportQuotazioniCsv, showPremi, savePremi, showPremiCombinati, showPremiClassifica, savePremiClassifica, showRealignRuoli, applyRealignRuoli, listSvincoliInattivi, approveSvincoliInattivi, startImpersonate, stopImpersonate, showCalendarioAzioni, saveCalendarioDate, saveNominationCalendario, listPrelazioni, decadiPrelazione };
 
 // ── POST /admin/users/:id/impersonate ─────────────────────────────────────
 // Genera un JWT in cui `sub` = utente target e `impersonator` = admin reale.

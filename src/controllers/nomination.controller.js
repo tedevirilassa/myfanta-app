@@ -66,6 +66,21 @@ async function createNomination(req, res) {
         throw Object.assign(new Error('PLAYER_ALREADY_CONTRACTED'), { status: 409, code: 'PLAYER_ALREADY_CONTRACTED' });
       }
 
+      // 2b. Check prelazione: se il giocatore ha una prelazione PENDING attiva,
+      //     solo il presidente titolare può nominarlo.
+      const { getPrelazioneAttiva, esercitaPrelazione } = require('../services/riscatto-rientro.service');
+      const prelazione = await getPrelazioneAttiva(gId);
+      if (prelazione) {
+        if (prelazione.userId !== userId) {
+          throw Object.assign(
+            new Error('PRELAZIONE_ATTIVA'),
+            { status: 409, code: 'PRELAZIONE_ATTIVA', prelazioneScadenza: prelazione.scadenzaAt }
+          );
+        }
+        // Il titolare sta esercitando la prelazione: la marca come ESERCITATA
+        await esercitaPrelazione(prelazione.id);
+      }
+
       // 3. Check user's nomination count for this auction (max, only PENDING)
       // Se il team ha meno di 15 giocatori, il limite è almeno 3
       const numGiocatori = await tx.contratto.findMany({
@@ -151,6 +166,9 @@ async function createNomination(req, res) {
       PLAYER_NOT_ACTIVE:        'Questo giocatore non è attivo.',
       NOT_FOUND:                'Giocatore non trovato.',
       NO_SF:                    'Situazione finanziaria non disponibile.',
+      PRELAZIONE_ATTIVA:        err.prelazioneScadenza
+        ? `Questo giocatore è in prelazione esclusiva fino al ${new Date(err.prelazioneScadenza).toLocaleDateString('it-IT')}. Solo il presidente titolare può nominarlo.`
+        : 'Questo giocatore ha una prelazione esclusiva attiva da un altro presidente.',
     };
     return res.status(status).json({
       error:   code,

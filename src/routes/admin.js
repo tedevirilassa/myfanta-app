@@ -129,4 +129,6 @@ router.post("/snapshots-finanziari",            snapCtrl.creaSnapshot);
 router.get ("/snapshots-finanziari/api/list",   snapCtrl.apiList);
 router.get ("/snapshots-finanziari/:id",        snapCtrl.getSnapshot);
 router.post("/snapshots-finanziari/:id/delete", snapCtrl.deleteSnapshot);
-module.exports = router;
+// ── Prelazioni ───────────────────────────────────────────────────────────────
+router.get ("/prelazioni",            ctrl.listPrelazioni);
+router.post("/prelazioni/:id/decadi", ctrl.decadiPrelazione);module.exports = router;
