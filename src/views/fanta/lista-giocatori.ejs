@@ -858,9 +858,8 @@
             showToast('✅ Lista nomination inviata (' + data.count + ' giocatori)!', 'success');
             _btnInvia.textContent = '✅ Inviato!';
             setTimeout(function() {
-              _btnInvia.disabled = false;
-              _btnInvia.textContent = '✅ Invia Nominations';
-            }, 4000);
+              if (_drawer) _drawer.classList.add('hidden');
+            }, 1200);
           } else {
             showToast('❌ ' + (data.message || 'Errore'), 'error');
             _btnInvia.disabled = false;
