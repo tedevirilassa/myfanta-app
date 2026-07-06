@@ -18,13 +18,10 @@ function _inFinestra(oggi, inizioStr, fineStr) {
 
 /**
  * Controlla se le proposte di rinnovo sono bloccate.
- * Sono consentite solo durante il mercato estivo o invernale.
+ * Sono consentite SOLO a giugno.
  */
 function calcolaRinnoviFrozen(params) {
-  const oggi = new Date();
-  const isInEstivo    = _inFinestra(oggi, params.mercato_estivo_inizio    || '01-07', params.mercato_estivo_fine    || '15-09');
-  const isInInvernale = _inFinestra(oggi, params.mercato_invernale_inizio || '01-01', params.mercato_invernale_fine || '15-02');
-  return !isInEstivo && !isInInvernale;
+  return new Date().getMonth() + 1 !== 6; // frozen fuori da giugno
 }
 
 /**
