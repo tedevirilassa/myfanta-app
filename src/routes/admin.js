@@ -121,4 +121,12 @@ router.get("/asta/:auctionDate/assegna",  astaAssCtrl.showAssegna);
 router.post("/asta/:auctionDate/assegna", express.urlencoded({ extended: false }), astaAssCtrl.applyAssegna);
 router.post("/asta/:auctionDate/annulla", express.urlencoded({ extended: false }), astaAssCtrl.annullaProposte);
 
+// ── Snapshot finanziari ──────────────────────────────────
+const snapCtrl = require("../controllers/snapshot-finanze.controller");
+router.get ("/snapshots-finanziari",            snapCtrl.listSnapshots);
+router.post("/snapshots-finanziari",            snapCtrl.creaSnapshot);
+router.get ("/snapshots-finanziari/api/list",   snapCtrl.apiList);
+router.get ("/snapshots-finanziari/:id",        snapCtrl.getSnapshot);
+router.post("/snapshots-finanziari/:id/delete", snapCtrl.deleteSnapshot);
+
 module.exports = router;

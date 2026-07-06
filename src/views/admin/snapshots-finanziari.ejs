@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <%- include('../partials/head', { title: 'Snapshot Finanziari' }) %>
+  <style>
+    .snap-form-card {
+      background: #f8fdf9;
+      border: 1.5px solid var(--gray-200);
+      border-radius: 10px;
+      padding: 20px 24px;
+      margin-bottom: 28px;
+    }
+    .snap-form-grid {
+      display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end;
+    }
+    .snap-form-grid label { display: flex; flex-direction: column; gap: 4px; font-size: .82rem; font-weight: 600; color: var(--gray-600); }
+    .snap-form-grid input, .snap-form-grid select {
+      padding: 7px 11px; border: 1.5px solid var(--gray-200);
+      border-radius: 7px; font-size: .85rem; min-width: 140px;
+    }
+    .snap-form-grid input:focus, .snap-form-grid select:focus {
+      border-color: var(--green-mid);
+      box-shadow: 0 0 0 2px rgba(45,106,79,.12); outline: none;
+    }
+    .btn-crea {
+      padding: 8px 20px; background: var(--green-mid); color: #fff;
+      border: none; border-radius: 8px; font-size: .85rem; font-weight: 700;
+      cursor: pointer; white-space: nowrap;
+    }
+    .btn-crea:hover { background: var(--green-dark); }
+
+    /* ── tabella snapshot ───────────────────────────── */
+    .snap-table { width: 100%; border-collapse: collapse; font-size: .83rem; }
+    .snap-table th {
+      background: #f0fdf4; color: var(--gray-600); font-weight: 700;
+      text-transform: uppercase; font-size: .72rem; letter-spacing: .05em;
+      padding: 9px 12px; border-bottom: 2px solid var(--gray-200); text-align: left;
+    }
+    .snap-table td {
+      padding: 9px 12px; border-bottom: 1px solid var(--gray-200);
+      vertical-align: middle;
+    }
+    .snap-table tr:last-child td { border-bottom: none; }
+    .snap-table tr:hover td { background: #f7fefb; }
+
+    .trigger-badge {
+      display: inline-block; padding: 2px 9px; border-radius: 20px;
+      font-size: .72rem; font-weight: 700; background: #e0f2fe; color: #0369a1;
+      border: 1px solid #bae6fd;
+    }
+    .trigger-badge.manuale { background: #dcfce7; color: #166534; border-color: #bbf7d0; }
+    .trigger-badge.fine_stagione { background: #fef9c3; color: #854d0e; border-color: #fde68a; }
+
+    .btn-detail { font-size: .75rem; padding: 4px 11px; border: 1.5px solid var(--green-mid); border-radius: 6px; color: var(--green-dark); background: transparent; text-decoration: none; white-space: nowrap; }
+    .btn-detail:hover { background: #e8f5ee; }
+    .btn-delete { font-size: .75rem; padding: 4px 11px; border: 1.5px solid #fca5a5; border-radius: 6px; color: #991b1b; background: transparent; cursor: pointer; }
+    .btn-delete:hover { background: #fee2e2; }
+
+    .snap-note { color: var(--gray-500); font-style: italic; font-size: .78rem; }
+    .snap-count { color: var(--gray-400); font-size: .78rem; }
+  </style>
+</head>
+<body>
+  <%- include('../partials/nav') %>
+  <%- include('./_tabs') %>
+
+  <div class="container">
+    <div class="page-header">
+      <h1>📸 Snapshot Finanziari</h1>
+      <p style="color:var(--gray-500);font-size:.85rem;margin-top:4px">
+        Fotografie periodiche della situazione finanziaria. Utili per statistiche e dashboard di tendenza.
+      </p>
+    </div>
+
+    <% if (message) { %>
+      <div class="alert alert-success"><%= message %></div>
+    <% } %>
+    <% if (error) { %>
+      <div class="alert alert-error"><%= error %></div>
+    <% } %>
+
+    <%/* ── Crea nuovo snapshot ──────────────────────────── */%>
+    <div class="snap-form-card">
+      <h2 style="font-size:.95rem;font-weight:700;margin-bottom:14px;color:var(--green-dark)">Crea nuovo snapshot</h2>
+      <form method="POST" action="/admin/snapshots-finanziari" class="snap-form-grid">
+        <label>
+          Stagione *
+          <input type="text" name="stagione" value="<%= stagioneCorrente %>" required placeholder="es. 2026/27">
+        </label>
+        <label>
+          Trigger *
+          <select name="trigger" required>
+            <option value="manuale">Manuale</option>
+            <option value="premi_classifica">Premi Classifica</option>
+            <option value="fine_stagione">Fine Stagione</option>
+            <option value="inizio_asta">Inizio Asta</option>
+            <option value="inizio_stagione">Inizio Stagione</option>
+          </select>
+        </label>
+        <label>
+          Etichetta
+          <input type="text" name="label" placeholder="es. Pre asta gennaio" maxlength="120">
+        </label>
+        <label>
+          Note
+          <input type="text" name="note" placeholder="Nota opzionale" maxlength="255">
+        </label>
+        <button type="submit" class="btn-crea">📸 Scatta snapshot</button>
+      </form>
+    </div>
+
+    <%/* ── Lista snapshot ──────────────────────────────── */%>
+    <div class="card" style="padding:0;overflow-x:auto;">
+      <% if (snapshots.length === 0) { %>
+        <p style="padding:24px;color:var(--gray-400);text-align:center;">Nessuno snapshot ancora creato.</p>
+      <% } else { %>
+        <table class="snap-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Stagione</th>
+              <th>Trigger</th>
+              <th>Etichetta / Note</th>
+              <th>Team</th>
+              <th>Data</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            <% snapshots.forEach(function(snap) { %>
+            <tr>
+              <td><%= snap.id %></td>
+              <td><strong><%= snap.stagione %></strong></td>
+              <td>
+                <span class="trigger-badge <%= snap.trigger %>"><%= snap.trigger %></span>
+              </td>
+              <td>
+                <% if (snap.label) { %><span><%= snap.label %></span><% } %>
+                <% if (snap.note) { %><span class="snap-note"><% if (snap.label) { %> — <% } %><%= snap.note %></span><% } %>
+                <% if (!snap.label && !snap.note) { %><span class="snap-count">—</span><% } %>
+              </td>
+              <td><span class="snap-count"><%= snap.righe.length %> team</span></td>
+              <td style="white-space:nowrap;color:var(--gray-500);font-size:.78rem;">
+                <%= new Date(snap.createdAt).toLocaleString('it-IT', { day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' }) %>
+              </td>
+              <td style="display:flex;gap:6px;white-space:nowrap;">
+                <a href="/admin/snapshots-finanziari/<%= snap.id %>" class="btn-detail">Dettaglio</a>
+                <form method="POST" action="/admin/snapshots-finanziari/<%= snap.id %>/delete"
+                      onsubmit="return confirm('Eliminare lo snapshot #<%= snap.id %>?')">
+                  <button type="submit" class="btn-delete">Elimina</button>
+                </form>
+              </td>
+            </tr>
+            <% }) %>
+          </tbody>
+        </table>
+      <% } %>
+    </div>
+  </div>
+
+</body>
+</html>
