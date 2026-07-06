@@ -537,7 +537,7 @@ async function showListaGiocatori(req, res) {
     });
 
     // Nomination data for this user
-    const { astaGiorno, oraChiusura } = await parametriService.getCalendarioNomination();
+    const { astaGiorno, oraChiusura, maxPerAsta } = await parametriService.getCalendarioNomination();
     const nextMonday = getNextAstaDay(new Date(), astaGiorno);
     const windowOpen = isNominationWindowOpen(new Date(), astaGiorno, oraChiusura);
     const mieNominations = req.user.fantaTeam
@@ -547,6 +547,17 @@ async function showListaGiocatori(req, res) {
           orderBy: { createdAt: "asc" },
         })
       : [];
+
+    // Calcola limite nomination effettivo (< 15 giocatori → almeno 3)
+    let maxNominationsPerAsta = maxPerAsta;
+    if (req.user.fantaTeam) {
+      const numG = await prisma.contratto.findMany({
+        where:    { fantaTeamId: req.user.fantaTeam.id, valido: true },
+        select:   { giocatoreId: true },
+        distinct: ['giocatoreId'],
+      }).then(r => r.length);
+      if (numG < 15) maxNominationsPerAsta = Math.max(maxPerAsta, 3);
+    }
 
     // User's credits for budget check feedback
     const sf = req.user.fantaTeam
@@ -605,6 +616,7 @@ async function showListaGiocatori(req, res) {
       nextMonday,
       windowOpen,
       mieNominations,
+      maxNominationsPerAsta,
       userCrediti,
     });
   } catch (err) {
@@ -615,7 +627,7 @@ async function showListaGiocatori(req, res) {
       gSaved: false, gDeleted: false, gError: null,
       error: err.message,
       dateDisponibili: [], dataFiltro: null, valoriStorici: null,
-      nextMonday: null, windowOpen: false, mieNominations: [], userCrediti: 0,
+      nextMonday: null, windowOpen: false, mieNominations: [], maxNominationsPerAsta: 2, userCrediti: 0,
     });
   }
 }

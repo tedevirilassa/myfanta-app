@@ -198,8 +198,8 @@
           <% mieNominations.forEach(function(n) { %>
             <span class="nom-pill"><%= n.giocatore.nome %></span>
           <% }) %>
-          <% if (mieNominations.length < 2) { %>
-            <span style="font-size:.75rem;color:var(--gray-500);">(<%= 2 - mieNominations.length %> rimaste)</span>
+          <% if (mieNominations.length < maxNominationsPerAsta) { %>
+            <span style="font-size:.75rem;color:var(--gray-500);">(<%= maxNominationsPerAsta - mieNominations.length %> rimaste)</span>
           <% } else { %>
             <span style="font-size:.75rem;color:#b45309;font-weight:700;">✓ Limite raggiunto</span>
           <% } %>
@@ -408,11 +408,11 @@
                 <td>
                   <% if (g.active && g.availability === 'available' && g.contratti.length === 0) { %>
                     <%
-                      const _nominaDisabled = !windowOpen || (typeof mieNominations !== 'undefined' && mieNominations.length >= 2);
+                      const _nominaDisabled = !windowOpen || (typeof mieNominations !== 'undefined' && mieNominations.length >= maxNominationsPerAsta);
                       const _nominaTitle = !windowOpen
                         ? 'Finestra nomination chiusa'
-                        : (typeof mieNominations !== 'undefined' && mieNominations.length >= 2)
-                          ? 'Hai già 2 nomination per questa asta'
+                        : (typeof mieNominations !== 'undefined' && mieNominations.length >= maxNominationsPerAsta)
+                          ? `Hai già ${maxNominationsPerAsta} nomination per questa asta`
                           : 'Nomina questo giocatore per l\'asta';
                       const _valore = g.valore !== null ? Number(g.valore) : 0;
                     %>
@@ -628,13 +628,14 @@
 
     // ── Nomination counter (live) ─────────────────────────────────
     var _nomCount = <%= typeof mieNominations !== 'undefined' ? mieNominations.length : 0 %>;
+    var _nomMax   = <%= typeof maxNominationsPerAsta !== 'undefined' ? maxNominationsPerAsta : 2 %>;
 
     function _refreshNomButtons() {
-      var maxReached = _nomCount >= 2;
+      var maxReached = _nomCount >= _nomMax;
       document.querySelectorAll('.btn-nomina').forEach(function(b) {
         if (!b.dataset.nominated) {
           b.disabled = maxReached;
-          if (maxReached) b.title = 'Hai già 2 nomination per questa asta';
+          if (maxReached) b.title = 'Hai già ' + _nomMax + ' nomination per questa asta';
         }
       });
     }
