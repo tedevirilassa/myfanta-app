@@ -111,4 +111,72 @@ async function _flush(key) {
   }
 }
 
-module.exports = { scheduleNominationNotif };
+/**
+ * Invia subito la notifica per una lista di nominations, bypassando il debounce.
+ * Usato quando il presidente clicca "Invia Nominations".
+ *
+ * @param {object} opts
+ * @param {number}   opts.nominatorUserId
+ * @param {string}   opts.nominatorTag
+ * @param {string}   opts.teamNome
+ * @param {Date}     opts.auctionDate
+ * @param {Array<{nome:string,ruolo:string}>} opts.nominations
+ */
+async function flushNominationNotif({ nominatorUserId, nominatorTag, teamNome, auctionDate, nominations }) {
+  // Annulla eventuale timer debounce pendente per questo utente+asta
+  const key = `${nominatorUserId}_${_dateKey(auctionDate)}`;
+  const existing = _pending.get(key);
+  if (existing) {
+    clearTimeout(existing.timer);
+    _pending.delete(key);
+  }
+  // Invia subito
+  await _flush_data({ nominatorUserId, nominatorTag, teamNome, nominations });
+}
+
+/** Versione interna di _flush che lavora su dati già passati (senza key Map). */
+async function _flush_data({ nominatorUserId, nominatorTag, teamNome, nominations }) {
+  try {
+    const prisma               = require('../lib/prisma');
+    const { sendNotifEmailToMany } = require('./email.service');
+    const { createNotificaBanner } = require('./notifiche.service');
+
+    const altri = await prisma.user.findMany({
+      where:  { isActive: true, id: { not: nominatorUserId }, fantaTeam: { isNot: null } },
+      select: { id: true },
+    });
+    const altriIds = altri.map(u => u.id);
+    if (!altriIds.length) return;
+
+    const nomi  = nominations.map(n => n.nome);
+    const multi = nomi.length > 1;
+
+    const nomList = multi
+      ? nomi.slice(0, -1).join(', ') + ' e ' + nomi[nomi.length - 1]
+      : nomi[0];
+    const bannerMsg = multi
+      ? `🎯 ${nominatorTag} ha nominato ${nomi.length} giocatori: ${nomList}`
+      : `🎯 ${nominatorTag} ha nominato ${nomi[0]}`;
+
+    const subject = multi
+      ? `🎯 ${nominatorTag} ha nominato ${nomi.length} giocatori`
+      : `🎯 ${nominatorTag} ha nominato ${nomi[0]}`;
+
+    const htmlRows = nominations.map(n => `<li><strong>${n.nome}</strong>${n.ruolo ? ` (${n.ruolo})` : ''}</li>`).join('');
+    const htmlContent = multi
+      ? `<p><strong>${nominatorTag}</strong> (${teamNome}) ha nominato i seguenti ${nomi.length} giocatori per l'asta di questa settimana:</p>
+         <ul>${htmlRows}</ul>
+         <p>Vai alla <a href="/fanta/nominations">pagina nomination</a>.</p>`
+      : `<p><strong>${nominatorTag}</strong> (${teamNome}) ha nominato <strong>${nomi[0]}</strong> per l'asta di questa settimana.</p>
+         <p>Vai alla <a href="/fanta/nominations">pagina nomination</a>.</p>`;
+
+    sendNotifEmailToMany(altriIds, subject, htmlContent);
+    for (const uid of altriIds) {
+      createNotificaBanner(uid, bannerMsg, '/fanta/nominations').catch(() => {});
+    }
+  } catch (err) {
+    console.error('[nomination-notifier] _flush_data error:', err.message);
+  }
+}
+
+module.exports = { scheduleNominationNotif, flushNominationNotif };

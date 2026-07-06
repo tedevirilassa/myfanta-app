@@ -11,6 +11,12 @@ router.use(requireAuth);
 // JSON API: create a nomination
 router.post('/', ctrl.createNomination);
 
+// Presidente: ritira una propria nomination (durante la finestra aperta)
+router.delete('/:id', ctrl.ritiraNomination);
+
+// Presidente: conferma e invia il riepilogo definitivo (flush notifica immediata)
+router.post('/invia', ctrl.inviaRiepilogoNominations);
+
 // Admin: cancel a nomination
 router.post('/:id/annulla', ctrl.annullaNomination);
 
