@@ -1288,7 +1288,55 @@ async function checkScrapingOggi(req, res) {
   res.json({ squadre: squadre.sort() });
 }
 
-module.exports = { listUsers, toggleActive, resetPassword, showInvite, inviteUser, showEditProfile, saveEditProfile, showPannello, inlineEditUser, runSeedGiocatori, showNuovoContratto, saveNuovoContratto, listContrattiRiepilogo, saveEditContratto, annullaContratto, listLog, rollbackLog, changeRole, createGiocatore, updateGiocatore, deleteGiocatore, deleteUser, assignFantaTeam, listSituazioneFinanziaria, assignFantaTeamToSituazione, adjustCrediti, saveUserFields, listParametri, saveParametro, saveSerieATeams, addSerieATeam, removeSerieATeam, initRuoliTM, listRosa, showRosa, saveRosa, syncQuotazioni, showSyncTransfermarkt, checkScrapingOggi, runScrapeTransfermarkt, importTransfermarkt, showPremi, savePremi, showPremiCombinati, showPremiClassifica, savePremiClassifica, showRealignRuoli, applyRealignRuoli, listSvincoliInattivi, approveSvincoliInattivi, startImpersonate, stopImpersonate, showCalendarioAzioni, saveCalendarioDate, saveNominationCalendario };
+// ── GET /admin/export-quotazioni-csv ─────────────────────────────────────────
+// Genera e restituisce un CSV (sep=;) con tutti i giocatori attivi e l'ultima
+// quotazione Transfermarkt. Formato: Num;Nome;RuoloEsteso;Ruolo;Squadra;Eta;QuotAggiornata
+async function exportQuotazioniCsv(req, res) {
+  const giocatori = await prisma.giocatore.findMany({
+    where:   { active: true },
+    select: {
+      id:          true,
+      nome:        true,
+      ruoloEsteso: true,
+      ruolo:       true,
+      squadra:     true,
+      eta:         true,
+      quotazioni:  { orderBy: { createdAt: 'desc' }, take: 1, select: { valore: true } },
+    },
+    orderBy: [{ ruolo: 'asc' }, { nome: 'asc' }],
+  });
+
+  function esc(v) {
+    if (v == null) return '';
+    const s = String(v);
+    return s.includes(';') || s.includes('"') || s.includes('\n')
+      ? `"${s.replace(/"/g, '""')}"` : s;
+  }
+
+  const lines = ['Num;Nome;RuoloEsteso;Ruolo;Squadra;Eta;QuotAggiornata'];
+  for (const g of giocatori) {
+    const quot = g.quotazioni[0]?.valore != null ? Number(g.quotazioni[0].valore) : '';
+    lines.push([
+      esc(g.id),
+      esc(g.nome),
+      esc(g.ruoloEsteso),
+      esc(g.ruolo),
+      esc(g.squadra),
+      esc(g.eta),
+      esc(quot),
+    ].join(';'));
+  }
+
+  const csv      = lines.join('\r\n');
+  const today    = new Date().toISOString().slice(0, 10);
+  const filename = `quotazioni_${today}.csv`;
+
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  res.send('\uFEFF' + csv); // BOM UTF-8 per compatibilità Excel
+}
+
+module.exports = { listUsers, toggleActive, resetPassword, showInvite, inviteUser, showEditProfile, saveEditProfile, showPannello, inlineEditUser, runSeedGiocatori, showNuovoContratto, saveNuovoContratto, listContrattiRiepilogo, saveEditContratto, annullaContratto, listLog, rollbackLog, changeRole, createGiocatore, updateGiocatore, deleteGiocatore, deleteUser, assignFantaTeam, listSituazioneFinanziaria, assignFantaTeamToSituazione, adjustCrediti, saveUserFields, listParametri, saveParametro, saveSerieATeams, addSerieATeam, removeSerieATeam, initRuoliTM, listRosa, showRosa, saveRosa, syncQuotazioni, showSyncTransfermarkt, checkScrapingOggi, runScrapeTransfermarkt, importTransfermarkt, exportQuotazioniCsv, showPremi, savePremi, showPremiCombinati, showPremiClassifica, savePremiClassifica, showRealignRuoli, applyRealignRuoli, listSvincoliInattivi, approveSvincoliInattivi, startImpersonate, stopImpersonate, showCalendarioAzioni, saveCalendarioDate, saveNominationCalendario };
 
 // ── POST /admin/users/:id/impersonate ─────────────────────────────────────
 // Genera un JWT in cui `sub` = utente target e `impersonator` = admin reale.

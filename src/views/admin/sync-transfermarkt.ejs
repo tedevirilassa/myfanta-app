@@ -501,6 +501,7 @@
           (data.autoInattivati > 0
             ? `<br><span style="color:#b45309;">⚠ Auto-inattivati <strong>${data.autoInattivati}</strong> giocatori: scraping completo di tutte le squadre Serie A rilevato negli ultimi 2 giorni.</span>`
             : '');
+
       } catch (err) {
         alert('Errore importazione: ' + err.message);
       } finally {
