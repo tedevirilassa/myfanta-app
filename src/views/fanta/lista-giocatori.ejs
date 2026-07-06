@@ -173,6 +173,17 @@
     .toast-error   { background: #7b1d1d; color: #fff; }
     @keyframes toastIn { from { opacity:0; transform:translateY(12px); } to { opacity:1; transform:none; } }
 
+    /* ── sort headers ──────────────────────────────────────── */
+    .th-sort {
+      background: none; border: none; cursor: pointer;
+      font-weight: 700; font-size: inherit; color: inherit;
+      padding: 0; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px;
+    }
+    .th-sort:hover { color: var(--green-mid); }
+    .sort-arrow { font-size: .75em; opacity: .45; transition: opacity .15s; }
+    .sort-arrow.asc  { opacity: 1; }
+    .sort-arrow.desc { opacity: 1; }
+
     /* ── nomina badge ──────────────────────────────────────── */
     .badge-nominated { background:#fef3c7; color:#92400e; border:1px solid #f59e0b; }
 
@@ -397,11 +408,23 @@
         <thead>
           <tr>
             <th>#</th>
-            <th>Nome</th>
+            <th>
+              <button class="th-sort" data-sort="cognome" title="Ordina per cognome">
+                Nome <span class="sort-arrow" data-sort="cognome">↕</span>
+              </button>
+            </th>
             <th>Ruolo</th>
             <th>Ruolo Esteso</th>
-            <th>Squadra</th>
-            <th>Età</th>
+            <th>
+              <button class="th-sort" data-sort="squadra" title="Ordina per squadra">
+                Squadra <span class="sort-arrow" data-sort="squadra">↕</span>
+              </button>
+            </th>
+            <th>
+              <button class="th-sort" data-sort="eta" title="Ordina per età">
+                Età <span class="sort-arrow" data-sort="eta">↕</span>
+              </button>
+            </th>
             <th>Valore €</th>
             <th>Disponibilità</th>
             <th>Stato</th>
@@ -872,6 +895,67 @@
         }
       });
     }
+
+    // ── Ordinamento colonne ───────────────────────────────────────
+    var _sortState = { field: null, dir: 1 }; // dir: 1=asc, -1=desc
+
+    /** Estrae il cognome (ultima parola) dal nome completo. */
+    function _cognome(nomeCompleto) {
+      var parts = (nomeCompleto || '').trim().split(/\s+/);
+      return parts[parts.length - 1].toLowerCase();
+    }
+
+    function _sortTable(field) {
+      // Toggle direzione se stesso campo, altrimenti asc
+      if (_sortState.field === field) {
+        _sortState.dir = _sortState.dir === 1 ? -1 : 1;
+      } else {
+        _sortState.field = field;
+        _sortState.dir   = 1;
+      }
+      var dir = _sortState.dir;
+
+      var tbody = document.querySelector('#tbl-giocatori tbody');
+      if (!tbody) return;
+      var rows = Array.from(tbody.querySelectorAll('tr[data-nome]'));
+
+      rows.sort(function(a, b) {
+        var va, vb;
+        if (field === 'cognome') {
+          va = _cognome(a.dataset.nome);
+          vb = _cognome(b.dataset.nome);
+          return dir * va.localeCompare(vb, 'it');
+        } else if (field === 'squadra') {
+          va = (a.dataset.squadra || '').toLowerCase();
+          vb = (b.dataset.squadra || '').toLowerCase();
+          return dir * va.localeCompare(vb, 'it');
+        } else if (field === 'eta') {
+          va = a.dataset.eta !== '' ? parseInt(a.dataset.eta, 10) : 9999;
+          vb = b.dataset.eta !== '' ? parseInt(b.dataset.eta, 10) : 9999;
+          return dir * (va - vb);
+        }
+        return 0;
+      });
+
+      rows.forEach(function(r) { tbody.appendChild(r); });
+
+      // Aggiorna frecce
+      document.querySelectorAll('.sort-arrow').forEach(function(el) {
+        el.classList.remove('asc', 'desc');
+        el.textContent = '↕';
+      });
+      var arrow = document.querySelector('.sort-arrow[data-sort="' + field + '"]');
+      if (arrow) {
+        arrow.classList.add(dir === 1 ? 'asc' : 'desc');
+        arrow.textContent = dir === 1 ? '↑' : '↓';
+      }
+    }
+
+    document.querySelectorAll('.th-sort').forEach(function(btn) {
+      btn.addEventListener('click', function() {
+        _sortTable(this.dataset.sort);
+      });
+    });
   </script>
 </body>
 </html>
