@@ -173,8 +173,15 @@
     .toast-error   { background: #7b1d1d; color: #fff; }
     @keyframes toastIn { from { opacity:0; transform:translateY(12px); } to { opacity:1; transform:none; } }
 
-    /* ── sort headers ──────────────────────────────────────── */
-    .th-sort {
+    /* ── not-available link ────────────────────────────────── */
+    a.not-avail-link {
+      text-decoration: none; cursor: pointer;
+    }
+    a.not-avail-link:hover {
+      opacity: .8; text-decoration: underline;
+    }
+
+    /* ── sort headers ──────────────────────────────────────── */    .th-sort {
       background: none; border: none; cursor: pointer;
       font-weight: 700; font-size: inherit; color: inherit;
       padding: 0; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px;
@@ -454,6 +461,7 @@
                 data-avail="<%= g.contratti && g.contratti.length > 0 ? '0' : '1' %>"
                 data-active="<%= g.active ? '1' : '0' %>"
                 data-nomination="<%= g.availability %>"
+                data-team-id="<%= g.contratti && g.contratti.length > 0 ? g.contratti[0].fantaTeamId : '' %>"
               >
                 <td class="num-col" style="color:var(--gray-400);font-size:.78rem;"><%= g.id %></td>
                 <td class="nome-col"><%= g.nome %></td>
@@ -475,9 +483,15 @@
                   <% } else { %>—<% } %>
                 </td>
                 <td>
-                  <span class="badge <%= g.contratti && g.contratti.length > 0 ? 'active-no' : 'active-yes' %>">
-                    <%= g.contratti && g.contratti.length > 0 ? 'Not Available' : 'Available' %>
-                  </span>
+                  <% if (g.contratti && g.contratti.length > 0) { %>
+                    <a href="/fanta/rose/<%= g.contratti[0].fantaTeamId %>"
+                       class="badge active-no not-avail-link"
+                       title="In rosa di <%= g.contratti[0].fantaTeam?.nome || 'un team' %> — clicca per vedere la rosa">
+                      🔒 Not Available
+                    </a>
+                  <% } else { %>
+                    <span class="badge active-yes">Available</span>
+                  <% } %>
                 </td>
                 <td>
                   <span class="badge <%= g.active ? 'active-yes' : 'active-no' %>">
@@ -697,9 +711,12 @@
   <div id="nom-drawer" class="<%= mieNominations.length === 0 ? 'hidden' : '' %>">
     <div class="nom-drawer-header">
       <h4>🎯 Le mie Nomination</h4>
-      <span class="nom-drawer-counter" id="nom-drawer-counter">
-        <span id="nom-count-val"><%= mieNominations.length %></span> / <%= maxNominationsPerAsta %>
-      </span>
+      <div style="display:flex;align-items:center;gap:10px;">
+        <span class="nom-drawer-counter" id="nom-drawer-counter">
+          <span id="nom-count-val"><%= mieNominations.length %></span> / <%= maxNominationsPerAsta %>
+        </span>
+        <button id="btn-chiudi-drawer" title="Chiudi" style="background:none;border:none;cursor:pointer;font-size:1rem;color:var(--gray-400);line-height:1;padding:0 2px;">&times;</button>
+      </div>
     </div>
     <ul class="nom-drawer-list" id="nom-drawer-list">
       <% if (mieNominations.length === 0) { %>
@@ -740,10 +757,26 @@
     // ── Nomination counter (live) ─────────────────────────────────
     var _nomCount = <%= typeof mieNominations !== 'undefined' ? mieNominations.length : 0 %>;
     var _nomMax   = <%= typeof maxNominationsPerAsta !== 'undefined' ? maxNominationsPerAsta : 2 %>;
+    var _auctionKey = '<%= typeof nextMonday !== "undefined" && nextMonday ? new Date(nextMonday).toISOString().split("T")[0] : "" %>';
+    var _ssKey = 'nom_inviato_' + _auctionKey;
 
     // ── Drawer helpers ────────────────────────────────────────────
     var _drawer    = document.getElementById('nom-drawer');
     var _drawerList = document.getElementById('nom-drawer-list');
+
+    // Se le nomination per questa asta sono già state inviate in questa sessione,
+    // nascondi subito il drawer al caricamento della pagina.
+    if (_drawer && _auctionKey && sessionStorage.getItem(_ssKey) === '1') {
+      _drawer.classList.add('hidden');
+    }
+
+    // Pulsante × per chiudere manualmente
+    var _btnChiudi = document.getElementById('btn-chiudi-drawer');
+    if (_btnChiudi) {
+      _btnChiudi.addEventListener('click', function() {
+        if (_drawer) _drawer.classList.add('hidden');
+      });
+    }
     var _drawerCountVal = document.getElementById('nom-count-val');
 
     function _drawerAddItem(nomId, nome, ruolo) {
@@ -880,6 +913,8 @@
           if (resp.ok) {
             showToast('✅ Lista nomination inviata (' + data.count + ' giocatori)!', 'success');
             _btnInvia.textContent = '✅ Inviato!';
+            // Salva in sessionStorage: non rimostrare il drawer per questa asta
+            if (_auctionKey) sessionStorage.setItem(_ssKey, '1');
             setTimeout(function() {
               if (_drawer) _drawer.classList.add('hidden');
             }, 1200);

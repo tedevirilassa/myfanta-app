@@ -156,13 +156,6 @@
         <% if (currentUser.role === 'ADMIN') { %>
         <a href="/admin/contratti/riepilogo">📋 Riepilogo Contratti</a>
         <a href="/admin/pannello">⚙️ Admin</a>
-        <% if (currentUser.email === 'mrdownload@gmail.com') { %>
-        <a href="/fanta/riepilogo">📊 Riepilogo</a>
-        <a href="/fanta/giocatori">⚽ Giocatori</a>
-        <a href="/fanta/finanze">💰 Finanze</a>
-        <a href="/fanta/diario">📖 Diario</a>
-        <a href="/fanta/log">📝 Log</a>
-        <% } %>
         <% } %>
         <form action="/auth/logout" method="POST" style="margin:0;">
           <button type="submit" style="display:block;width:100%;padding:9px 16px;font-size:.85rem;color:#c0392b;font-weight:600;background:none;border:none;cursor:pointer;text-align:left;">🚪 Esci</button>
@@ -239,13 +232,6 @@
   <% if (currentUser.role === 'ADMIN') { %>
   <a href="/admin/contratti/riepilogo">📋 Riepilogo Contratti</a>
   <a href="/admin/pannello">⚙️ Admin</a>
-  <% if (currentUser.email === 'mrdownload@gmail.com') { %>
-  <a href="/fanta/riepilogo">📊 Riepilogo</a>
-  <a href="/fanta/giocatori">⚽ Giocatori</a>
-  <a href="/fanta/finanze">💰 Finanze</a>
-  <a href="/fanta/diario">📖 Diario</a>
-  <a href="/fanta/log">📝 Log</a>
-  <% } %>
   <% } %>
   <form action="/auth/logout" method="POST" style="padding:4px 24px 12px;">
     <button type="submit" style="background:none;border:none;color:#e57373;font-size:.9rem;font-weight:600;cursor:pointer;padding:0;">🚪 Esci</button>
