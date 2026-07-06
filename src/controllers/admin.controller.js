@@ -3330,61 +3330,15 @@ async function saveParametro(req, res) {
 
 // ── GET /admin/rosa (redirect al primo team) ─────────────────────────────────
 async function listRosa(req, res) {
-  const params = await parametriService.getAll();
-  const meseInizio = parseInt((params.stagione_inizio || "01-07").split("-")[1], 10) || 7;
-  const now = new Date();
-  const annoInizio = now.getMonth() + 1 >= meseInizio ? now.getFullYear() : now.getFullYear() - 1;
-  const stagione = `${annoInizio}-${annoInizio + 1}`;
-
-  const fantaTeams = await prisma.fantaTeam.findMany({
+  // Reindirizza direttamente al primo team disponibile (la pagina showRosa
+  // ha già la combobox per cambiare team — nessuno step intermedio necessario).
+  const firstTeam = await prisma.fantaTeam.findFirst({
     where: { OR: [{ userId: null }, { user: { isActive: true } }] },
     orderBy: { nome: "asc" },
-    include: { user: { select: { nickname: true, email: true } } },
+    select: { id: true },
   });
-
-  // Per ogni team, carica contratti validi e rosa
-  const teamsData = await Promise.all(fantaTeams.map(async (ft) => {
-    const contratti = await prisma.contratto.findMany({
-      where: { fantaTeamId: ft.id, valido: true },
-      include: { giocatore: true },
-      orderBy: { giocatore: { nome: "asc" } },
-    });
-    const rosaRecords = await prisma.rosaGiocatore.findMany({
-      where: { fantaTeamId: ft.id },
-    });
-    const rosaMap = {};
-    rosaRecords.forEach((r) => { rosaMap[r.giocatoreId] = r.categoria; });
-
-    const giocatori = contratti.map((c) => ({
-      id: c.giocatore.id,
-      nome: c.giocatore.nome,
-      ruolo: c.giocatore.ruolo,
-      squadra: c.giocatore.squadra,
-      valore: c.giocatore.valore ? +c.giocatore.valore : null,
-      categoria: rosaMap[c.giocatore.id] || "InRosa",
-    }));
-
-    return {
-      id: ft.id,
-      nome: ft.nome,
-      presidente: ft.user ? (ft.user.nickname || ft.user.email) : null,
-      giocatori,
-      countInRosa: giocatori.filter(g => g.categoria === "InRosa").length,
-      countFuoriRosa: giocatori.filter(g => g.categoria === "FuoriRosa").length,
-      countU21: giocatori.filter(g => g.categoria === "U21").length,
-    };
-  }));
-
-  res.render("admin/rose", {
-    teamsData,
-    stagione,
-    params: {
-      maxGiocatori: params.rosa_max_giocatori || 30,
-      maxFuoriRosa: params.rosa_max_fuorirosa || 5,
-      maxU21: params.rosa_max_under21 || 2,
-    },
-    currentUser: req.user,
-  });
+  if (!firstTeam) return res.redirect("/admin/pannello");
+  return res.redirect(`/admin/rosa/${firstTeam.id}`);
 }
 
 // ── GET /admin/rosa/:fantaTeamId ──────────────────────────────────────────────
