@@ -67,10 +67,18 @@ async function createNomination(req, res) {
       }
 
       // 3. Check user's nomination count for this auction (max, only PENDING)
+      // Se il team ha meno di 15 giocatori, il limite è almeno 3
+      const numGiocatori = await tx.contratto.findMany({
+        where:  { fantaTeamId: fantaTeam.id, valido: true },
+        select: { giocatoreId: true },
+        distinct: ['giocatoreId'],
+      }).then(r => r.length);
+      const effectiveMax = numGiocatori < 15 ? Math.max(maxPerAsta, 3) : maxPerAsta;
+
       const existingCount = await tx.nomination.count({
         where: { userId, auctionDate, status: 'PENDING' },
       });
-      if (existingCount >= maxPerAsta) {
+      if (existingCount >= effectiveMax) {
         throw Object.assign(new Error('MAX_NOMINATIONS_REACHED'), { status: 409, code: 'MAX_NOMINATIONS_REACHED' });
       }
 
@@ -115,21 +123,19 @@ async function createNomination(req, res) {
       },
     });
 
-    // Email a tutti gli altri presidenti attivi con team (rispetta notifEmail)
+    // Notifica consolidata: accumula le nomination della stessa sessione
+    // e invia un'unica email + banner dopo 45 s dall'ultima nomination.
     try {
-      const { sendNotifEmailToMany } = require('../services/email.service');
-      const altriPresidenti = await prisma.user.findMany({
-        where:  { isActive: true, id: { not: userId }, fantaTeam: { isNot: null } },
-        select: { id: true },
-      });
-      const altriIds = altriPresidenti.map(u => u.id);
+      const { scheduleNominationNotif } = require('../services/nomination-notifier.service');
       const nomTag = req.user.nickname || req.user.email.split('@')[0];
-      sendNotifEmailToMany(
-        altriIds,
-        `🎯 ${nomTag} ha nominato ${nomination.giocatore.nome}`,
-        `<p><strong>${nomTag}</strong> (${fantaTeam.nome}) ha nominato <strong>${nomination.giocatore.nome}</strong> per l'asta di questa settimana.</p>
-         <p>Vai alla <a href="/fanta/nominations">pagina nomination</a> per vedere tutti i giocatori in asta.</p>`
-      );
+      scheduleNominationNotif({
+        nominatorUserId: userId,
+        nominatorTag:    nomTag,
+        teamNome:        fantaTeam.nome,
+        auctionDate,
+        giocatoreNome:   nomination.giocatore.nome,
+        giocatoreRuolo:  nomination.giocatore.ruolo,
+      });
     } catch { /* fire-and-forget */ }
 
     return res.status(201).json({ ok: true, nomination });
@@ -165,7 +171,7 @@ async function showMieNominations(req, res) {
       },
       orderBy: [{ auctionDate: 'desc' }, { createdAt: 'asc' }],
     });
-    const { astaGiorno, oraChiusura } = await parametriService.getCalendarioNomination();
+    const { astaGiorno, oraChiusura, maxPerAsta } = await parametriService.getCalendarioNomination();
     const nextMonday  = getNextAstaDay(new Date(), astaGiorno);
     const windowOpen  = isNominationWindowOpen(new Date(), astaGiorno, oraChiusura);
     const isOfferOpen = isOfferWindowOpen(new Date(), astaGiorno, oraChiusura);
@@ -177,6 +183,18 @@ async function showMieNominations(req, res) {
         .toISOString().split('T')[0];
       return k === nextKey && n.userId === req.user.id && n.status === 'PENDING';
     });
+
+    // Calcola il limite nomination effettivo per l'utente corrente
+    // (se ha < 15 giocatori in rosa, può fare fino a 3 nomination)
+    let maxNominationsPerAsta = maxPerAsta;
+    if (req.user.fantaTeam) {
+      const numGiocatori = await prisma.contratto.findMany({
+        where:  { fantaTeamId: req.user.fantaTeam.id, valido: true },
+        select: { giocatoreId: true },
+        distinct: ['giocatoreId'],
+      }).then(r => r.length);
+      if (numGiocatori < 15) maxNominationsPerAsta = Math.max(maxPerAsta, 3);
+    }
 
     // Offer-phase data (only loaded when offer window is open)
     let nominationsForOffers = [];
@@ -407,6 +425,7 @@ async function showMieNominations(req, res) {
       nextMonday,
       windowOpen,
       mieNominations,
+      maxNominationsPerAsta,
       isOfferOpen,
       nominationsForOffers,
       offerte,
@@ -432,6 +451,7 @@ async function showMieNominations(req, res) {
       nextMonday:           getNextAstaDay(new Date(), 1),
       windowOpen:           false,
       mieNominations:       [],
+      maxNominationsPerAsta: 2,
       isOfferOpen:          false,
       nominationsForOffers: [],
       offerte:              [],
