@@ -48,9 +48,6 @@
   <div class="container">
     <div class="page-header">
       <h1>📋 Rosa: <%= fantaTeam.nome %></h1>
-      <a href="/admin/rosa" class="btn btn-sm" style="border:1.5px solid var(--gray-200);background:#fff;">
-        ← Rose
-      </a>
     </div>
 
     <% if (message) { %>
@@ -120,24 +117,46 @@
             </tr>
           </thead>
           <tbody>
-            <% giocatori.forEach(function(g) { %>
-            <tr>
-              <td><strong><%= g.nome %></strong></td>
-              <td><%= g.ruolo %></td>
-              <td><%= g.squadra || '—' %></td>
-              <td><%= g.eta || '—' %></td>
-              <td><%= g.valore ? g.valore.toFixed(2) : '—' %></td>
-              <td>
-                <span class="badge-cat badge-<%= g.categoria %> view-mode-cell">
-                  <%= g.categoria === 'InRosa' ? 'In Rosa' : g.categoria === 'FuoriRosa' ? 'Fuori Rosa' : 'U21' %>
-                </span>
-                <select name="categorie[<%= g.id %>]" class="edit-mode-cell" style="display:none;">
-                  <option value="InRosa" <%= g.categoria === 'InRosa' ? 'selected' : '' %>>In Rosa</option>
-                  <option value="FuoriRosa" <%= g.categoria === 'FuoriRosa' ? 'selected' : '' %>>Fuori Rosa</option>
-                  <option value="U21" <%= g.categoria === 'U21' ? 'selected' : '' %>>U21</option>
-                </select>
-              </td>
-            </tr>
+            <%
+              const ruoloOrd = { P:0, D:1, C:2, A:3 };
+              const byNome = (a,b) => a.nome.localeCompare(b.nome,'it');
+              const blocchi = [
+                { label: '🧤 Portieri in rosa',        list: giocatori.filter(g=>g.categoria==='InRosa'&&g.ruolo==='P').sort(byNome) },
+                { label: '🛡 Difensori in rosa',        list: giocatori.filter(g=>g.categoria==='InRosa'&&g.ruolo==='D').sort(byNome) },
+                { label: '⚙️ Centrocampisti in rosa',  list: giocatori.filter(g=>g.categoria==='InRosa'&&g.ruolo==='C').sort(byNome) },
+                { label: '⚽ Attaccanti in rosa',       list: giocatori.filter(g=>g.categoria==='InRosa'&&g.ruolo==='A').sort(byNome) },
+                { label: '📦 Fuori Rosa',               list: giocatori.filter(g=>g.categoria==='FuoriRosa').sort((a,b)=>(ruoloOrd[a.ruolo]??9)-(ruoloOrd[b.ruolo]??9)||byNome(a,b)) },
+                { label: '🌱 Under 21',                 list: giocatori.filter(g=>g.categoria==='U21').sort((a,b)=>(ruoloOrd[a.ruolo]??9)-(ruoloOrd[b.ruolo]??9)||byNome(a,b)) },
+              ];
+            %>
+            <% blocchi.forEach(function(blocco) { %>
+              <% if (blocco.list.length > 0) { %>
+              <tr>
+                <td colspan="6" style="background:#f0fdf4;font-size:.72rem;font-weight:800;text-transform:uppercase;
+                  letter-spacing:.07em;color:var(--green-dark);padding:7px 12px;border-bottom:2px solid var(--gray-200);">
+                  <%= blocco.label %> &nbsp;<span style="font-weight:400;color:var(--gray-500);">(<%= blocco.list.length %>)</span>
+                </td>
+              </tr>
+              <% blocco.list.forEach(function(g) { %>
+              <tr>
+                <td><strong><%= g.nome %></strong></td>
+                <td><%= g.ruolo %></td>
+                <td><%= g.squadra || '—' %></td>
+                <td><%= g.eta || '—' %></td>
+                <td><%= g.valore ? g.valore.toFixed(2) : '—' %></td>
+                <td>
+                  <span class="badge-cat badge-<%= g.categoria %> view-mode-cell">
+                    <%= g.categoria === 'InRosa' ? 'In Rosa' : g.categoria === 'FuoriRosa' ? 'Fuori Rosa' : 'U21' %>
+                  </span>
+                  <select name="categorie[<%= g.id %>]" class="edit-mode-cell" style="display:none;">
+                    <option value="InRosa" <%= g.categoria === 'InRosa' ? 'selected' : '' %>>In Rosa</option>
+                    <option value="FuoriRosa" <%= g.categoria === 'FuoriRosa' ? 'selected' : '' %>>Fuori Rosa</option>
+                    <option value="U21" <%= g.categoria === 'U21' ? 'selected' : '' %>>U21</option>
+                  </select>
+                </td>
+              </tr>
+              <% }) %>
+              <% } %>
             <% }) %>
           </tbody>
         </table>
