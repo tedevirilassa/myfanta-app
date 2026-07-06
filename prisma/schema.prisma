@@ -397,6 +397,45 @@ model PropostaContrattoAsta {
   @@map("proposte_contratto_asta")
 }
 
+// ─── Snapshot Finanziari ──────────────────────────────────────────────────────
+// Fotografie periodiche della situazione finanziaria di tutti i team.
+// Usate per statistiche storiche e dashboard di tendenza.
+
+model SnapshotFinanziario {
+  id        Int                       @id @default(autoincrement())
+  stagione  String                    // es. "2025/26", "2026/27"
+  label     String?                   // etichetta libera, es. "Pre Fine Stagione"
+  trigger   String                    // codice evento: "manuale", "premi_classifica", "fine_stagione", ...
+  note      String?
+  adminId   Int?
+  createdAt DateTime                  @default(now())
+  righe     SnapshotFinanziarioRiga[]
+
+  @@index([stagione])
+  @@index([trigger])
+  @@map("snapshot_sf")
+}
+
+model SnapshotFinanziarioRiga {
+  id                 Int                 @id @default(autoincrement())
+  snapshotId         Int
+  snapshot           SnapshotFinanziario @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+  sfId               Int?                // ID della SituazioneFinanziaria al momento dello snapshot
+  fantaTeamId        Int?
+  nomePresidente     String
+  crediti            Decimal             @db.Decimal(10, 2)
+  valoreRose         Decimal             @db.Decimal(10, 2)
+  patrimonio         Decimal             @db.Decimal(10, 2)
+  stipendi           Decimal             @db.Decimal(10, 2)
+  montePrestiti      Decimal             @db.Decimal(10, 2)
+  giocatoriTesserati Int
+  etaMedia           Decimal             @db.Decimal(5, 2)
+  ultimoPlusMinus    Decimal             @db.Decimal(10, 2)
+
+  @@index([snapshotId])
+  @@map("snapshot_sf_righe")
+}
+
 // ─── Notifiche Banner ──────────────────────────────────────────────────────────
 // Messaggi persistenti mostrati nel dropdown 🔔 del nav fino alla lettura.
 

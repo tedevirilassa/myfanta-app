@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <%- include('../partials/head', { title: 'Dettaglio Snapshot #' + snapshot.id }) %>
+  <style>
+    .snap-meta {
+      display: flex; flex-wrap: wrap; gap: 16px; margin-bottom: 24px;
+      background: #f8fdf9; border: 1.5px solid var(--gray-200); border-radius: 10px;
+      padding: 16px 20px;
+    }
+    .snap-meta-item { display: flex; flex-direction: column; gap: 2px; }
+    .snap-meta-item .lbl { font-size: .72rem; font-weight: 700; color: var(--gray-400); text-transform: uppercase; letter-spacing: .05em; }
+    .snap-meta-item .val { font-size: .9rem; font-weight: 600; color: var(--gray-700); }
+
+    .snap-table { width: 100%; border-collapse: collapse; font-size: .83rem; }
+    .snap-table th {
+      background: #f0fdf4; color: var(--gray-600); font-weight: 700;
+      text-transform: uppercase; font-size: .72rem; letter-spacing: .05em;
+      padding: 9px 12px; border-bottom: 2px solid var(--gray-200); text-align: left;
+    }
+    .snap-table th.num, .snap-table td.num { text-align: right; }
+    .snap-table td {
+      padding: 9px 12px; border-bottom: 1px solid var(--gray-200);
+      vertical-align: middle;
+    }
+    .snap-table tr:last-child td { border-bottom: none; }
+    .snap-table tr:hover td { background: #f7fefb; }
+    .pos { font-weight: 700; color: var(--gray-400); font-size: .78rem; }
+    .pos-1 { color: #d97706; }
+    .pos-2 { color: #64748b; }
+    .pos-3 { color: #92400e; }
+    .pres-name { font-weight: 700; }
+    .num-val { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body>
+  <%- include('../partials/nav') %>
+  <%- include('./_tabs') %>
+
+  <div class="container">
+    <div class="page-header">
+      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+        <a href="/admin/snapshots-finanziari" style="color:var(--green-mid);font-size:.85rem;text-decoration:none;">← Snapshot</a>
+        <h1>📸 Snapshot #<%= snapshot.id %></h1>
+      </div>
+    </div>
+
+    <%/* ── Metadati ──────────────────────────────────── */%>
+    <div class="snap-meta">
+      <div class="snap-meta-item">
+        <span class="lbl">Stagione</span>
+        <span class="val"><%= snapshot.stagione %></span>
+      </div>
+      <div class="snap-meta-item">
+        <span class="lbl">Trigger</span>
+        <span class="val"><%= snapshot.trigger %></span>
+      </div>
+      <% if (snapshot.label) { %>
+      <div class="snap-meta-item">
+        <span class="lbl">Etichetta</span>
+        <span class="val"><%= snapshot.label %></span>
+      </div>
+      <% } %>
+      <% if (snapshot.note) { %>
+      <div class="snap-meta-item">
+        <span class="lbl">Note</span>
+        <span class="val" style="font-style:italic;font-weight:400;"><%= snapshot.note %></span>
+      </div>
+      <% } %>
+      <div class="snap-meta-item">
+        <span class="lbl">Data</span>
+        <span class="val">
+          <%= new Date(snapshot.createdAt).toLocaleString('it-IT', { day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' }) %>
+        </span>
+      </div>
+      <div class="snap-meta-item">
+        <span class="lbl">Team</span>
+        <span class="val"><%= snapshot.righe.length %></span>
+      </div>
+    </div>
+
+    <%/* ── Tabella righe ─────────────────────────────── */%>
+    <div class="card" style="padding:0;overflow-x:auto;">
+      <table class="snap-table">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Presidente</th>
+            <th class="num">Crediti</th>
+            <th class="num">Valore Rosa</th>
+            <th class="num">Patrimonio</th>
+            <th class="num">Stipendi</th>
+            <th class="num">Prestiti</th>
+            <th class="num">Giocatori</th>
+            <th class="num">Età media</th>
+            <th class="num">+/−</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% snapshot.righe.forEach(function(r, idx) { %>
+          <%
+            const pos = idx + 1;
+            const posCls = pos === 1 ? 'pos pos-1' : pos === 2 ? 'pos pos-2' : pos === 3 ? 'pos pos-3' : 'pos';
+          %>
+          <tr>
+            <td><span class="<%= posCls %>"><%= pos %></span></td>
+            <td><span class="pres-name"><%= r.nomePresidente %></span></td>
+            <td class="num num-val"><%= parseFloat(r.crediti).toFixed(2) %></td>
+            <td class="num num-val"><%= parseFloat(r.valoreRose).toFixed(2) %></td>
+            <td class="num num-val"><strong><%= parseFloat(r.patrimonio).toFixed(2) %></strong></td>
+            <td class="num num-val"><%= parseFloat(r.stipendi).toFixed(2) %></td>
+            <td class="num num-val"><%= parseFloat(r.montePrestiti).toFixed(2) %></td>
+            <td class="num"><%= r.giocatoriTesserati %></td>
+            <td class="num num-val"><%= parseFloat(r.etaMedia).toFixed(1) %></td>
+            <td class="num num-val" style="<%= parseFloat(r.ultimoPlusMinus) >= 0 ? 'color:#166534' : 'color:#991b1b' %>">
+              <%= parseFloat(r.ultimoPlusMinus) >= 0 ? '+' : '' %><%= parseFloat(r.ultimoPlusMinus).toFixed(2) %>
+            </td>
+          </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</body>
+</html>
