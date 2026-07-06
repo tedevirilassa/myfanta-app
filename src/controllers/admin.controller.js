@@ -702,16 +702,6 @@ async function importTransfermarkt(req, res) {
     console.error('[importTM] Errore auto-inattivazione:', autoErr.message);
   }
 
-  // Aggiorna il foglio Google Sheets "TutteLeQuotazioni" con i dati appena importati.
-  // Fire-and-forget: non blocca la risposta; l'errore viene solo loggato se le
-  // credenziali SA non sono configurate.
-  if (process.env.GOOGLE_SA_KEY_JSON || process.env.GOOGLE_SA_KEY_FILE) {
-    const { writeQuotazioniToSheet } = require('../services/sheets-write.service');
-    writeQuotazioniToSheet()
-      .then(r => console.log(`[importTM] Foglio TutteLeQuotazioni aggiornato: ${r.righe} righe`))
-      .catch(e => console.error('[importTM] Errore aggiornamento foglio:', e.message));
-  }
-
   res.json(stats);
 }
 
@@ -1298,22 +1288,7 @@ async function checkScrapingOggi(req, res) {
   res.json({ squadre: squadre.sort() });
 }
 
-// ── POST /admin/sync-transfermarkt/write-quotazioni ──────────────────────────
-// Scrive l'ultima quotazione di tutti i giocatori attivi sul foglio
-// Google Sheets "TutteLeQuotazioni". Richiede GOOGLE_SA_KEY_JSON o
-// GOOGLE_SA_KEY_FILE configurati in .env.
-async function writeQuotazioniToSheet(req, res) {
-  try {
-    const { writeQuotazioniToSheet: _write } = require('../services/sheets-write.service');
-    const result = await _write();
-    res.json({ ok: true, righe: result.righe });
-  } catch (err) {
-    console.error('[writeQuotazioniToSheet]', err.message);
-    res.status(500).json({ ok: false, error: err.message });
-  }
-}
-
-module.exports = { listUsers, toggleActive, resetPassword, showInvite, inviteUser, showEditProfile, saveEditProfile, showPannello, inlineEditUser, runSeedGiocatori, showNuovoContratto, saveNuovoContratto, listContrattiRiepilogo, saveEditContratto, annullaContratto, listLog, rollbackLog, changeRole, createGiocatore, updateGiocatore, deleteGiocatore, deleteUser, assignFantaTeam, listSituazioneFinanziaria, assignFantaTeamToSituazione, adjustCrediti, saveUserFields, listParametri, saveParametro, saveSerieATeams, addSerieATeam, removeSerieATeam, initRuoliTM, listRosa, showRosa, saveRosa, syncQuotazioni, showSyncTransfermarkt, checkScrapingOggi, runScrapeTransfermarkt, importTransfermarkt, writeQuotazioniToSheet, showPremi, savePremi, showPremiCombinati, showPremiClassifica, savePremiClassifica, showRealignRuoli, applyRealignRuoli, listSvincoliInattivi, approveSvincoliInattivi, startImpersonate, stopImpersonate, showCalendarioAzioni, saveCalendarioDate, saveNominationCalendario };
+module.exports = { listUsers, toggleActive, resetPassword, showInvite, inviteUser, showEditProfile, saveEditProfile, showPannello, inlineEditUser, runSeedGiocatori, showNuovoContratto, saveNuovoContratto, listContrattiRiepilogo, saveEditContratto, annullaContratto, listLog, rollbackLog, changeRole, createGiocatore, updateGiocatore, deleteGiocatore, deleteUser, assignFantaTeam, listSituazioneFinanziaria, assignFantaTeamToSituazione, adjustCrediti, saveUserFields, listParametri, saveParametro, saveSerieATeams, addSerieATeam, removeSerieATeam, initRuoliTM, listRosa, showRosa, saveRosa, syncQuotazioni, showSyncTransfermarkt, checkScrapingOggi, runScrapeTransfermarkt, importTransfermarkt, showPremi, savePremi, showPremiCombinati, showPremiClassifica, savePremiClassifica, showRealignRuoli, applyRealignRuoli, listSvincoliInattivi, approveSvincoliInattivi, startImpersonate, stopImpersonate, showCalendarioAzioni, saveCalendarioDate, saveNominationCalendario };
 
 // ── POST /admin/users/:id/impersonate ─────────────────────────────────────
 // Genera un JWT in cui `sub` = utente target e `impersonator` = admin reale.

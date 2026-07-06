@@ -187,7 +187,6 @@
     <div id="phase-done" style="display:none;">
       <hr class="section-sep">
       <div class="alert alert-success" id="done-msg"></div>
-      <div id="sheets-write-msg" style="margin-top:8px;font-size:.82rem;color:var(--green-dark);"></div>
       <button id="btn-restart" class="btn btn-sm" style="background:var(--gray-200);color:var(--gray-700);margin-top:12px;">
         ↺ Nuovo scraping
       </button>
@@ -503,8 +502,6 @@
             ? `<br><span style="color:#b45309;">⚠ Auto-inattivati <strong>${data.autoInattivati}</strong> giocatori: scraping completo di tutte le squadre Serie A rilevato negli ultimi 2 giorni.</span>`
             : '');
 
-        // Aggiorna automaticamente il foglio Sheets (se le credenziali SA sono presenti)
-        _writeQuotazioniToSheet();
       } catch (err) {
         alert('Errore importazione: ' + err.message);
       } finally {
@@ -512,18 +509,6 @@
         impSpinner.style.display = 'none';
       }
     });
-
-    // ── Scrittura foglio TutteLeQuotazioni ────────────────────────────────
-    async function _writeQuotazioniToSheet() {
-      try {
-        const resp = await fetch('/admin/sync-transfermarkt/write-quotazioni', { method: 'POST' });
-        const data = await resp.json();
-        if (data.ok) {
-          const extra = document.getElementById('sheets-write-msg');
-          if (extra) extra.innerHTML = `📊 Foglio <em>TutteLeQuotazioni</em> aggiornato (${data.righe} righe).`;
-        }
-      } catch { /* credenziali SA non configurate: silenzio */ }
-    }
   })();
   </script>
 </body>
