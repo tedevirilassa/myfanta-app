@@ -397,8 +397,31 @@ model PropostaContrattoAsta {
   @@map("proposte_contratto_asta")
 }
 
+// ─── Prelazioni (diritto di riscatto giocatori rientrati) ────────────────────
+// Quando un giocatore che aveva lasciato la Serie A vi ritorna durante una
+// finestra di mercato, il presidente che deteneva un contratto ancora valido
+// ottiene 7 giorni di prelazione esclusiva: nessun altro può nominare il
+// giocatore fino alla scadenza o all'esercizio del diritto.
+//
+// stato: PENDING → in corso | ESERCITATA → presidente ha nominato/acquisito
+//        DECADUTA → scaduta senza esercizio
+
+model Prelazione {
+  id               Int      @id @default(autoincrement())
+  giocatoreId      Int
+  fantaTeamId      Int
+  userId           Int
+  contrattoPrecId  Int?                  // contratto precedente che è decaduto
+  scadenzaAt       DateTime              // createdAt + 7 giorni
+  stato            String   @default("PENDING") // PENDING | ESERCITATA | DECADUTA
+  createdAt        DateTime @default(now())
+
+  @@index([giocatoreId, stato])
+  @@index([userId, stato])
+  @@map("prelazioni")
+}
+
 // ─── Snapshot Finanziari ──────────────────────────────────────────────────────
-// Fotografie periodiche della situazione finanziaria di tutti i team.
 // Usate per statistiche storiche e dashboard di tendenza.
 
 model SnapshotFinanziario {
