@@ -17,6 +17,10 @@ const server = app.listen(PORT, () => {
   // Step 2B: solo esecuzione manuale via admin (POST /admin/fine-stagione/step/2b/esegui|esegui-auto).
   // Cron automatico disabilitato per volontà del cliente — il pagamento degli stipendi
   // pluriennali deve essere sempre avviato consapevolmente da un admin.
+
+  // Riepilogo nomination: email automatica 1 minuto dopo la chiusura delle nomination.
+  const { scheduleRiepilogoNomination } = require('./jobs/riepilogo-nomination.job');
+  scheduleRiepilogoNomination();
 });
 
 server.on("close", () => console.log(`⚠️  [pid=${process.pid}] server CLOSED`));

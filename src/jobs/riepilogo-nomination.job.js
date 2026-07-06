@@ -1,0 +1,171 @@
+// src/jobs/riepilogo-nomination.job.js
+// Invia un'email riepilogativa a tutti i presidenti 1 minuto dopo la chiusura
+// delle nomination (astaGiorno alle oraChiusura:01).
+// Email: lista giocatori nominati (ruolo, età, quotazione TM) + reminder offerta.
+//
+// Idempotenza: parametro DB `riepilogo_nomination_ultimo_invio` = ISO date
+// dell'asta processata. Non invia una seconda volta per la stessa asta.
+'use strict';
+
+const cron            = require('node-cron');
+const prisma          = require('../lib/prisma');
+const parametriService = require('../services/parametri.service');
+const { sendNotifEmailToMany } = require('../services/email.service');
+
+const PARAM_KEY = 'riepilogo_nomination_ultimo_invio';
+
+// Costruisce l'URL assoluto dell'app (usa APP_URL se definito, altrimenti LAN)
+function _appUrl() {
+  if (process.env.APP_URL) return process.env.APP_URL.replace(/\/$/, '');
+  const host = process.env.HOST && process.env.HOST !== 'localhost'
+    ? process.env.HOST
+    : '192.168.1.78'; // IP LAN del fantaserver — fallback
+  const port = process.env.PORT || 3000;
+  return `http://${host}:${port}`;
+}
+
+// Nomi italiani dei giorni della settimana (0=dom)
+const GIORNI_IT = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
+
+async function _run() {
+  try {
+    const params = await parametriService.getCalendarioNomination();
+    const { astaGiorno, oraChiusura } = params;
+
+    const now  = new Date();
+    const day  = now.getDay();
+    const hour = now.getHours();
+    const min  = now.getMinutes();
+
+    // Controlla se siamo esattamente 1 minuto dopo la chiusura nomination
+    if (day !== astaGiorno || hour !== oraChiusura || min !== 1) return;
+
+    // Calcola la data dell'asta corrente (astaGiorno a noon UTC)
+    const auctionDate = new Date(Date.UTC(
+      now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0, 0,
+    ));
+    const auctionKey = auctionDate.toISOString().split('T')[0]; // YYYY-MM-DD
+
+    // Idempotenza: non inviare se già processato per questa asta
+    const ultimoInvio = await prisma.parametro.findUnique({ where: { chiave: PARAM_KEY } });
+    if (ultimoInvio?.valore === auctionKey) {
+      console.log('[riepilogo-nom] Email già inviata per', auctionKey);
+      return;
+    }
+
+    // Carica le nomination PENDING per questa asta (escludi CANCELLED)
+    const nominations = await prisma.nomination.findMany({
+      where:   { auctionDate, status: { not: 'CANCELLED' } },
+      include: {
+        giocatore: {
+          select: {
+            id: true, nome: true, ruolo: true, ruoloEsteso: true,
+            squadra: true, eta: true,
+            quotazioni: { orderBy: { createdAt: 'desc' }, take: 1, select: { valore: true } },
+          },
+        },
+        user: { select: { nickname: true, email: true, fantaTeam: { select: { nome: true } } } },
+      },
+      orderBy: [{ giocatore: { ruolo: 'asc' } }, { giocatore: { nome: 'asc' } }],
+    });
+
+    if (!nominations.length) {
+      console.log('[riepilogo-nom] Nessuna nomination per', auctionKey, '— email non inviata');
+      await _saveIdempotenza(auctionKey);
+      return;
+    }
+
+    // Calcola giorno e ora scadenza offerte (offertaGiorno = giorno dopo l'asta)
+    const offertaGiorno = (astaGiorno + 1) % 7;
+    const scadenzaOfferte = `${GIORNI_IT[offertaGiorno]} alle ore ${String(oraChiusura).padStart(2, '0')}:00`;
+
+    // Costruisce la tabella HTML
+    const righeTabella = nominations.map(n => {
+      const g    = n.giocatore;
+      const quot = g.quotazioni[0]?.valore != null ? `€ ${Number(g.quotazioni[0].valore).toFixed(2)} M` : '—';
+      const eta  = g.eta != null ? g.eta : '—';
+      const nomTag = n.user?.nickname || n.user?.email?.split('@')[0] || '?';
+      return `
+        <tr>
+          <td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;font-weight:600;">${g.nome}</td>
+          <td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;">${g.ruoloEsteso || g.ruolo}</td>
+          <td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;text-align:center;">${g.ruolo}</td>
+          <td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;">${g.squadra || '—'}</td>
+          <td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;text-align:center;">${eta}</td>
+          <td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;text-align:right;font-variant-numeric:tabular-nums;">${quot}</td>
+          <td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;color:#6b7280;font-size:.85em;">${nomTag}</td>
+        </tr>`;
+    }).join('');
+
+    const appUrl = _appUrl();
+
+    const htmlContent = `
+      <p>Le nomination per l'asta di questa settimana sono chiuse.</p>
+      <p>Di seguito la lista dei <strong>${nominations.length} giocatori</strong> in asta:</p>
+
+      <table style="width:100%;border-collapse:collapse;font-size:.9rem;margin:16px 0;">
+        <thead>
+          <tr style="background:#1a3a2a;color:#fff;">
+            <th style="padding:9px 12px;text-align:left;">Giocatore</th>
+            <th style="padding:9px 12px;text-align:left;">Ruolo Esteso</th>
+            <th style="padding:9px 12px;text-align:center;">R</th>
+            <th style="padding:9px 12px;text-align:left;">Squadra</th>
+            <th style="padding:9px 12px;text-align:center;">Età</th>
+            <th style="padding:9px 12px;text-align:right;">Quot. TM</th>
+            <th style="padding:9px 12px;text-align:left;">Nominato da</th>
+          </tr>
+        </thead>
+        <tbody>${righeTabella}</tbody>
+      </table>
+
+      <p style="background:#fef9c3;border-left:4px solid #d97706;padding:12px 16px;border-radius:4px;margin:20px 0;">
+        ⏰ <strong>Ricorda:</strong> devi inviare la tua offerta entro
+        <strong>${scadenzaOfferte}</strong>.
+      </p>
+
+      <p>
+        <a href="${appUrl}/fanta/nominations"
+           style="display:inline-block;padding:11px 24px;background:#1a3a2a;color:#fff;
+                  border-radius:8px;text-decoration:none;font-weight:700;">
+          🎯 Vai alle Nomination &amp; Offerte
+        </a>
+      </p>
+    `;
+
+    const subject = `🎯 Nomination chiuse — ${nominations.length} giocatori in asta · Offerte entro ${scadenzaOfferte}`;
+
+    // Invia a tutti i presidenti attivi con team (rispetta notifEmail)
+    const tuttiPresidenti = await prisma.user.findMany({
+      where:  { isActive: true, fantaTeam: { isNot: null } },
+      select: { id: true },
+    });
+    const ids = tuttiPresidenti.map(u => u.id);
+    await sendNotifEmailToMany(ids, subject, htmlContent);
+
+    await _saveIdempotenza(auctionKey);
+    console.log(`[riepilogo-nom] Email inviata per ${auctionKey}: ${nominations.length} nomination, ${ids.length} presidenti`);
+
+  } catch (err) {
+    console.error('[riepilogo-nom] Errore:', err.message);
+  }
+}
+
+async function _saveIdempotenza(auctionKey) {
+  await prisma.parametro.upsert({
+    where:  { chiave: PARAM_KEY },
+    update: { valore: auctionKey },
+    create: { chiave: PARAM_KEY, valore: auctionKey, descrizione: 'Data ultima asta per cui è stato inviato il riepilogo nomination' },
+  });
+  parametriService.invalidateCache();
+}
+
+/**
+ * Registra il cron job (chiamato una sola volta da server.js).
+ */
+function scheduleRiepilogoNomination() {
+  // Controlla ogni minuto
+  cron.schedule('* * * * *', _run, { timezone: 'Europe/Rome' });
+  console.log('[riepilogo-nom] Job registrato (ogni minuto, Europe/Rome)');
+}
+
+module.exports = { scheduleRiepilogoNomination };
