@@ -547,4 +547,79 @@ async function annullaNomination(req, res) {
   }
 }
 
-module.exports = { createNomination, showMieNominations, annullaNomination };
+// ── DELETE /api/nominations/:id  (presidente ritira la propria nomination) ───
+// Permette al presidente di cancellare una propria nomination PENDING durante
+// la finestra di nomination aperta. Ripristina la disponibilità del giocatore.
+async function ritiraNomination(req, res) {
+  const nomId = parseInt(req.params.id, 10);
+  const userId = req.user.id;
+
+  if (isNaN(nomId)) {
+    return res.status(400).json({ error: 'INVALID_INPUT', message: 'ID non valido.' });
+  }
+
+  const { astaGiorno, oraChiusura } = await parametriService.getCalendarioNomination();
+  if (!isNominationWindowOpen(new Date(), astaGiorno, oraChiusura)) {
+    return res.status(409).json({ error: 'WINDOW_CLOSED', message: 'Finestra nomination chiusa: non puoi più ritirare nomination.' });
+  }
+
+  let nomination = null;
+  try {
+    await prisma.$transaction(async (tx) => {
+      nomination = await tx.nomination.findUnique({ where: { id: nomId } });
+      if (!nomination) throw Object.assign(new Error('Nomination non trovata.'), { status: 404 });
+      if (nomination.userId !== userId) throw Object.assign(new Error('Non puoi ritirare nomination di altri presidenti.'), { status: 403 });
+      if (nomination.status !== 'PENDING') throw Object.assign(new Error('Nomination non modificabile.'), { status: 409 });
+
+      await tx.nomination.update({ where: { id: nomId }, data: { status: 'CANCELLED' } });
+      await tx.giocatore.update({ where: { id: nomination.giocatoreId }, data: { availability: 'available' } });
+    }, { timeout: 10000 });
+
+    await logAction({
+      azione: 'DELETE', entita: 'nomination', entitaId: nomId,
+      adminId: userId,
+      dettaglio: { motivo: 'ritirata dal presidente', giocatoreId: nomination.giocatoreId, auctionDate: nomination.auctionDate },
+    });
+
+    return res.json({ ok: true });
+  } catch (err) {
+    return res.status(err.status || 500).json({ error: 'ERROR', message: err.message });
+  }
+}
+
+// ── POST /api/nominations/invia ───────────────────────────────────────────────
+// Il presidente conferma la lista definitiva: invia subito la notifica
+// agli altri presidenti (bypassa il debounce del notifier).
+async function inviaRiepilogoNominations(req, res) {
+  const userId = req.user.id;
+  const fantaTeam = req.user.fantaTeam;
+  if (!fantaTeam) return res.status(403).json({ error: 'NO_TEAM', message: 'Nessun team associato.' });
+
+  const { astaGiorno } = await parametriService.getCalendarioNomination();
+  const auctionDate = getNextAstaDay(new Date(), astaGiorno);
+
+  const mieNoms = await prisma.nomination.findMany({
+    where: { userId, auctionDate, status: 'PENDING' },
+    include: { giocatore: { select: { nome: true, ruolo: true } } },
+  });
+
+  if (!mieNoms.length) {
+    return res.status(400).json({ error: 'NO_NOMINATIONS', message: 'Nessuna nomination da inviare.' });
+  }
+
+  try {
+    const { flushNominationNotif } = require('../services/nomination-notifier.service');
+    const nomTag = req.user.nickname || req.user.email.split('@')[0];
+    await flushNominationNotif({
+      nominatorUserId: userId,
+      nominatorTag:    nomTag,
+      teamNome:        fantaTeam.nome,
+      auctionDate,
+      nominations:     mieNoms.map(n => ({ nome: n.giocatore.nome, ruolo: n.giocatore.ruolo })),
+    });
+  } catch { /* non blocca */ }
+
+  return res.json({ ok: true, count: mieNoms.length });
+}
+
+module.exports = { createNomination, showMieNominations, annullaNomination, ritiraNomination, inviaRiepilogoNominations };
