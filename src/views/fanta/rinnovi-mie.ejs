@@ -53,10 +53,21 @@
     <% if (error)   { %><div class="alert alert-error">❌ <%= error %></div><% } %>
     <% if (message) { %><div class="alert alert-success">✔ <%= message %></div><% } %>
 
+    <% if (rinnoviFrozen) { %>
+      <div class="alert" style="background:#fef3c7;border-left:4px solid #d97706;color:#92400e;margin-bottom:20px;">
+        🔒 <strong>Rinnovi bloccati.</strong>
+        Le proposte di rinnovo sono disponibili solo durante le finestre di mercato estivo e invernale.
+        Puoi consultare i contratti in scadenza ma non puoi creare né modificare proposte.
+      </div>
+    <% } %>
+
     <% if (!team) { %>
       <div class="alert alert-info">Nessun FantaTeam collegato al tuo utente. Contatta l'admin.</div>
     <% } else { %>
 
+    <% if (rinnoviFrozen) { %>
+    <div style="pointer-events:none;opacity:.55;user-select:none;">
+    <% } %>
     <div class="rinnovi-grid">
       <div>
         <!-- ── Contratti disponibili per rinnovo ── -->
@@ -152,6 +163,7 @@
     </div>
     <% } %>
   </div>
+  <% if (rinnoviFrozen) { %></div><% } %>
 
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"></script>
   <script>

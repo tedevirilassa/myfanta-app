@@ -5,6 +5,48 @@ const { logAction } = require("../services/log.service");
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
+/** Controlla se `oggi` cade nell'intervallo [inizioStr, fineStr] (formato GG-MM). */
+function _inFinestra(oggi, inizioStr, fineStr) {
+  const [giI, meI] = inizioStr.split('-').map(Number);
+  const [giF, meF] = fineStr.split('-').map(Number);
+  const n  = (oggi.getMonth() + 1) * 100 + oggi.getDate();
+  const nI = meI * 100 + giI;
+  const nF = meF * 100 + giF;
+  if (nI <= nF) return n >= nI && n <= nF;
+  return n >= nI || n <= nF;
+}
+
+/**
+ * Controlla se le proposte di rinnovo sono bloccate.
+ * Sono consentite solo durante il mercato estivo o invernale.
+ */
+function calcolaRinnoviFrozen(params) {
+  const oggi = new Date();
+  const isInEstivo    = _inFinestra(oggi, params.mercato_estivo_inizio    || '01-07', params.mercato_estivo_fine    || '15-09');
+  const isInInvernale = _inFinestra(oggi, params.mercato_invernale_inizio || '01-01', params.mercato_invernale_fine || '15-02');
+  return !isInEstivo && !isInInvernale;
+}
+
+/**
+ * Chiave parametro per il dismissal della notifica rinnovi per un utente.
+ */
+function _dismissKey(userId) { return `notif_rinnovi_vista_${userId}`; }
+
+/**
+ * Salva il timestamp di dismissal della notifica rinnovi per l'utente.
+ * Da chiamare quando l'utente visita la pagina rinnovi.
+ */
+async function segnaRinnoviVisti(userId) {
+  const key   = _dismissKey(userId);
+  const value = new Date().toISOString();
+  await prisma.parametro.upsert({
+    where:  { chiave: key },
+    update: { valore: value },
+    create: { chiave: key, valore: value, descrizione: `Ultimo accesso pagina rinnovi utente ${userId}` },
+  }).catch(() => {}); // silenzioso: non blocca il rendering
+  parametriService.invalidateCache();
+}
+
 function stagioneCorrente(params) {
   const stagioneInizio = params.stagione_inizio || "01-07";
   const meseInizio = parseInt(stagioneInizio.split("-")[1], 10) || 7;
@@ -99,13 +141,17 @@ async function showMieProposte(req, res) {
   const sCorrente = stagioneCorrente(params);
   const sTarget = stagioneSuccessiva(sCorrente.stagione);
   const team = await findUserTeam(req.user.id);
+  const rinnoviFrozen = calcolaRinnoviFrozen(params);
+
+  // Segna la notifica "rinnovi" come vista (dismiss) — fire-and-forget
+  segnaRinnoviVisti(req.user.id);
 
   if (!team) {
     return res.render("fanta/rinnovi-mie", {
       currentUser: req.user, team: null, sCorrente, sTarget,
       contrattiInScadenza: [], propostePendenti: [], salaryCap: 0,
       error: "Nessun FantaTeam collegato al tuo utente.", message: null,
-      params,
+      params, rinnoviFrozen,
     });
   }
 
@@ -130,6 +176,7 @@ async function showMieProposte(req, res) {
     team, sCorrente, sTarget, salaryCap, params,
     contrattiInScadenza, contrattiDisponibili,
     proposte: propostaSim,
+    rinnoviFrozen,
     error: req.query.error ? decodeURIComponent(req.query.error) : null,
     message: req.query.saved === "1" ? "Proposta salvata."
            : req.query.deleted === "1" ? "Proposta rimossa."
@@ -142,8 +189,10 @@ async function showMieProposte(req, res) {
 // L'ingaggio NON è contrattabile: viene sempre calcolato server-side come
 // stipendio_percentuale (default 10%) della quotazione corrente del giocatore.
 async function createProposta(req, res) {
-  const { contrattoId, nuovaDurata } = req.body;
   const params = await parametriService.getAll();
+  if (calcolaRinnoviFrozen(params)) {
+    return res.redirect("/fanta/rinnovi?error=" + encodeURIComponent("Le proposte di rinnovo sono bloccate fuori dalle finestre di mercato."));
+  }
   const sCorrente = stagioneCorrente(params);
   const sTarget = stagioneSuccessiva(sCorrente.stagione);
   const team = await findUserTeam(req.user.id);
@@ -218,6 +267,10 @@ async function createProposta(req, res) {
 
 // DELETE /fanta/rinnovi/proposte/:id
 async function deleteProposta(req, res) {
+  const params = await parametriService.getAll();
+  if (calcolaRinnoviFrozen(params)) {
+    return res.redirect("/fanta/rinnovi?error=" + encodeURIComponent("Le proposte di rinnovo sono bloccate fuori dalle finestre di mercato."));
+  }
   const id = parseInt(req.params.id, 10);
   const team = await findUserTeam(req.user.id);
   if (!team) return res.redirect("/fanta/rinnovi?error=" + encodeURIComponent("Team non trovato."));

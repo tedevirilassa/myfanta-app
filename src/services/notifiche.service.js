@@ -67,6 +67,7 @@ async function getNotifiche(user) {
     );
 
     // 3. Contratti in scadenza senza proposta rinnovo → richiede azione
+    // Mostrato solo se non già visto dall'utente nella sessione di mercato corrente.
     tasks.push((async () => {
       const { annoFine } = _stagioneCorrente(params);
       const contratti = await prisma.contratto.findMany({
@@ -78,6 +79,29 @@ async function getNotifiche(user) {
         const yyyy = parseInt(String(c.dataFine).split('-')[1], 10);
         return Number.isFinite(yyyy) && yyyy <= annoFine;
       }).length;
+
+      if (n === 0) return null;
+
+      // Controlla se l'utente ha già visto la notifica rinnovi di recente.
+      // Si mostra di nuovo dall'inizio del mercato invernale successivo a quando è stata vista.
+      const dismissParam = await prisma.parametro.findUnique({
+        where:  { chiave: `notif_rinnovi_vista_${userId}` },
+        select: { valore: true },
+      }).catch(() => null);
+
+      if (dismissParam?.valore) {
+        const dismissedAt = new Date(dismissParam.valore);
+        // Data inizio mercato invernale (GG-MM → data di quest'anno o dell'anno prossimo)
+        const [giI, meI] = (params.mercato_invernale_inizio || '01-01').split('-').map(Number);
+        const thisYear = oggi.getFullYear();
+        const iniInv = new Date(thisYear, meI - 1, giI);
+        const prevInv = new Date(thisYear - 1, meI - 1, giI);
+        // Mercato invernale "corrente di riferimento": il più recente già passato
+        const lastInv = iniInv <= oggi ? iniInv : prevInv;
+        // Non mostrare se è stato visto dopo l'inizio dell'ultimo mercato invernale
+        if (dismissedAt >= lastInv) return null;
+      }
+
       return { key: 'rinnovi', label: 'Contratti in scadenza', count: n, href: '/fanta/rinnovi' };
     })());
 
@@ -377,7 +401,7 @@ async function getNotifiche(user) {
   }
 
   const all    = await Promise.all(tasks);
-  const items  = all.filter(r => r.count > 0);
+  const items  = all.filter(r => r && r.count > 0);
 
   // Notifiche banner persistenti non lette (svincoli, etc.)
   const notifPersistenti = await prisma.notificaBanner.findMany({
