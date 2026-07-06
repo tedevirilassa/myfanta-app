@@ -584,6 +584,17 @@ async function importTransfermarkt(req, res) {
   const stats = { nuovi: 0, aggiornati: 0, inattivi: 0, quotazioni: 0, errori: 0 };
   console.log('[importTM] players ricevuti:', players.length, '| primo:', JSON.stringify(players[0]));
 
+  // Pre-carica quali giocatori "update" erano inattivi nel DB: sono i potenziali rientri
+  const updateIds = players.filter(p => p.tipo === 'update' && p.dbId).map(p => p.dbId);
+  const eranoinattivi = updateIds.length
+    ? await prisma.giocatore.findMany({
+        where:  { id: { in: updateIds }, active: false },
+        select: { id: true, nome: true },
+      })
+    : [];
+  const eranoInativiSet = new Set(eranoinattivi.map(g => g.id));
+  const rientrati = []; // giocatori che tornano active=true dopo essere stati inattivi
+
   // Helper: converte stringa "YYYY-MM-DD" in Date per Prisma
   function toDate(s) {
     if (!s) return null;
@@ -624,6 +635,10 @@ async function importTransfermarkt(req, res) {
         await logAction({ azione: "UPDATE", entita: "giocatore", entitaId: p.dbId, dettaglio: { dopo: updateData }, adminId: req.user.id });
         stats.aggiornati++;
         stats.quotazioni++;
+        // Traccia rientri (era inattivo, ora torna active=true)
+        if (eranoInativiSet.has(p.dbId)) {
+          rientrati.push({ id: p.dbId, nome: p.nome, squadra: p.squadra });
+        }
 
       } else if (p.tipo === "nuovo") {
         // Nota: transfermarktId NON viene più scritto: match solo per nome.
@@ -700,6 +715,14 @@ async function importTransfermarkt(req, res) {
     }
   } catch (autoErr) {
     console.error('[importTM] Errore auto-inattivazione:', autoErr.message);
+  }
+
+  // Notifica presidenti con diritto di riscatto su giocatori rientrati in Serie A
+  if (rientrati.length > 0) {
+    const { checkRientriAndNotify } = require('../services/riscatto-rientro.service');
+    checkRientriAndNotify(rientrati).catch(e =>
+      console.error('[importTM] Errore checkRientriAndNotify:', e.message)
+    );
   }
 
   res.json(stats);
