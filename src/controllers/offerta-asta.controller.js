@@ -48,14 +48,14 @@ async function createOfferta(req, res) {
       });
     }
 
-    // Verifica che il presidente non abbia già offerto in questa asta (nessun giocatore)
+    // Verifica che il presidente non abbia già offerto per questo specifico giocatore
     const anyExisting = await prisma.offertaAsta.findFirst({
-      where: { userId, auctionDate },
+      where: { userId, auctionDate, giocatoreId: gId },
     });
     if (anyExisting) {
       return res.status(409).json({
         error:   'ALREADY_OFFERED',
-        message: 'Hai già inviato le tue offerte per questa asta. Non è possibile modificarle.',
+        message: 'Hai già inviato un\'offerta per questo giocatore in questa asta.',
       });
     }
 
