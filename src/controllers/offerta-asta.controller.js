@@ -48,14 +48,14 @@ async function createOfferta(req, res) {
       });
     }
 
-    // Verifica che il presidente non abbia già offerto per questo specifico giocatore
+    // Verifica che il presidente non abbia già offerto in questa asta (blocco totale dopo invio)
     const anyExisting = await prisma.offertaAsta.findFirst({
-      where: { userId, auctionDate, giocatoreId: gId },
+      where: { userId, auctionDate },
     });
     if (anyExisting) {
       return res.status(409).json({
         error:   'ALREADY_OFFERED',
-        message: 'Hai già inviato un\'offerta per questo giocatore in questa asta.',
+        message: 'Hai già inviato le tue offerte per questa asta. Non è possibile modificarle.',
       });
     }
 
@@ -162,7 +162,92 @@ async function deleteOffertaSingola(req, res) {
   }
 }
 
-module.exports = { createOfferta, deleteOfferta, deleteOffertaSingola, rivellaOfferte };
+// ── POST /api/offerte-asta/batch ──────────────────────────────────────────────
+// Invia tutte le offerte in un'unica transazione atomica.
+// Formato body: { offerte: [{giocatoreId, encryptedPayload, priorita}] }
+// Dopo l'invio nessun'altra offerta è possibile per questa asta.
+async function createOffertaBatch(req, res) {
+  const { offerte } = req.body;
+  const userId    = req.user.id;
+  const fantaTeam = req.user.fantaTeam;
+
+  if (!Array.isArray(offerte) || offerte.length === 0) {
+    return res.status(400).json({ error: 'INVALID_INPUT', message: 'Nessuna offerta da inviare.' });
+  }
+
+  const { astaGiorno, oraChiusura } = await parametriService.getCalendarioNomination();
+  if (!isOfferWindowOpen(new Date(), astaGiorno, oraChiusura)) {
+    return res.status(409).json({ error: 'OFFER_WINDOW_CLOSED', message: 'La fase offerte non è attiva.' });
+  }
+  if (!fantaTeam) {
+    return res.status(403).json({ error: 'NO_TEAM', message: 'Nessun fanta-team associato.' });
+  }
+
+  const auctionDate = getAuctionDayForOffers(new Date(), astaGiorno, oraChiusura);
+
+  // Blocco totale: se esiste già almeno un'offerta di questo utente → rifiuta
+  const existing = await prisma.offertaAsta.findFirst({ where: { userId, auctionDate } });
+  if (existing) {
+    return res.status(409).json({
+      error:   'ALREADY_OFFERED',
+      message: 'Hai già inviato le tue offerte per questa asta. Non è possibile modificarle.',
+    });
+  }
+
+  // Valida che tutti i giocatori siano effettivamente nominati
+  const gIds = offerte.map(o => parseInt(o.giocatoreId, 10)).filter(n => !isNaN(n));
+  if (gIds.length !== offerte.length) {
+    return res.status(400).json({ error: 'INVALID_INPUT', message: 'giocatoreId non valido in una delle offerte.' });
+  }
+
+  const nominations = await prisma.nomination.findMany({
+    where: { giocatoreId: { in: gIds }, auctionDate },
+    select: { giocatoreId: true },
+  });
+  const nominatedIds = new Set(nominations.map(n => n.giocatoreId));
+  const notNominated = gIds.filter(id => !nominatedIds.has(id));
+  if (notNominated.length > 0) {
+    return res.status(409).json({
+      error:   'NOT_NOMINATED',
+      message: `Giocatori non nominati per questa asta: ID ${notNominated.join(', ')}`,
+    });
+  }
+
+  // Salva tutte le offerte in transazione
+  try {
+    const created = await prisma.$transaction(
+      offerte.map(o => {
+        const priNum = (o.priorita !== undefined && o.priorita !== null && o.priorita !== '') ? parseInt(o.priorita, 10) : null;
+        return prisma.offertaAsta.create({
+          data: {
+            giocatoreId:      parseInt(o.giocatoreId, 10),
+            userId,
+            fantaTeamId:      fantaTeam.id,
+            importo:          null,
+            encryptedPayload: String(o.encryptedPayload).trim(),
+            priorita:         isNaN(priNum) ? null : priNum,
+            auctionDate,
+          },
+        });
+      })
+    );
+
+    await logAction({
+      azione:    'CREATE',
+      entita:    'offerte_asta_batch',
+      entitaId:  null,
+      adminId:   userId,
+      dettaglio: { count: created.length, giocatoreIds: gIds, auctionDate },
+    });
+
+    return res.json({ ok: true, count: created.length });
+  } catch (err) {
+    console.error('createOffertaBatch error:', err.message);
+    return res.status(500).json({ error: 'SERVER_ERROR', message: err.message });
+  }
+}
+
+module.exports = { createOfferta, createOffertaBatch, deleteOfferta, deleteOffertaSingola, rivellaOfferte };
 
 // ── DELETE /api/offerte-asta/:id  (ADMIN only) ────────────────────────────────
 async function deleteOfferta(req, res) {

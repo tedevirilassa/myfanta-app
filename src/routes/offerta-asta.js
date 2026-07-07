@@ -9,6 +9,7 @@ const ctrl = require('../controllers/offerta-asta.controller');
 router.use(requireAuth);
 
 router.post('/',              ctrl.createOfferta);
+router.post('/batch',         ctrl.createOffertaBatch);
 router.post('/rivela',        ctrl.rivellaOfferte);
 router.delete('/:id/singola', ctrl.deleteOffertaSingola);
 router.delete('/:id',         ctrl.deleteOfferta);

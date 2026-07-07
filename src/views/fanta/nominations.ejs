@@ -920,7 +920,7 @@
       });
     });
 
-    // Invia offerte al server (solo stringa AES — nessun importo in chiaro)
+    // Invia offerte al server — un'unica chiamata batch (atomica)
     document.getElementById('aes-btn-invia').addEventListener('click', async function() {
       this.disabled    = true;
       this.textContent = '⏳ Invio in corso…';
@@ -933,29 +933,31 @@
         return;
       }
 
-      var errors = [];
-      for (var i = 0; i < _pendingOfferte.length; i++) {
-        var o = _pendingOfferte[i];
-        try {
-          var resp = await fetch('/api/offerte-asta', {
-            method:  'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body:    JSON.stringify({ giocatoreId: o.giocatoreId, encryptedPayload, priorita: o.priorita }),
-          });
-          var data = await resp.json();
-          if (!resp.ok) errors.push(o.nome + ': ' + (data.message || 'errore'));
-        } catch (err) {
-          errors.push(o.nome + ': errore di rete');
+      var payload = _pendingOfferte.map(function(o) {
+        return { giocatoreId: o.giocatoreId, encryptedPayload: encryptedPayload, priorita: o.priorita };
+      });
+
+      try {
+        var resp = await fetch('/api/offerte-asta/batch', {
+          method:  'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body:    JSON.stringify({ offerte: payload }),
+        });
+        var data = await resp.json();
+
+        document.getElementById('aes-modal-overlay').classList.add('hidden');
+
+        if (resp.ok) {
+          showToast2('✅ ' + data.count + ' offert' + (data.count === 1 ? 'a inviata' : 'e inviate') + ' con successo!', 'success');
+          setTimeout(function() { location.reload(); }, 1200);
+        } else {
+          showToast2('❌ ' + (data.message || 'Errore invio offerte'), 'error');
+          this.disabled    = false;
+          this.textContent = '✅ Invia offerte';
         }
-      }
-
-      document.getElementById('aes-modal-overlay').classList.add('hidden');
-
-      if (errors.length === 0) {
-        showToast2('✅ ' + _pendingOfferte.length + ' offert' + (_pendingOfferte.length === 1 ? 'a inviata' : 'e inviate') + ' con successo!', 'success');
-        setTimeout(function() { location.reload(); }, 1200);
-      } else {
-        showToast2('⚠️ Alcune offerte non sono state registrate: ' + errors.join(', '), 'error');
+      } catch (err) {
+        document.getElementById('aes-modal-overlay').classList.add('hidden');
+        showToast2('❌ Errore di rete. Riprova.', 'error');
         this.disabled    = false;
         this.textContent = '✅ Invia offerte';
       }
