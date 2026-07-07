@@ -95,9 +95,9 @@ async function _flush(key) {
     const htmlContent = multi
       ? `<p><strong>${nominatorTag}</strong> (${teamNome}) ha nominato i seguenti ${nomi.length} giocatori per l'asta di questa settimana:</p>
          <ul>${htmlRows}</ul>
-         <p>Vai alla <a href="/fanta/nominations">pagina nomination</a> per vedere tutti i giocatori in asta.</p>`
+         <p>Vai alla <a href="https://legamanageriale.it/fanta/nominations">pagina nomination</a> per vedere tutti i giocatori in asta.</p>`
       : `<p><strong>${nominatorTag}</strong> (${teamNome}) ha nominato <strong>${nomi[0]}</strong> per l'asta di questa settimana.</p>
-         <p>Vai alla <a href="/fanta/nominations">pagina nomination</a> per vedere tutti i giocatori in asta.</p>`;
+         <p>Vai alla <a href="https://legamanageriale.it/fanta/nominations">pagina nomination</a> per vedere tutti i giocatori in asta.</p>`;
 
     // Invia email (fire-and-forget)
     sendNotifEmailToMany(altriIds, subject, htmlContent);
@@ -166,9 +166,9 @@ async function _flush_data({ nominatorUserId, nominatorTag, teamNome, nomination
     const htmlContent = multi
       ? `<p><strong>${nominatorTag}</strong> (${teamNome}) ha nominato i seguenti ${nomi.length} giocatori per l'asta di questa settimana:</p>
          <ul>${htmlRows}</ul>
-         <p>Vai alla <a href="/fanta/nominations">pagina nomination</a>.</p>`
+         <p>Vai alla <a href="https://legamanageriale.it/fanta/nominations">pagina nomination</a>.</p>`
       : `<p><strong>${nominatorTag}</strong> (${teamNome}) ha nominato <strong>${nomi[0]}</strong> per l'asta di questa settimana.</p>
-         <p>Vai alla <a href="/fanta/nominations">pagina nomination</a>.</p>`;
+         <p>Vai alla <a href="https://legamanageriale.it/fanta/nominations">pagina nomination</a>.</p>`;
 
     sendNotifEmailToMany(altriIds, subject, htmlContent);
     for (const uid of altriIds) {
