@@ -125,7 +125,8 @@
             <th>Descrizione</th>
             <th class="hide-sm" style="text-align:right;">Δ Crediti</th>
             <th class="hide-sm" style="text-align:right;">Δ Stipendi</th>
-            <th style="text-align:right;">Saldo Crediti</th>
+            <th class="hide-sm" style="text-align:right;">Saldo Prima</th>
+            <th style="text-align:right;">Saldo Dopo</th>
           </tr>
         </thead>
         <tbody>
@@ -163,6 +164,14 @@
               <% } else { %>
                 <span class="delta-zero">—</span>
               <% } %>
+            </td>
+            <td class="hide-sm" style="text-align:right;">
+              <%
+                const _pre = Math.round((r.saldoCrediti - r.deltaCrediti) * 100) / 100;
+              %>
+              <span class="saldo-cell <%= _pre < 0 ? 'saldo-neg' : '' %>" style="font-weight:400;color:var(--gray-500);">
+                <%= _pre.toFixed(2) %> M
+              </span>
             </td>
             <td style="text-align:right;">
               <span class="saldo-cell <%= r.saldoCrediti < 0 ? 'saldo-neg' : '' %>">
