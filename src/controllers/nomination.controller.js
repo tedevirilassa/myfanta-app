@@ -138,20 +138,9 @@ async function createNomination(req, res) {
       },
     });
 
-    // Notifica consolidata: accumula le nomination della stessa sessione
-    // e invia un'unica email + banner dopo 45 s dall'ultima nomination.
-    try {
-      const { scheduleNominationNotif } = require('../services/nomination-notifier.service');
-      const nomTag = req.user.nickname || req.user.email.split('@')[0];
-      scheduleNominationNotif({
-        nominatorUserId: userId,
-        nominatorTag:    nomTag,
-        teamNome:        fantaTeam.nome,
-        auctionDate,
-        giocatoreNome:   nomination.giocatore.nome,
-        giocatoreRuolo:  nomination.giocatore.ruolo,
-      });
-    } catch { /* fire-and-forget */ }
+    // La notifica agli altri presidenti parte SOLO quando il presidente
+    // clicca "Invia Nominations" (POST /api/nominations/invia).
+    // Nessuna notifica immediata per singola nomination.
 
     return res.status(201).json({ ok: true, nomination });
 
