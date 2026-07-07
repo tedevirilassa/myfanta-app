@@ -892,6 +892,9 @@ async function showMovimenti(req, res) {
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
 
+  // Set per lookup O(1)
+  const sfIdSet = new Set(sfIds);
+
   // ── 1b. Log asta-proposta (addebiti applyAssegna) — entita 'proposta_contratto_asta'
   //   Il log contiene sfId nel dettaglio ma entita != situazione_finanziaria,
   //   quindi non viene catturato dalla query precedente.
@@ -916,7 +919,6 @@ async function showMovimenti(req, res) {
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
   const logsPremi = [];
-  const sfIdSet = new Set(sfIds);
   for (const l of logsPremiRaw) {
     let det = {};
     try { det = JSON.parse(l.dettaglio || "{}"); } catch { continue; }
