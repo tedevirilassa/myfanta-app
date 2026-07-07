@@ -1247,7 +1247,97 @@ async function showRinnoviCheck(req, res) {
   });
 }
 
-module.exports = { showClassifica, showRiepilogo, showPresidente, showFinanze, showDiario, showLog, showGiocatori, showListaGiocatori, showRose, showRosaDettaglio, showRegolamento, showDashboard, showRinnoviCheck, showMovimenti };
+// ── GET /fanta/storico-aste ───────────────────────────────────────────────────
+// Lista tutte le aste passate con le offerte rivelate per ogni giocatore.
+// Visibile a tutti i presidenti autenticati.
+async function showStoricoAste(req, res) {
+  try {
+    // Tutte le aste con almeno un'offerta rivelata, ordinate dalla più recente
+    const auctionDates = await prisma.offertaAsta.findMany({
+      where:    { revealed: true },
+      select:   { auctionDate: true },
+      distinct: ['auctionDate'],
+      orderBy:  { auctionDate: 'desc' },
+    });
+
+    const aste = await Promise.all(auctionDates.map(async ({ auctionDate }) => {
+      // Nomination per questa asta
+      const nominations = await prisma.nomination.findMany({
+        where:   { auctionDate, status: { not: 'CANCELLED' } },
+        include: {
+          giocatore: { select: { id: true, nome: true, ruolo: true, squadra: true, valore: true } },
+          user:      { select: { nickname: true, email: true, fantaTeam: { select: { nome: true } } } },
+        },
+        orderBy: [{ giocatore: { ruolo: 'asc' } }, { giocatore: { nome: 'asc' } }],
+      });
+
+      // Offerte rivelate per questa asta, raggruppate per giocatore
+      const offerte = await prisma.offertaAsta.findMany({
+        where:   { auctionDate, revealed: true },
+        include: {
+          user: { select: { nickname: true, email: true, fantaTeam: { select: { nome: true } } } },
+        },
+        orderBy: { importo: 'desc' },
+      });
+
+      // Mappa giocatoreId → offerte ordinate per importo desc
+      const oferteByGiocatore = {};
+      for (const o of offerte) {
+        if (!oferteByGiocatore[o.giocatoreId]) oferteByGiocatore[o.giocatoreId] = [];
+        oferteByGiocatore[o.giocatoreId].push({
+          presidente: o.user?.nickname || o.user?.email?.split('@')[0] || '?',
+          team:       o.user?.fantaTeam?.nome || '?',
+          importo:    o.importo ? Number(o.importo) : null,
+          priorita:   o.priorita,
+        });
+      }
+
+      // Contratti creati da questa asta (fantaTeam + giocatore = vinto l'asta)
+      const contrattiAsta = await prisma.contratto.findMany({
+        where: {
+          dataStipula: auctionDate,
+          tipo: 'Acquisto',
+        },
+        select: {
+          giocatoreId: true,
+          fantaTeamId: true,
+          importoOperazione: true,
+          fantaTeam: { select: { nome: true } },
+        },
+      });
+      const vincitriciByGiocatore = {};
+      for (const c of contrattiAsta) {
+        vincitriciByGiocatore[c.giocatoreId] = {
+          team:    c.fantaTeam?.nome || '?',
+          importo: c.importoOperazione ? Number(c.importoOperazione) : null,
+        };
+      }
+
+      const giocatoriInAsta = nominations.map(n => ({
+        id:      n.giocatore.id,
+        nome:    n.giocatore.nome,
+        ruolo:   n.giocatore.ruolo,
+        squadra: n.giocatore.squadra,
+        valore:  n.giocatore.valore ? Number(n.giocatore.valore) : null,
+        nominatoDa: n.user?.nickname || n.user?.email?.split('@')[0] || '?',
+        offerte: oferteByGiocatore[n.giocatore.id] || [],
+        vincitore: vincitriciByGiocatore[n.giocatore.id] || null,
+      }));
+
+      return { auctionDate, giocatori: giocatoriInAsta };
+    }));
+
+    res.render('fanta/storico-aste', {
+      aste,
+      currentUser: req.user,
+    });
+  } catch (err) {
+    console.error('showStoricoAste error:', err.message);
+    res.render('fanta/storico-aste', { aste: [], currentUser: req.user });
+  }
+}
+
+module.exports = { showClassifica, showRiepilogo, showPresidente, showFinanze, showDiario, showLog, showGiocatori, showListaGiocatori, showRose, showRosaDettaglio, showRegolamento, showDashboard, showRinnoviCheck, showMovimenti, showStoricoAste };
 
 // ── GET /fanta/rose ───────────────────────────────────────────────────────────
 async function showRose(req, res) {
