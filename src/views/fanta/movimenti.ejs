@@ -16,6 +16,7 @@
     .mv-table td { padding: 9px 12px; border-top: 1px solid var(--gray-200); vertical-align: middle; white-space: nowrap; }
     .mv-table tr:hover td { background: var(--gray-100); }
     .mv-table tr.rollbacked td { opacity: .45; text-decoration: line-through; }
+    .mv-table tr.is-gap td { background: #fef9c3; font-style: italic; color: #92400e; }
 
     /* ── tipo badge ── */
     .tipo-badge { display: inline-block; font-size: .65rem; font-weight: 900; padding: 2px 8px; border-radius: 999px; text-transform: uppercase; letter-spacing: .4px; white-space: nowrap; }
@@ -135,7 +136,7 @@
             // viene dopo l'ultima riga visibile (= la più vecchia in DESC)
           %>
           <% righe.forEach(function(r) { %>
-          <tr class="<%= r.rollbacked ? 'rollbacked' : '' %>">
+          <tr class="<%= r.rollbacked ? 'rollbacked' : r._isGap ? 'is-gap' : '' %>">
             <td>
               <%
                 const d = new Date(r.createdAt);

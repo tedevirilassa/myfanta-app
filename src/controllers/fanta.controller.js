@@ -965,6 +965,9 @@ async function showMovimenti(req, res) {
           deltaCrediti:  Number(mf.importo),
           deltaStipendi: 0,
           contesto:      ctx,
+          // Valori reali registrati al momento della transazione
+          creditiPre:    mf.creditiPre  != null ? Number(mf.creditiPre)  : null,
+          creditiPost:   mf.creditiPost != null ? Number(mf.creditiPost) : null,
         },
       };
     }),
@@ -1050,6 +1053,12 @@ async function showMovimenti(req, res) {
     runStipendi   = Math.round((runStipendi   + deltas.stipendi)   * 100) / 100;
     runValoreRosa = Math.round((runValoreRosa + deltas.valoreRosa) * 100) / 100;
 
+    // Per movimenti_finanziari con creditiPost reale: usa come ancora affidabile
+    // e riallinea il running total per evitare deriva da operazioni non tracciate.
+    if (entry._src === "movimento_finanziario" && det.creditiPost != null) {
+      runCrediti = det.creditiPost;
+    }
+
     return {
       logId:          entry.id,
       createdAt:      entry.createdAt,
@@ -1064,6 +1073,36 @@ async function showMovimenti(req, res) {
       rollbacked:     entry.rollbacked || false,
     };
   });
+
+  // Saldo attuale dalla SF (fonte di verità)
+  const sfAttuale = tuttiSf.length > 0
+    ? tuttiSf.reduce((last, s) => s.updatedAt > last.updatedAt ? s : last)
+    : null;
+  const creditiSfReali = sfAttuale ? Number(sfAttuale.crediti) : null;
+
+  // Se c'è un gap tra l'ultimo saldo calcolato e la SF reale,
+  // aggiunge una riga sintetica "Operazioni non tracciate" per colmare il divario.
+  const ultimoSaldoCalcolato = righe.length > 0 ? righe[righe.length - 1].saldoCrediti : budgetIniziale;
+  const gap = creditiSfReali != null
+    ? Math.round((creditiSfReali - ultimoSaldoCalcolato) * 100) / 100
+    : 0;
+
+  if (Math.abs(gap) >= 0.01) {
+    righe.push({
+      logId:          null,
+      createdAt:      sfAttuale?.updatedAt || new Date(),
+      tipoOp:         'AGGIUSTAMENTO',
+      descrizione:    `Operazioni non tracciate nel registro movimenti (es. acquisti asta, aggiustamenti diretti). Gap: ${gap > 0 ? '+' : ''}${gap.toFixed(2)} M`,
+      deltaCrediti:   gap,
+      deltaStipendi:  0,
+      deltaValoreRosa: 0,
+      saldoCrediti:   Math.round((ultimoSaldoCalcolato + gap) * 100) / 100,
+      saldoStipendi:  righe.length > 0 ? righe[righe.length - 1].saldoStipendi : 0,
+      saldoValoreRosa: righe.length > 0 ? righe[righe.length - 1].saldoValoreRosa : 0,
+      rollbacked:     false,
+      _isGap:         true,
+    });
+  }
 
   // Saldo attuale = ultima riga del running total (oppure budgetIniziale se nessun movimento)
   const saldoAttuale = righe.length > 0 ? {
