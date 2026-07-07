@@ -699,6 +699,14 @@ function _mvExtractDeltas(det, src) {
       valoreRosa: _mvDelta2(det.pre && det.pre.valoreRose, det.post && det.post.valoreRose),
     };
   }
+  // Operazioni asta con sfPre/sfPost (applyAssegna, annullaProposte)
+  if (det.sfPre && det.sfPost) {
+    return {
+      crediti:    _mvDelta2(det.sfPre.crediti,  det.sfPost.crediti),
+      stipendi:   _mvDelta2(det.sfPre.stipendi, det.sfPost.stipendi),
+      valoreRosa: 0,
+    };
+  }
   if (det.tipo === "movimento-finanziario") {
     return {
       crediti:    Number(det.deltaCrediti  || 0),
@@ -726,6 +734,9 @@ function _mvTipoOp(det, src) {
   if (det.movimento && det.movimento.ruolo === "venditore")  return "VENDITA";
   if (det.operazione === "aggiustamento_crediti")   return "AGGIUSTAMENTO";
   if (det.tipo === "fine-stagione-svincolo")        return "SVINCOLO";
+  if (det.tipo === "asta-proposta")                 return "ACQUISTO";
+  if (det.tipo === "annullo-proposta-asta")          return "STORNO";
+  if (det.tipo === "reset-manuale-admin")            return "AGGIUSTAMENTO";
   if (det.tipo === "movimento-finanziario") {
     if ((det.causale || "").startsWith("STORNO")) return "STORNO";
     return "STIPENDIO";
@@ -784,6 +795,20 @@ function _mvDescrizione(det, contratto, src, giocatoreMap = new Map()) {
   if (det.operazione === "aggiustamento_crediti") {
     const imp = det.importo != null ? (Number(det.importo) > 0 ? "+" : "") + Number(det.importo).toFixed(2) + " M" : "";
     return `Aggiustamento crediti${imp ? " " + imp : ""}${det.motivo ? " – " + det.motivo : ""}`;
+  }
+  if (det.tipo === "asta-proposta") {
+    const nome = det.giocatoreNome || "?";
+    const imp  = det.cTot != null ? Number(det.cTot).toFixed(2) + " M" : "?";
+    return `Acquisto asta: ${nome} (costo tot. ${imp})`;
+  }
+  if (det.tipo === "annullo-proposta-asta") {
+    const nome = det.giocatoreNome || "?";
+    const imp  = det.rimborso != null ? Number(det.rimborso).toFixed(2) + " M" : "?";
+    return `Rimborso annullo asta: ${nome} (+${imp})`;
+  }
+  if (det.tipo === "reset-manuale-admin") {
+    const nome = det.giocatoreNome || (det.giocatoreId ? `#${det.giocatoreId}` : "?");
+    return `Operazione asta (rimborso/addebito) – ${nome}`;
   }
   if (det.tipo === "fine-stagione-svincolo") {
     const gn = det.giocatoreNome || "?";
@@ -861,11 +886,29 @@ async function showMovimenti(req, res) {
     });
   }
 
-  // ── 1. Log diretti sulle SF (P2P, aggiustamenti, svincoli)
+  // ── 1. Log diretti sulle SF (P2P, aggiustamenti, svincoli, rimborsi asta)
   const logsSf = await prisma.log.findMany({
     where: { entita: "situazione_finanziaria", entitaId: { in: sfIds } },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
+
+  // ── 1b. Log asta-proposta (addebiti applyAssegna) — entita 'proposta_contratto_asta'
+  //   Il log contiene sfId nel dettaglio ma entita != situazione_finanziaria,
+  //   quindi non viene catturato dalla query precedente.
+  const logsAstaProposta = [];
+  {
+    const candidati = await prisma.log.findMany({
+      where: { entita: "proposta_contratto_asta", azione: "CREATE" },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    });
+    for (const l of candidati) {
+      let det = {};
+      try { det = JSON.parse(l.dettaglio || "{}"); } catch { continue; }
+      if (det.tipo !== "asta-proposta") continue;
+      if (!sfIdSet.has(det.sfId)) continue;
+      logsAstaProposta.push(l);
+    }
+  }
 
   // ── 2. Premi erogati: log con movimenti[].sfId in sfIds
   const logsPremiRaw = await prisma.log.findMany({
@@ -946,6 +989,7 @@ async function showMovimenti(req, res) {
   // ── Unisci e ordina ASC (createdAt ASC, id ASC — determinismo assoluto)
   const allEntries = [
     ...logsSf.map((l)  => ({ id: l.id, createdAt: l.createdAt, rollbacked: l.rollbacked, _src: "sf",            _log: l,        _det: null })),
+    ...logsAstaProposta.map((l) => ({ id: l.id, createdAt: l.createdAt, rollbacked: l.rollbacked, _src: "sf", _log: l, _det: null })),
     ...logsPremi.map((x) => ({ id: x._raw.id, createdAt: x._raw.createdAt, rollbacked: x._raw.rollbacked, _src: "premi",  _log: x._raw,   _det: x._mv })),
     ...logsRinnovi.map((x) => ({ id: x._raw.id, createdAt: x._raw.createdAt, rollbacked: x._raw.rollbacked, _src: "rinnovo", _log: x._raw, _det: x._det })),
     ...logsTrattative.map((x) => ({ id: x._raw.id, createdAt: x._raw.createdAt, rollbacked: x._raw.rollbacked, _src: "trattativa_p2p", _log: x._raw, _det: { movimento: x._mv, _fullDet: x._fullDet } })),
