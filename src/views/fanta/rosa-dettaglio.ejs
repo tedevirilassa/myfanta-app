@@ -66,6 +66,9 @@
       background: var(--gray-50); border: 1px solid var(--gray-200);
     }
     .rosa-stat-card strong { display: block; font-size: 1.1rem; color: var(--green-dark); }
+    .rosa-stat-card.warn { background: #fef3c7; border-color: #fde68a; }
+    .rosa-stat-card.warn strong { color: #b45309; }
+    .rosa-stat-card.ok { background: #dcfce7; border-color: #bbf7d0; }
   </style>
 </head>
 <body>
@@ -91,12 +94,32 @@
       const countInRosa = giocatori.filter(g => g.categoria === 'InRosa').length;
       const countFuoriRosa = giocatori.filter(g => g.categoria === 'FuoriRosa').length;
       const countU21 = giocatori.filter(g => g.categoria === 'U21').length;
+      const inRosaPlayers = giocatori.filter(g => g.categoria === 'InRosa');
+      const maxP = parseInt((typeof params !== 'undefined' && params.rosa_min_portieri)      || 3,  10);
+      const maxD = parseInt((typeof params !== 'undefined' && params.rosa_min_difensori)     || 8,  10);
+      const maxC = parseInt((typeof params !== 'undefined' && params.rosa_min_centrocampisti)|| 8,  10);
+      const maxA = parseInt((typeof params !== 'undefined' && params.rosa_min_attaccanti)    || 6,  10);
+      const cntP = inRosaPlayers.filter(g => g.ruolo === 'P').length;
+      const cntD = inRosaPlayers.filter(g => g.ruolo === 'D').length;
+      const cntC = inRosaPlayers.filter(g => g.ruolo === 'C').length;
+      const cntA = inRosaPlayers.filter(g => g.ruolo === 'A').length;
+      const maxFR = parseInt((typeof params !== 'undefined' && params.rosa_max_fuorirosa)|| 5, 10);
+      const maxU21 = parseInt((typeof params !== 'undefined' && params.rosa_max_under21) || 2, 10);
     %>
     <div class="rosa-stats-row">
       <div class="rosa-stat-card">Giocatori<strong><%= giocatori.length %></strong></div>
-      <div class="rosa-stat-card">In Rosa<strong><%= countInRosa %></strong></div>
-      <div class="rosa-stat-card">Fuori Rosa<strong><%= countFuoriRosa %></strong></div>
-      <div class="rosa-stat-card">U21<strong><%= countU21 %></strong></div>
+      <div class="rosa-stat-card <%= cntP !== maxP ? 'warn' : 'ok' %>">
+        Portieri (rosa)<strong><%= cntP %> / <%= maxP %></strong></div>
+      <div class="rosa-stat-card <%= cntD !== maxD ? 'warn' : 'ok' %>">
+        Difensori (rosa)<strong><%= cntD %> / <%= maxD %></strong></div>
+      <div class="rosa-stat-card <%= cntC !== maxC ? 'warn' : 'ok' %>">
+        Centrocampisti (rosa)<strong><%= cntC %> / <%= maxC %></strong></div>
+      <div class="rosa-stat-card <%= cntA !== maxA ? 'warn' : 'ok' %>">
+        Attaccanti (rosa)<strong><%= cntA %> / <%= maxA %></strong></div>
+      <div class="rosa-stat-card <%= countFuoriRosa > maxFR ? 'warn' : '' %>">
+        Fuori Rosa<strong><%= countFuoriRosa %> / <%= maxFR %></strong></div>
+      <div class="rosa-stat-card <%= countU21 > maxU21 ? 'warn' : '' %>">
+        U21<strong><%= countU21 %> / <%= maxU21 %></strong></div>
       <div class="rosa-stat-card">Valore Totale<strong><%= totValore.toFixed(2) %> M</strong></div>
     </div>
 

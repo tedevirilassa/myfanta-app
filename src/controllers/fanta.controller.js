@@ -699,6 +699,14 @@ function _mvExtractDeltas(det, src) {
       valoreRosa: _mvDelta2(det.pre && det.pre.valoreRose, det.post && det.post.valoreRose),
     };
   }
+  // Operazioni asta con sfPre/sfPost (applyAssegna, annullaProposte)
+  if (det.sfPre && det.sfPost) {
+    return {
+      crediti:    _mvDelta2(det.sfPre.crediti,  det.sfPost.crediti),
+      stipendi:   _mvDelta2(det.sfPre.stipendi, det.sfPost.stipendi),
+      valoreRosa: 0,
+    };
+  }
   if (det.tipo === "movimento-finanziario") {
     return {
       crediti:    Number(det.deltaCrediti  || 0),
@@ -726,6 +734,9 @@ function _mvTipoOp(det, src) {
   if (det.movimento && det.movimento.ruolo === "venditore")  return "VENDITA";
   if (det.operazione === "aggiustamento_crediti")   return "AGGIUSTAMENTO";
   if (det.tipo === "fine-stagione-svincolo")        return "SVINCOLO";
+  if (det.tipo === "asta-proposta")                 return "ACQUISTO";
+  if (det.tipo === "annullo-proposta-asta")          return "STORNO";
+  if (det.tipo === "reset-manuale-admin")            return "AGGIUSTAMENTO";
   if (det.tipo === "movimento-finanziario") {
     if ((det.causale || "").startsWith("STORNO")) return "STORNO";
     return "STIPENDIO";
@@ -784,6 +795,20 @@ function _mvDescrizione(det, contratto, src, giocatoreMap = new Map()) {
   if (det.operazione === "aggiustamento_crediti") {
     const imp = det.importo != null ? (Number(det.importo) > 0 ? "+" : "") + Number(det.importo).toFixed(2) + " M" : "";
     return `Aggiustamento crediti${imp ? " " + imp : ""}${det.motivo ? " – " + det.motivo : ""}`;
+  }
+  if (det.tipo === "asta-proposta") {
+    const nome = det.giocatoreNome || "?";
+    const imp  = det.cTot != null ? Number(det.cTot).toFixed(2) + " M" : "?";
+    return `Acquisto asta: ${nome} (costo tot. ${imp})`;
+  }
+  if (det.tipo === "annullo-proposta-asta") {
+    const nome = det.giocatoreNome || "?";
+    const imp  = det.rimborso != null ? Number(det.rimborso).toFixed(2) + " M" : "?";
+    return `Rimborso annullo asta: ${nome} (+${imp})`;
+  }
+  if (det.tipo === "reset-manuale-admin") {
+    const nome = det.giocatoreNome || (det.giocatoreId ? `#${det.giocatoreId}` : "?");
+    return `Operazione asta (rimborso/addebito) – ${nome}`;
   }
   if (det.tipo === "fine-stagione-svincolo") {
     const gn = det.giocatoreNome || "?";
@@ -861,11 +886,32 @@ async function showMovimenti(req, res) {
     });
   }
 
-  // ── 1. Log diretti sulle SF (P2P, aggiustamenti, svincoli)
+  // ── 1. Log diretti sulle SF (P2P, aggiustamenti, svincoli, rimborsi asta)
   const logsSf = await prisma.log.findMany({
     where: { entita: "situazione_finanziaria", entitaId: { in: sfIds } },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
+
+  // Set per lookup O(1)
+  const sfIdSet = new Set(sfIds);
+
+  // ── 1b. Log asta-proposta (addebiti applyAssegna) — entita 'proposta_contratto_asta'
+  //   Il log contiene sfId nel dettaglio ma entita != situazione_finanziaria,
+  //   quindi non viene catturato dalla query precedente.
+  const logsAstaProposta = [];
+  {
+    const candidati = await prisma.log.findMany({
+      where: { entita: "proposta_contratto_asta", azione: "CREATE" },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    });
+    for (const l of candidati) {
+      let det = {};
+      try { det = JSON.parse(l.dettaglio || "{}"); } catch { continue; }
+      if (det.tipo !== "asta-proposta") continue;
+      if (!sfIdSet.has(det.sfId)) continue;
+      logsAstaProposta.push(l);
+    }
+  }
 
   // ── 2. Premi erogati: log con movimenti[].sfId in sfIds
   const logsPremiRaw = await prisma.log.findMany({
@@ -873,7 +919,6 @@ async function showMovimenti(req, res) {
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
   const logsPremi = [];
-  const sfIdSet = new Set(sfIds);
   for (const l of logsPremiRaw) {
     let det = {};
     try { det = JSON.parse(l.dettaglio || "{}"); } catch { continue; }
@@ -946,6 +991,7 @@ async function showMovimenti(req, res) {
   // ── Unisci e ordina ASC (createdAt ASC, id ASC — determinismo assoluto)
   const allEntries = [
     ...logsSf.map((l)  => ({ id: l.id, createdAt: l.createdAt, rollbacked: l.rollbacked, _src: "sf",            _log: l,        _det: null })),
+    ...logsAstaProposta.map((l) => ({ id: l.id, createdAt: l.createdAt, rollbacked: l.rollbacked, _src: "sf", _log: l, _det: null })),
     ...logsPremi.map((x) => ({ id: x._raw.id, createdAt: x._raw.createdAt, rollbacked: x._raw.rollbacked, _src: "premi",  _log: x._raw,   _det: x._mv })),
     ...logsRinnovi.map((x) => ({ id: x._raw.id, createdAt: x._raw.createdAt, rollbacked: x._raw.rollbacked, _src: "rinnovo", _log: x._raw, _det: x._det })),
     ...logsTrattative.map((x) => ({ id: x._raw.id, createdAt: x._raw.createdAt, rollbacked: x._raw.rollbacked, _src: "trattativa_p2p", _log: x._raw, _det: { movimento: x._mv, _fullDet: x._fullDet } })),
@@ -965,6 +1011,9 @@ async function showMovimenti(req, res) {
           deltaCrediti:  Number(mf.importo),
           deltaStipendi: 0,
           contesto:      ctx,
+          // Valori reali registrati al momento della transazione
+          creditiPre:    mf.creditiPre  != null ? Number(mf.creditiPre)  : null,
+          creditiPost:   mf.creditiPost != null ? Number(mf.creditiPost) : null,
         },
       };
     }),
@@ -1050,6 +1099,12 @@ async function showMovimenti(req, res) {
     runStipendi   = Math.round((runStipendi   + deltas.stipendi)   * 100) / 100;
     runValoreRosa = Math.round((runValoreRosa + deltas.valoreRosa) * 100) / 100;
 
+    // Per movimenti_finanziari con creditiPost reale: usa come ancora affidabile
+    // e riallinea il running total per evitare deriva da operazioni non tracciate.
+    if (entry._src === "movimento_finanziario" && det.creditiPost != null) {
+      runCrediti = det.creditiPost;
+    }
+
     return {
       logId:          entry.id,
       createdAt:      entry.createdAt,
@@ -1064,6 +1119,36 @@ async function showMovimenti(req, res) {
       rollbacked:     entry.rollbacked || false,
     };
   });
+
+  // Saldo attuale dalla SF (fonte di verità)
+  const sfAttuale = tuttiSf.length > 0
+    ? tuttiSf.reduce((last, s) => s.updatedAt > last.updatedAt ? s : last)
+    : null;
+  const creditiSfReali = sfAttuale ? Number(sfAttuale.crediti) : null;
+
+  // Se c'è un gap tra l'ultimo saldo calcolato e la SF reale,
+  // aggiunge una riga sintetica "Operazioni non tracciate" per colmare il divario.
+  const ultimoSaldoCalcolato = righe.length > 0 ? righe[righe.length - 1].saldoCrediti : budgetIniziale;
+  const gap = creditiSfReali != null
+    ? Math.round((creditiSfReali - ultimoSaldoCalcolato) * 100) / 100
+    : 0;
+
+  if (Math.abs(gap) >= 0.01) {
+    righe.push({
+      logId:          null,
+      createdAt:      sfAttuale?.updatedAt || new Date(),
+      tipoOp:         'AGGIUSTAMENTO',
+      descrizione:    `Operazioni non tracciate nel registro movimenti (es. acquisti asta, aggiustamenti diretti). Gap: ${gap > 0 ? '+' : ''}${gap.toFixed(2)} M`,
+      deltaCrediti:   gap,
+      deltaStipendi:  0,
+      deltaValoreRosa: 0,
+      saldoCrediti:   Math.round((ultimoSaldoCalcolato + gap) * 100) / 100,
+      saldoStipendi:  righe.length > 0 ? righe[righe.length - 1].saldoStipendi : 0,
+      saldoValoreRosa: righe.length > 0 ? righe[righe.length - 1].saldoValoreRosa : 0,
+      rollbacked:     false,
+      _isGap:         true,
+    });
+  }
 
   // Saldo attuale = ultima riga del running total (oppure budgetIniziale se nessun movimento)
   const saldoAttuale = righe.length > 0 ? {
@@ -1247,7 +1332,97 @@ async function showRinnoviCheck(req, res) {
   });
 }
 
-module.exports = { showClassifica, showRiepilogo, showPresidente, showFinanze, showDiario, showLog, showGiocatori, showListaGiocatori, showRose, showRosaDettaglio, showRegolamento, showDashboard, showRinnoviCheck, showMovimenti };
+// ── GET /fanta/storico-aste ───────────────────────────────────────────────────
+// Lista tutte le aste passate con le offerte rivelate per ogni giocatore.
+// Visibile a tutti i presidenti autenticati.
+async function showStoricoAste(req, res) {
+  try {
+    // Tutte le aste con almeno un'offerta rivelata, ordinate dalla più recente
+    const auctionDates = await prisma.offertaAsta.findMany({
+      where:    { revealed: true },
+      select:   { auctionDate: true },
+      distinct: ['auctionDate'],
+      orderBy:  { auctionDate: 'desc' },
+    });
+
+    const aste = await Promise.all(auctionDates.map(async ({ auctionDate }) => {
+      // Nomination per questa asta
+      const nominations = await prisma.nomination.findMany({
+        where:   { auctionDate, status: { not: 'CANCELLED' } },
+        include: {
+          giocatore: { select: { id: true, nome: true, ruolo: true, squadra: true, valore: true } },
+          user:      { select: { nickname: true, email: true, fantaTeam: { select: { nome: true } } } },
+        },
+        orderBy: [{ giocatore: { ruolo: 'asc' } }, { giocatore: { nome: 'asc' } }],
+      });
+
+      // Offerte rivelate per questa asta, raggruppate per giocatore
+      const offerte = await prisma.offertaAsta.findMany({
+        where:   { auctionDate, revealed: true },
+        include: {
+          user: { select: { nickname: true, email: true, fantaTeam: { select: { nome: true } } } },
+        },
+        orderBy: { importo: 'desc' },
+      });
+
+      // Mappa giocatoreId → offerte ordinate per importo desc
+      const oferteByGiocatore = {};
+      for (const o of offerte) {
+        if (!oferteByGiocatore[o.giocatoreId]) oferteByGiocatore[o.giocatoreId] = [];
+        oferteByGiocatore[o.giocatoreId].push({
+          presidente: o.user?.nickname || o.user?.email?.split('@')[0] || '?',
+          team:       o.user?.fantaTeam?.nome || '?',
+          importo:    o.importo ? Number(o.importo) : null,
+          priorita:   o.priorita,
+        });
+      }
+
+      // Contratti creati da questa asta (fantaTeam + giocatore = vinto l'asta)
+      const contrattiAsta = await prisma.contratto.findMany({
+        where: {
+          dataStipula: auctionDate,
+          tipo: 'Acquisto',
+        },
+        select: {
+          giocatoreId: true,
+          fantaTeamId: true,
+          importoOperazione: true,
+          fantaTeam: { select: { nome: true } },
+        },
+      });
+      const vincitriciByGiocatore = {};
+      for (const c of contrattiAsta) {
+        vincitriciByGiocatore[c.giocatoreId] = {
+          team:    c.fantaTeam?.nome || '?',
+          importo: c.importoOperazione ? Number(c.importoOperazione) : null,
+        };
+      }
+
+      const giocatoriInAsta = nominations.map(n => ({
+        id:      n.giocatore.id,
+        nome:    n.giocatore.nome,
+        ruolo:   n.giocatore.ruolo,
+        squadra: n.giocatore.squadra,
+        valore:  n.giocatore.valore ? Number(n.giocatore.valore) : null,
+        nominatoDa: n.user?.nickname || n.user?.email?.split('@')[0] || '?',
+        offerte: oferteByGiocatore[n.giocatore.id] || [],
+        vincitore: vincitriciByGiocatore[n.giocatore.id] || null,
+      }));
+
+      return { auctionDate, giocatori: giocatoriInAsta };
+    }));
+
+    res.render('fanta/storico-aste', {
+      aste,
+      currentUser: req.user,
+    });
+  } catch (err) {
+    console.error('showStoricoAste error:', err.message);
+    res.render('fanta/storico-aste', { aste: [], currentUser: req.user });
+  }
+}
+
+module.exports = { showClassifica, showRiepilogo, showPresidente, showFinanze, showDiario, showLog, showGiocatori, showListaGiocatori, showRose, showRosaDettaglio, showRegolamento, showDashboard, showRinnoviCheck, showMovimenti, showStoricoAste };
 
 // ── GET /fanta/rose ───────────────────────────────────────────────────────────
 async function showRose(req, res) {
@@ -1387,6 +1562,7 @@ async function showRosaDettaglio(req, res) {
       giocatori,
       stagione,
       isOwner,
+      params,
       currentUser: req.user,
       error: null,
       message: req.query.message ? decodeURIComponent(req.query.message) : null,

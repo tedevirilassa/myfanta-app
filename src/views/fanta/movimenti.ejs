@@ -16,6 +16,7 @@
     .mv-table td { padding: 9px 12px; border-top: 1px solid var(--gray-200); vertical-align: middle; white-space: nowrap; }
     .mv-table tr:hover td { background: var(--gray-100); }
     .mv-table tr.rollbacked td { opacity: .45; text-decoration: line-through; }
+    .mv-table tr.is-gap td { background: #fef9c3; font-style: italic; color: #92400e; }
 
     /* ── tipo badge ── */
     .tipo-badge { display: inline-block; font-size: .65rem; font-weight: 900; padding: 2px 8px; border-radius: 999px; text-transform: uppercase; letter-spacing: .4px; white-space: nowrap; }
@@ -125,7 +126,8 @@
             <th>Descrizione</th>
             <th class="hide-sm" style="text-align:right;">Δ Crediti</th>
             <th class="hide-sm" style="text-align:right;">Δ Stipendi</th>
-            <th style="text-align:right;">Saldo Crediti</th>
+            <th class="hide-sm" style="text-align:right;">Saldo Prima</th>
+            <th style="text-align:right;">Saldo Dopo</th>
           </tr>
         </thead>
         <tbody>
@@ -134,7 +136,7 @@
             // viene dopo l'ultima riga visibile (= la più vecchia in DESC)
           %>
           <% righe.forEach(function(r) { %>
-          <tr class="<%= r.rollbacked ? 'rollbacked' : '' %>">
+          <tr class="<%= r.rollbacked ? 'rollbacked' : r._isGap ? 'is-gap' : '' %>">
             <td>
               <%
                 const d = new Date(r.createdAt);
@@ -163,6 +165,14 @@
               <% } else { %>
                 <span class="delta-zero">—</span>
               <% } %>
+            </td>
+            <td class="hide-sm" style="text-align:right;">
+              <%
+                const _pre = Math.round((r.saldoCrediti - r.deltaCrediti) * 100) / 100;
+              %>
+              <span class="saldo-cell <%= _pre < 0 ? 'saldo-neg' : '' %>" style="font-weight:400;color:var(--gray-500);">
+                <%= _pre.toFixed(2) %> M
+              </span>
             </td>
             <td style="text-align:right;">
               <span class="saldo-cell <%= r.saldoCrediti < 0 ? 'saldo-neg' : '' %>">

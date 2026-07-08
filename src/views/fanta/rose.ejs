@@ -60,6 +60,7 @@
     .ruolo-A { background: #dc2626; }
 
     .g-nome { font-weight: 600; }
+    .g-meta { font-size: .73rem; color: var(--gray-400); white-space: nowrap; }
     .g-squadra { color: var(--gray-400); font-size: .75rem; margin-left: auto; }
 
     .team-footer {
@@ -107,6 +108,10 @@
             <li>
               <span class="ruolo-dot ruolo-<%= g.ruolo %>"><%= g.ruolo %></span>
               <span class="g-nome"><%= g.nome %></span>
+              <span class="g-meta">
+                <% if (g.eta) { %><%= g.eta %> aa<% } %>
+                <% if (g.valore) { %>&nbsp;·&nbsp;<%= g.valore.toFixed(1) %> M<% } %>
+              </span>
               <span class="g-squadra"><%= g.squadra || '' %></span>
             </li>
             <% }) %>
@@ -120,6 +125,10 @@
             <li>
               <span class="ruolo-dot ruolo-<%= g.ruolo %>"><%= g.ruolo %></span>
               <span class="g-nome"><%= g.nome %></span>
+              <span class="g-meta">
+                <% if (g.eta) { %><%= g.eta %> aa<% } %>
+                <% if (g.valore) { %>&nbsp;·&nbsp;<%= g.valore.toFixed(1) %> M<% } %>
+              </span>
               <span class="g-squadra"><%= g.squadra || '' %></span>
             </li>
             <% }) %>
@@ -133,6 +142,10 @@
             <li>
               <span class="ruolo-dot ruolo-<%= g.ruolo %>"><%= g.ruolo %></span>
               <span class="g-nome"><%= g.nome %></span>
+              <span class="g-meta">
+                <% if (g.eta) { %><%= g.eta %> aa<% } %>
+                <% if (g.valore) { %>&nbsp;·&nbsp;<%= g.valore.toFixed(1) %> M<% } %>
+              </span>
               <span class="g-squadra"><%= g.squadra || '' %></span>
             </li>
             <% }) %>

@@ -21,6 +21,10 @@ const server = app.listen(PORT, () => {
   // Riepilogo nomination: email automatica 1 minuto dopo la chiusura delle nomination.
   const { scheduleRiepilogoNomination } = require('./jobs/riepilogo-nomination.job');
   scheduleRiepilogoNomination();
+
+  // Chiusura offerte: email automatica 1 minuto dopo la chiusura delle offerte.
+  const { scheduleChiusuraOfferte } = require('./jobs/chiusura-offerte.job');
+  scheduleChiusuraOfferte();
 });
 
 server.on("close", () => console.log(`⚠️  [pid=${process.pid}] server CLOSED`));

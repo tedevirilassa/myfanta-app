@@ -126,7 +126,7 @@ async function checkRientriAndNotify(rientrati) {
           lo nomini, il diritto decade e chiunque potrà nominarlo.
         </p>
         <p>
-          <a href="/fanta/nominations">Vai alla pagina nomination</a>
+          <a href="https://legamanageriale.it/fanta/nominations">Vai alla pagina nomination</a>
         </p>
       `;
 

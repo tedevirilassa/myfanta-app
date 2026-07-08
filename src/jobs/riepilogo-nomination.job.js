@@ -14,14 +14,9 @@ const { sendNotifEmailToMany } = require('../services/email.service');
 
 const PARAM_KEY = 'riepilogo_nomination_ultimo_invio';
 
-// Costruisce l'URL assoluto dell'app (usa APP_URL se definito, altrimenti LAN)
+// URL pubblica dell'app — sempre usare APP_URL in .env
 function _appUrl() {
-  if (process.env.APP_URL) return process.env.APP_URL.replace(/\/$/, '');
-  const host = process.env.HOST && process.env.HOST !== 'localhost'
-    ? process.env.HOST
-    : '192.168.1.78'; // IP LAN del fantaserver — fallback
-  const port = process.env.PORT || 3000;
-  return `http://${host}:${port}`;
+  return (process.env.APP_URL || 'https://legamanageriale.it').replace(/\/$/, '');
 }
 
 // Nomi italiani dei giorni della settimana (0=dom)

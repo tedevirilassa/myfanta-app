@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <%- include('../partials/head', { title: 'Storico Aste' }) %>
+  <style>
+    .asta-section {
+      margin-bottom: 12px;
+      border: 1.5px solid var(--gray-200);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .asta-section summary {
+      cursor: pointer;
+      padding: 14px 20px;
+      font-size: .95rem;
+      font-weight: 800;
+      color: var(--green-dark);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: #f8fafc;
+      list-style: none;
+    }
+    .asta-section summary::-webkit-details-marker { display: none; }
+    .asta-section summary::before {
+      content: '▶'; font-size: .7rem;
+      transition: transform .2s; display: inline-block;
+    }
+    .asta-section[open] summary::before { transform: rotate(90deg); }
+
+    .asta-table { border-collapse: collapse; width: 100%; }
+    .asta-table th {
+      background: #f0fdf4; font-weight: 700; font-size: .72rem;
+      text-transform: uppercase; letter-spacing: .05em; color: var(--gray-600);
+      padding: 8px 12px; border-bottom: 2px solid var(--gray-200); text-align: left;
+    }
+    .asta-table td {
+      padding: 8px 12px; font-size: .82rem;
+      border-bottom: 1px solid var(--gray-100); vertical-align: top;
+    }
+    .asta-table tr:last-child td { border-bottom: none; }
+    .asta-table tbody tr:hover td { background: #f7fefb; }
+
+    .ruolo-dot {
+      display: inline-block; width: 22px; height: 22px;
+      line-height: 22px; text-align: center;
+      border-radius: 50%; font-weight: 800; font-size: .68rem; color: #fff;
+    }
+    .ruolo-P { background: #64748b; }
+    .ruolo-D { background: #2563eb; }
+    .ruolo-C { background: #16a34a; }
+    .ruolo-A { background: #dc2626; }
+
+    .offerte-list { list-style: none; padding: 0; margin: 0; }
+    .offerta-item {
+      display: flex; align-items: center; gap: 8px;
+      padding: 3px 0; font-size: .8rem;
+    }
+    .offerta-importo {
+      font-variant-numeric: tabular-nums; font-weight: 700;
+      min-width: 48px; text-align: right;
+    }
+    .offerta-item.vincitore .offerta-importo { color: #16a34a; }
+    .offerta-item.vincitore .offerta-pres { font-weight: 700; color: var(--green-dark); }
+
+    .badge-vincitore {
+      display: inline-block; padding: 1px 7px; border-radius: 20px;
+      font-size: .65rem; font-weight: 800; background: #dcfce7;
+      color: #166534; border: 1px solid #bbf7d0;
+    }
+    .no-offerte { color: var(--gray-400); font-style: italic; font-size: .78rem; }
+    .nom-da { font-size: .72rem; color: var(--gray-400); }
+  </style>
+</head>
+<body>
+  <%- include('../partials/nav') %>
+
+  <div class="container">
+    <div class="page-header">
+      <h1>🏆 Storico Aste</h1>
+      <p style="color:var(--gray-500);font-size:.85rem;margin-top:4px;">
+        Offerte rivelate per ogni sessione d'asta passata.
+      </p>
+    </div>
+
+    <% if (!aste || aste.length === 0) { %>
+      <div class="card" style="padding:32px;text-align:center;color:var(--gray-400);">
+        Nessuna asta con offerte rivelate ancora disponibile.
+      </div>
+    <% } else { %>
+      <% aste.forEach(function(asta) {
+           const d = new Date(asta.auctionDate);
+           const dataStr = d.toLocaleDateString('it-IT', { weekday:'long', day:'2-digit', month:'long', year:'numeric' });
+           const nGioc = asta.giocatori.length;
+           const nConOfferta = asta.giocatori.filter(g => g.offerte.length > 0).length;
+      %>
+      <details class="asta-section">
+        <summary>
+          <span>🗓 <%= dataStr %></span>
+          <span style="font-size:.78rem;font-weight:500;color:var(--gray-400);">
+            <%= nGioc %> giocator<%= nGioc === 1 ? 'e' : 'i' %> in asta
+            · <%= nConOfferta %> con offerte rivelate
+          </span>
+        </summary>
+
+        <div style="overflow-x:auto;">
+          <table class="asta-table">
+            <thead>
+              <tr>
+                <th>R</th>
+                <th>Giocatore</th>
+                <th>Squadra</th>
+                <th>Valore TM</th>
+                <th>Nominato da</th>
+                <th>Offerte (importo M · presidente)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <% asta.giocatori.forEach(function(g) {
+                   // Ordina offerte per importo desc
+                   const offerteOrd = g.offerte.slice().sort(function(a,b){ return (b.importo||0)-(a.importo||0); });
+                   const vincId = g.vincitore ? g.vincitore.team : (offerteOrd[0] ? offerteOrd[0].team : null);
+              %>
+              <tr>
+                <td><span class="ruolo-dot ruolo-<%= g.ruolo %>"><%= g.ruolo %></span></td>
+                <td><strong><%= g.nome %></strong></td>
+                <td><%= g.squadra || '—' %></td>
+                <td style="font-variant-numeric:tabular-nums;"><%= g.valore ? g.valore.toFixed(1) + ' M' : '—' %></td>
+                <td><span class="nom-da"><%= g.nominatoDa %></span></td>
+                <td>
+                  <% if (offerteOrd.length === 0) { %>
+                    <span class="no-offerte">Nessuna offerta rivelata</span>
+                  <% } else { %>
+                    <ul class="offerte-list">
+                      <% offerteOrd.forEach(function(o, idx) {
+                           const isVinc = o.team === vincId && idx === 0;
+                      %>
+                      <li class="offerta-item <%= isVinc ? 'vincitore' : '' %>">
+                        <span class="offerta-importo"><%= o.importo != null ? o.importo.toFixed(2) : '—' %></span>
+                        <span class="offerta-pres"><%= o.presidente %></span>
+                        <span style="font-size:.72rem;color:var(--gray-400);">(<%= o.team %>)</span>
+                        <% if (isVinc) { %><span class="badge-vincitore">🏆 vince</span><% } %>
+                      </li>
+                      <% }) %>
+                    </ul>
+                  <% } %>
+                </td>
+              </tr>
+              <% }) %>
+            </tbody>
+          </table>
+        </div>
+      </details>
+      <% }) %>
+    <% } %>
+  </div>
+</body>
+</html>
