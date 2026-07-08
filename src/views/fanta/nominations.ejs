@@ -199,6 +199,8 @@
     </div>
 
     <% if (error) { %><div class="alert alert-error">❌ <%= error %></div><% } %>
+    <% const _nomMessage = typeof message !== 'undefined' ? message : null; %>
+    <% if (_nomMessage) { %><div style="background:#dcfce7;color:#166534;border-left:4px solid #16a34a;border-radius:6px;padding:10px 16px;margin-bottom:12px;font-weight:600;">✅ <%= _nomMessage %></div><% } %>
 
     <!-- ══ PROPOSTE ASTA PENDING ═══════════════════════════════════════ -->
     <% if (typeof proposteAstaPending !== 'undefined' && proposteAstaPending.length > 0) { %>

@@ -459,7 +459,8 @@ async function showMieNominations(req, res) {
       durataMin,
       durataMax,
       presidentiConTeam,
-      error: null,
+      error: req.query.error ? decodeURIComponent(req.query.error) : null,
+      message: req.query.message ? decodeURIComponent(req.query.message) : null,
     });
   } catch (err) {
     res.render('fanta/nominations', {

@@ -655,8 +655,11 @@ async function inserisciOffertaManuale(req, res) {
   const auctionDate = new Date(req.params.auctionDate);
   const { userId, giocatoreId, importo, priorita } = req.body;
 
+  // Redirect: torna alla pagina nominations (non alla pagina assegnazione)
+  // così l'admin può continuare ad inserire offerte e cliccare "Assegna"
+  // solo quando ha finito.
   const redirect = (err, msg) => res.redirect(
-    `/admin/asta/${req.params.auctionDate}/assegna?${err ? 'error=' + encodeURIComponent(err) : 'message=' + encodeURIComponent(msg)}`
+    `/fanta/nominations?${err ? 'error=' + encodeURIComponent(err) : 'message=' + encodeURIComponent(msg)}`
   );
 
   if (isNaN(auctionDate.getTime())) return redirect('Data asta non valida.');
