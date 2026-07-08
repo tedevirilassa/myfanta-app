@@ -524,6 +524,26 @@
                 <% if (_tot === 0) { %>
                   <div class="rank-pending">Nessuna offerta ricevuta</div>
                 <% } %>
+                <% if (currentUser.role === 'ADMIN' && typeof presidentiConTeam !== 'undefined' && presidentiConTeam.length > 0) { %>
+                <form method="POST" action="/admin/asta/<%= encodeURIComponent(revealAuctionDate instanceof Date ? revealAuctionDate.toISOString() : revealAuctionDate) %>/offerta-manuale"
+                      style="display:flex;gap:6px;align-items:center;flex-wrap:nowrap;margin-top:8px;padding-top:8px;border-top:1px dashed var(--gray-200);">
+                  <input type="hidden" name="giocatoreId" value="<%= nom.giocatore.id %>">
+                  <span style="font-size:.7rem;color:var(--gray-400);white-space:nowrap;">+ Offerta:</span>
+                  <select name="userId" required
+                          style="padding:4px 7px;border:1.5px solid var(--gray-200);border-radius:6px;font-size:.75rem;max-width:140px;">
+                    <% presidentiConTeam.forEach(function(p) { %>
+                      <option value="<%= p.id %>"><%= p.nickname || p.email.split('@')[0] %></option>
+                    <% }) %>
+                  </select>
+                  <input type="number" name="importo" step="0.1" min="0" required placeholder="M"
+                         style="padding:4px 6px;border:1.5px solid var(--gray-200);border-radius:6px;font-size:.75rem;width:65px;">
+                  <button type="submit"
+                          style="padding:4px 10px;background:var(--green-mid);color:#fff;border:none;border-radius:6px;font-size:.72rem;font-weight:700;cursor:pointer;"
+                          title="Inserisci offerta manuale per questo giocatore">
+                    💾
+                  </button>
+                </form>
+                <% } %>
               </div>
             <% }) %>
           </div>
