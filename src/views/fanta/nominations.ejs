@@ -3,6 +3,7 @@
 <head>
   <%- include('../partials/head', { title: 'Le Nomination' }) %>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.2.0/crypto-js.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.3/Sortable.min.js"></script>
   <style>
     .nominations-grid { display: grid; grid-template-columns: 1fr 280px; gap: 24px; }
     @media (max-width: 900px) { .nominations-grid { grid-template-columns: 1fr; } }
@@ -67,6 +68,33 @@
       font-size:.88rem; outline:none; min-width:0;
     }
     .offer-input-row input[type=number]:focus { border-color:var(--green-mid); box-shadow:0 0 0 3px rgba(45,106,79,.15); }
+
+    /* ── priority sortable panel ── */
+    #priority-sortable-panel {
+      background:#fff; border:1.5px solid var(--green-mid); border-radius:10px;
+      padding:14px 16px; margin-top:16px; display:none;
+    }
+    #priority-sortable-panel .psp-title {
+      font-size:.72rem; font-weight:700; text-transform:uppercase; letter-spacing:.5px;
+      color:var(--green-dark); margin-bottom:10px;
+    }
+    .psp-item {
+      display:flex; align-items:center; gap:10px;
+      background:#f9fafb; border:1px solid var(--gray-200); border-radius:7px;
+      padding:8px 12px; margin-bottom:6px; cursor:grab; user-select:none;
+      transition:box-shadow .15s;
+    }
+    .psp-item:last-child { margin-bottom:0; }
+    .psp-item:active { cursor:grabbing; box-shadow:0 4px 16px rgba(0,0,0,.12); }
+    .psp-item.sortable-ghost { opacity:.4; }
+    .psp-drag-handle { color:var(--gray-400); font-size:1.1rem; flex-shrink:0; }
+    .psp-rank {
+      flex-shrink:0; width:22px; height:22px; border-radius:50%;
+      background:var(--green-dark); color:#fff; font-size:.7rem; font-weight:800;
+      display:flex; align-items:center; justify-content:center;
+    }
+    .psp-name { flex:1; font-size:.88rem; font-weight:600; color:var(--green-dark); }
+    .psp-importo { font-size:.78rem; color:var(--gray-500); }
 
     /* ── nomination history ── */
     .section-divider {
@@ -357,21 +385,19 @@
                      data-nome="<%= nom.giocatore.nome.replace(/"/g,'&quot;') %>"
                      data-valore="<%= _valore !== null ? _valore : 0 %>"
                      <%= nom.userId === currentUser.id ? 'data-is-mine-nom="1"' : '' %>>
-                  <div style="display:flex;gap:8px;align-items:center;">
-                    <select style="flex:0 0 60px;width:60px;padding:8px 4px;border:1.5px solid var(--gray-200);border-radius:8px;font-size:.82rem;color:var(--gray-600);background:#fff;cursor:pointer;text-align:center;" title="Priorità (quale giocatore vuoi di più)">
-                      <option value="">—</option>
-                      <% for (var _pi = 1; _pi <= nominationsForOffers.length; _pi++) { %>
-                        <option value="<%= _pi %>"><%= _pi %>°</option>
-                      <% } %>
-                    </select>
-                    <input type="number" min="0.1" step="0.1"
-                           placeholder="Importo (M)"
-                           style="flex:1;min-width:0;">
-                  </div>
+                  <input type="number" min="0.1" step="0.1"
+                         placeholder="Importo (M)"
+                         style="width:100%;">
                 </div>
                 <% } %>
               </div>
             <% }) %>
+          </div>
+
+          <!-- ── Pannello priorità drag&drop ─────────────────────────── -->
+          <div id="priority-sortable-panel">
+            <div class="psp-title">🏅 Ordina per priorità — trascina per cambiare l'ordine</div>
+            <div id="priority-sortable-list"></div>
           </div>
 
           <!-- ── Bottone conferma ─────────────────────────── -->
@@ -723,7 +749,12 @@
 
       <div class="pw-row">
         <label for="aes-password">Password di cifratura</label>
-        <input type="password" id="aes-password" placeholder="Password segreta…" autocomplete="off">
+        <input type="text" id="aes-password" placeholder="Password segreta…" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="pw-row">
+        <label for="aes-password2">Conferma password</label>
+        <input type="text" id="aes-password2" placeholder="Ripeti la password…" autocomplete="off" spellcheck="false">
+        <span id="aes-pw-match" style="font-size:.78rem;margin-top:3px;display:none;"></span>
       </div>
 
       <div id="aes-result-box" style="display:none;">
@@ -774,53 +805,125 @@
       // Massima priorità assegnata → la prossima disponibile è maxChosen+1
       var maxChosen = Object.keys(chosen).length > 0
         ? Math.max.apply(null, Object.keys(chosen).map(Number)) : 0;
-      var nextAvail = maxChosen + 1;
+    // ── SortableJS: pannello priorità drag&drop ─────────────────────────────
+    var _sortableInstance = null;
 
-      allSelects.forEach(function(sel) {
-        Array.from(sel.options).forEach(function(opt) {
-          if (!opt.value) return; // "—" sempre abilitata
-          var n = parseInt(opt.value, 10);
-          // Disabilita se: già presa da un altro select, OPPURE crea un gap (n > nextAvail)
-          opt.disabled = (chosen[opt.value] && sel.value !== opt.value) || n > nextAvail;
+    function _rebuildSortablePanel() {
+      var panel = document.getElementById('priority-sortable-panel');
+      var list  = document.getElementById('priority-sortable-list');
+
+      // Leggi tutti gli importi validi dalle card
+      var items = [];
+      document.querySelectorAll('.offer-input-row').forEach(function(row) {
+        var input  = row.querySelector('input[type=number]');
+        var importo = parseFloat(input ? input.value : '');
+        if (!isNaN(importo) && importo > 0) {
+          items.push({
+            giocatoreId: row.dataset.giocatoreId,
+            nome:        row.dataset.nome,
+            importo:     importo,
+          });
+        }
+      });
+
+      if (items.length === 0) {
+        panel.style.display = 'none';
+        return;
+      }
+      panel.style.display = 'block';
+
+      // Mantieni l'ordine già presente nel pannello, aggiungendo/rimuovendo solo le differenze
+      var existingIds = Array.from(list.querySelectorAll('.psp-item')).map(function(el) {
+        return el.dataset.giocatoreId;
+      });
+      var newIds = items.map(function(it) { return it.giocatoreId; });
+
+      // Rimuovi item non più validi
+      existingIds.forEach(function(id) {
+        if (newIds.indexOf(id) === -1) {
+          var el = list.querySelector('.psp-item[data-giocatore-id="' + id + '"]');
+          if (el) el.remove();
+        }
+      });
+
+      // Aggiungi nuovi item in fondo
+      items.forEach(function(it) {
+        if (existingIds.indexOf(it.giocatoreId) === -1) {
+          var el = document.createElement('div');
+          el.className = 'psp-item';
+          el.dataset.giocatoreId = it.giocatoreId;
+          el.innerHTML =
+            '<span class="psp-drag-handle">⠿</span>' +
+            '<span class="psp-rank"></span>' +
+            '<span class="psp-name">' + it.nome + '</span>' +
+            '<span class="psp-importo">' + it.importo.toLocaleString('it-IT',{minimumFractionDigits:1,maximumFractionDigits:1}) + ' M</span>';
+          list.appendChild(el);
+        } else {
+          // Aggiorna importo
+          var el = list.querySelector('.psp-item[data-giocatore-id="' + it.giocatoreId + '"]');
+          if (el) el.querySelector('.psp-importo').textContent = it.importo.toLocaleString('it-IT',{minimumFractionDigits:1,maximumFractionDigits:1}) + ' M';
+        }
+      });
+
+      _updateRanks();
+
+      // Inizializza SortableJS (una sola volta)
+      if (!_sortableInstance) {
+        _sortableInstance = Sortable.create(list, {
+          animation:  150,
+          handle:     '.psp-drag-handle',
+          ghostClass: 'sortable-ghost',
+          onEnd:      _updateRanks,
         });
+      }
+    }
+
+    function _updateRanks() {
+      var items = document.querySelectorAll('#priority-sortable-list .psp-item');
+      items.forEach(function(el, idx) {
+        el.querySelector('.psp-rank').textContent = idx + 1;
       });
     }
-    // Attacca il listener su tutti i select presenti
-    document.querySelectorAll('.offer-input-row select').forEach(function(sel) {
-      sel.addEventListener('change', _syncPrioritySelects);
+
+    // Aggiorna pannello ad ogni modifica degli importi
+    document.querySelectorAll('.offer-input-row input[type=number]').forEach(function(inp) {
+      inp.addEventListener('input', _rebuildSortablePanel);
     });
-    _syncPrioritySelects(); // inizializzazione
+    _rebuildSortablePanel(); // inizializzazione
 
     // ── Conferma e cifra offerte ─────────────────────────────────────────────
     var _pendingOfferte = [];
 
     document.getElementById('btn-conferma-offerte').addEventListener('click', function() {
-      // Raccoglie tutti gli importi inseriti
+      // Leggi l'ordine corrente dal pannello sortable → mappa giocatoreId → priorità
+      var priorityMap = {};
+      document.querySelectorAll('#priority-sortable-list .psp-item').forEach(function(el, idx) {
+        priorityMap[el.dataset.giocatoreId] = idx + 1;
+      });
+
       _pendingOfferte = [];
       var validationErrors = [];
       document.querySelectorAll('.offer-input-row').forEach(function(row) {
-        var input    = row.querySelector('input[type=number]');
-        var selPri   = row.querySelector('select');
-        var importo  = parseFloat(input.value);
-        var valore   = parseFloat(row.dataset.valore) || 0;
-        var nome     = row.dataset.nome;
-        var priorita = selPri && selPri.value ? parseInt(selPri.value, 10) : null;
+        var input   = row.querySelector('input[type=number]');
+        var importo = parseFloat(input.value);
+        var valore  = parseFloat(row.dataset.valore) || 0;
+        var nome    = row.dataset.nome;
+        var gIdStr  = row.dataset.giocatoreId;
+        var priorita = priorityMap[gIdStr] || null;
         if (!isNaN(importo) && importo > 0) {
-          var stipendio    = Math.round(valore * _stipendioPct * 100) / 100;
+          var stipendio     = Math.round(valore * _stipendioPct * 100) / 100;
           var maxConsentito = Math.round((_myCrediti - stipendio) * 100) / 100;
           if (importo < valore) {
             validationErrors.push(nome + ': offerta minima ' + valore.toLocaleString('it-IT',{minimumFractionDigits:1,maximumFractionDigits:1}) + ' M (quotazione)');
           } else if (importo > maxConsentito) {
             validationErrors.push(nome + ': offerta ' + importo.toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:2}) + ' M supera il massimo consentito di ' + maxConsentito.toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:2}) + ' M (crediti ' + _myCrediti.toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:2}) + ' − stipendio ' + stipendio.toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:2}) + ' M)');
-          } else if (!priorita) {
-            validationErrors.push(nome + ': seleziona una priorità');
           } else {
             _pendingOfferte.push({
               giocatoreId: parseInt(row.dataset.giocatoreId, 10),
               nome:        nome,
               importo:     importo,
               valore:      valore,
-              priorita:    priorita,
+              priorita:    priorita || null,
             });
           }
         }
@@ -873,6 +976,8 @@
 
       // Reset modal state
       document.getElementById('aes-password').value = '';
+      document.getElementById('aes-password2').value = '';
+      document.getElementById('aes-pw-match').style.display = 'none';
       document.getElementById('aes-result-box').style.display = 'none';
       document.getElementById('aes-result-text').textContent  = '';
       document.getElementById('aes-btn-genera').style.display = '';
@@ -884,6 +989,24 @@
 
       document.getElementById('aes-modal-overlay').classList.remove('hidden');
       setTimeout(function() { document.getElementById('aes-password').focus(); }, 100);
+
+      // Mostra feedback match in tempo reale
+      function checkPwMatch() {
+        var pw1 = document.getElementById('aes-password').value;
+        var pw2 = document.getElementById('aes-password2').value;
+        var span = document.getElementById('aes-pw-match');
+        if (!pw2) { span.style.display = 'none'; return; }
+        if (pw1 === pw2) {
+          span.textContent = '✅ Le password coincidono';
+          span.style.color = '#2d6a4f';
+        } else {
+          span.textContent = '❌ Le password non coincidono';
+          span.style.color = '#b91c1c';
+        }
+        span.style.display = 'block';
+      }
+      document.getElementById('aes-password').addEventListener('input', checkPwMatch);
+      document.getElementById('aes-password2').addEventListener('input', checkPwMatch);
     });
 
     // Chiudi modal
@@ -896,10 +1019,16 @@
 
     // Genera stringa AES
     document.getElementById('aes-btn-genera').addEventListener('click', function() {
-      var pw = document.getElementById('aes-password').value.trim();
+      var pw  = document.getElementById('aes-password').value.trim();
+      var pw2 = document.getElementById('aes-password2').value.trim();
       if (!pw) {
         document.getElementById('aes-password').focus();
         showToast2('❌ Inserisci la password di cifratura', 'error');
+        return;
+      }
+      if (pw !== pw2) {
+        document.getElementById('aes-password2').focus();
+        showToast2('❌ Le due password non coincidono', 'error');
         return;
       }
 

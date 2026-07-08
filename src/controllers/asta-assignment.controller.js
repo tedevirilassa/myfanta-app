@@ -6,6 +6,19 @@ const parametriService     = require('../services/parametri.service');
 const { logAction, sfRollbackSQL } = require('../services/log.service');
 const { computeAssignments } = require('../services/asta-assignment.service');
 
+// ── Helper: ultima quotazione TM per un giocatore (dalla tabella quotazioni) ─────
+// Usato invece di giocatore.valore per evitare che valori manuali o placeholder
+// (es. prezzo asta) influenzino il calcolo dello stipendio.
+async function ultimaQuotazioneTx(tx, giocatoreId, fallback) {
+  const q = await tx.quotazione.findFirst({
+    where:   { giocatoreId, fonte: 'transfermarkt' },
+    orderBy: { createdAt: 'desc' },
+    select:  { valore: true },
+  });
+  if (q && q.valore != null) return Number(q.valore);
+  return fallback != null ? Number(fallback) : 0;
+}
+
 // ── Helper: determina lo stipendio percentuale dalla data asta ────────────────
 function getStipendioParam(auctionDate, params) {
   const mm = new Date(auctionDate).getMonth() + 1; // 1-12
@@ -164,8 +177,9 @@ async function showAssegna(req, res) {
     const risultati = nominationsWithUser.map(nom => {
       const gId   = nom.giocatoreId;
       const asgn  = assignments.get(gId);
-      const stipendio = asgn ? Math.round(asgn.importo * stipendioPct * 100) / 100 : 0;
-      const cTot      = asgn ? Math.round(asgn.importo * (1 + stipendioPct) * 100) / 100 : 0;
+      const valTM     = nom.giocatore.valore ? Number(nom.giocatore.valore) : (asgn?.valoreGiocatore ?? 0);
+      const stipendio = asgn ? Math.round(valTM * stipendioPct * 100) / 100 : 0;
+      const cTot      = asgn ? Math.round((asgn.importo + stipendio) * 100) / 100 : 0;
       const pool      = offertePerGiocatore.get(gId) || [];
       return {
         nomination: nom,
@@ -321,13 +335,18 @@ async function applyAssegna(req, res) {
       });
     }
     const playerRoles = {};
-    nominationsWithUser.forEach(n => { playerRoles[n.giocatoreId] = n.giocatore.ruolo; });
+    const playerValori = {};
+    nominationsWithUser.forEach(n => {
+      playerRoles[n.giocatoreId] = n.giocatore.ruolo;
+      playerValori[n.giocatoreId] = n.giocatore.valore ? Number(n.giocatore.valore) : 0;
+    });
 
     const grouped = {};
     allOfferte.forEach(o => {
       if (!grouped[o.giocatoreId]) grouped[o.giocatoreId] = [];
       grouped[o.giocatoreId].push({
         ...o, importo: Number(o.importo),
+        valoreGiocatore: playerValori[o.giocatoreId] ?? 0,
         _vmr:          vmrMap[o.fantaTeamId]?.[playerRoles[o.giocatoreId]] ?? Infinity,
         presidenteNome: o.user?.nickname || o.user?.email || '?',
         teamNome:       o.user?.fantaTeam?.nome || '?',
@@ -376,7 +395,10 @@ async function applyAssegna(req, res) {
       if (!sf) { errors.push(`SF mancante per team ${offer.teamNome}`); continue; }
 
       const prezzoAcquisto = offer.importo;
-      const stipendio      = Math.round(prezzoAcquisto * stipendioPct * 100) / 100;
+      // Usa l'ultima quotazione TM dalla tabella quotazioni (fonte più affidabile
+      // di giocatore.valore, che potrebbe essere stato impostato manualmente).
+      const valTM          = await ultimaQuotazioneTx(tx, gId, giocatore.valore);
+      const stipendio      = Math.round(valTM * stipendioPct * 100) / 100;
       const cTot           = Math.round((prezzoAcquisto + stipendio) * 100) / 100;
 
       try {
