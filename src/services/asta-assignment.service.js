@@ -39,9 +39,11 @@ function computeAssignments(nominations, offertePerGiocatore, sfCrediti, stipend
     changed = false;
 
     // Calcola impegno totale per fantaTeamId
+    // stipendio = valore TM × stipendioPct (NON prezzo offerta)
     const commitments = new Map();
     for (const [, offer] of assignments) {
-      const ctot = Math.round(offer.importo * (1 + stipendioPct) * 100) / 100;
+      const stipendio = Math.round((offer.valoreGiocatore ?? offer.importo) * stipendioPct * 100) / 100;
+      const ctot = Math.round((offer.importo + stipendio) * 100) / 100;
       commitments.set(offer.fantaTeamId, (commitments.get(offer.fantaTeamId) || 0) + ctot);
     }
 
@@ -66,7 +68,8 @@ function computeAssignments(nominations, offertePerGiocatore, sfCrediti, stipend
         for (const { gId, offer } of myWins) {
           if ((commitments.get(ftId) || 0) <= crediti + 0.005) break;
 
-          const ctot = Math.round(offer.importo * (1 + stipendioPct) * 100) / 100;
+          const stipendio = Math.round((offer.valoreGiocatore ?? offer.importo) * stipendioPct * 100) / 100;
+          const ctot = Math.round((offer.importo + stipendio) * 100) / 100;
           commitments.set(ftId, Math.round(((commitments.get(ftId) || 0) - ctot) * 100) / 100);
 
           cascadeLog.push({

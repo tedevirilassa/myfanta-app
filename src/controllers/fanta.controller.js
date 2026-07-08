@@ -842,6 +842,10 @@ function _mvDescrizione(det, contratto, src, giocatoreMap = new Map()) {
       const stip = Math.abs(Number(det.deltaCrediti || 0)).toFixed(2);
       return `Stipendio rinnovo: ${nome} (${stip} M)`;
     }
+    if (causale === "AGGIUSTAMENTO_MANUALE" && ctx.tipo === "fix-stipendio-asta-oggi") {
+      const delta = Number(ctx.delta || 0).toFixed(2);
+      return `Correzione stipendio asta: ${nome} (+${delta} M rimborsato)`;
+    }
     return `Movimento finanziario: ${causale}`;
   }
   return det.tipo || det.operazione || "Movimento";
