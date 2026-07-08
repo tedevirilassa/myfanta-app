@@ -73,49 +73,6 @@
       </div>
     <% } %>
 
-    <!-- ── Offerta manuale admin ─────────────────────────────── -->
-    <% if (typeof presidenti !== 'undefined' && presidenti.length > 0 && typeof nominationsForForm !== 'undefined' && nominationsForForm.length > 0) { %>
-    <div class="card">
-      <div class="card-header">✏️ Inserimento / modifica offerta manuale
-        <span style="font-size:.72rem;font-weight:400;color:var(--gray-400);margin-left:8px;">Usa questo form quando un presidente comunica l'offerta per telefono o email. L'offerta viene salvata come già rivelata.</span>
-      </div>
-      <div style="padding:16px 20px 20px;">
-        <form method="POST" action="/admin/asta/<%= auctionDateISO %>/offerta-manuale"
-              style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;">
-          <label style="display:flex;flex-direction:column;gap:4px;font-size:.82rem;font-weight:600;color:var(--gray-600);min-width:180px;">
-            Presidente
-            <select name="userId" required style="padding:7px 10px;border:1.5px solid var(--gray-200);border-radius:7px;font-size:.85rem;">
-              <% presidenti.forEach(function(p) { %>
-                <option value="<%= p.id %>"><%= p.nickname || p.email.split('@')[0] %> (<%= p.fantaTeam?.nome || '?' %>)</option>
-              <% }) %>
-            </select>
-          </label>
-          <label style="display:flex;flex-direction:column;gap:4px;font-size:.82rem;font-weight:600;color:var(--gray-600);min-width:200px;">
-            Giocatore
-            <select name="giocatoreId" required style="padding:7px 10px;border:1.5px solid var(--gray-200);border-radius:7px;font-size:.85rem;">
-              <% nominationsForForm.forEach(function(n) { %>
-                <option value="<%= n.giocatore.id %>"><%= n.giocatore.nome %> (<%= n.giocatore.ruolo %>)</option>
-              <% }) %>
-            </select>
-          </label>
-          <label style="display:flex;flex-direction:column;gap:4px;font-size:.82rem;font-weight:600;color:var(--gray-600);">
-            Importo (M)
-            <input type="number" name="importo" step="0.1" min="0" required placeholder="es. 15.0"
-                   style="padding:7px 10px;border:1.5px solid var(--gray-200);border-radius:7px;font-size:.85rem;width:110px;">
-          </label>
-          <label style="display:flex;flex-direction:column;gap:4px;font-size:.82rem;font-weight:600;color:var(--gray-600);">
-            Priorità
-            <input type="number" name="priorita" step="1" min="1" placeholder="es. 1"
-                   style="padding:7px 10px;border:1.5px solid var(--gray-200);border-radius:7px;font-size:.85rem;width:80px;">
-          </label>
-          <button type="submit" class="btn btn-primary btn-sm">
-            💾 Salva offerta
-          </button>
-        </form>
-      </div>
-    </div>
-    <% } %>
-
     <!-- ── Proposte assegnazione ── -->
     <div class="card">
       <div class="card-header">📋 Proposte di assegnazione (<%= risultati.filter(r => r.assegnato).length %>/<%= risultati.length %>)</div>
@@ -130,6 +87,7 @@
               <th style="text-align:right;">Stipendio</th>
               <th style="text-align:right;">C. Totale</th>
               <th>Altre offerte</th>
+              <th style="min-width:280px;">Offerta manuale</th>
             </tr>
           </thead>
           <tbody>
@@ -159,6 +117,28 @@
                   <% }) %>
                   <% if (r.pool.length > 4) { %><span style="color:var(--gray-300);">+<%= r.pool.length - 4 %></span><% } %>
                 </div>
+              </td>
+              <td>
+                <% if (typeof presidenti !== 'undefined' && presidenti.length > 0) { %>
+                <form method="POST" action="/admin/asta/<%= auctionDateISO %>/offerta-manuale"
+                      style="display:flex;gap:5px;align-items:center;flex-wrap:nowrap;">
+                  <input type="hidden" name="giocatoreId" value="<%= r.giocatore.id %>">
+                  <select name="userId" required
+                          style="padding:4px 7px;border:1.5px solid var(--gray-200);border-radius:6px;font-size:.75rem;max-width:130px;">
+                    <% presidenti.forEach(function(p) { %>
+                      <option value="<%= p.id %>"><%= p.nickname || p.email.split('@')[0] %></option>
+                    <% }) %>
+                  </select>
+                  <input type="number" name="importo" step="0.1" min="0" required placeholder="M"
+                         style="padding:4px 6px;border:1.5px solid var(--gray-200);border-radius:6px;font-size:.75rem;width:65px;"
+                         <% if (r.asgn && !r.asgn._isVirtual) { %>value="<%= r.asgn.importo.toFixed(1) %>"<% } %>>
+                  <button type="submit"
+                          style="padding:4px 8px;background:var(--green-mid);color:#fff;border:none;border-radius:6px;font-size:.72rem;font-weight:700;cursor:pointer;white-space:nowrap;"
+                          title="Salva offerta manuale per questo giocatore">
+                    💾
+                  </button>
+                </form>
+                <% } %>
               </td>
             </tr>
             <% }) %>
