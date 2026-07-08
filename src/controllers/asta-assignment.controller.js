@@ -471,32 +471,97 @@ async function applyAssegna(req, res) {
       adminId: req.user.id,
     });
 
-    // Email ai vincitori: invito a completare il contratto (fire-and-forget)
+    // Email riepilogo asta → vincitori + chi ha nominato senza aggiudicarsi nulla (fire-and-forget)
     try {
       const { sendNotifEmail } = require('../services/email.service');
+      const APP_URL    = process.env.APP_URL || 'https://legamanageriale.it';
+      const dataAstaStr = auctionDate.toLocaleDateString('it-IT', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
+      const scadenzaStr = new Date(auctionDate.getTime() + 7 * 24 * 60 * 60 * 1000)
+        .toLocaleDateString('it-IT', { weekday: 'long', day: '2-digit', month: 'long' });
+
+      // Mappa userId → giocatori vinti (da proposte PENDING)
       const proposteCreate = await prisma.propostaContrattoAsta.findMany({
         where:   { auctionDate, status: 'PENDING' },
         include: {
           user:      { select: { id: true } },
           giocatore: { select: { nome: true } },
+          fantaTeam: { select: { nome: true } },
         },
       });
-      // Raggruppa per userId → un'unica email per presidente con lista giocatori
-      const byUser = {};
+      const vintiByUser = {};
       for (const p of proposteCreate) {
-        if (!byUser[p.userId]) byUser[p.userId] = [];
-        byUser[p.userId].push(p.giocatore.nome);
+        if (!vintiByUser[p.userId]) vintiByUser[p.userId] = [];
+        vintiByUser[p.userId].push({ nome: p.giocatore.nome, offerta: Number(p.offerta) });
       }
-      const scadenzaStr = new Date(auctionDate.getTime() + 7 * 24 * 60 * 60 * 1000)
-        .toLocaleDateString('it-IT', { weekday: 'long', day: '2-digit', month: 'long' });
-      for (const [uid, giocatori] of Object.entries(byUser)) {
+
+      // Tutti i partecipanti: chi ha nominato (include anche chi non ha vinto nulla)
+      const partecipantiIds = [...new Set(nominationsWithUser.map(n => n.user?.id).filter(Boolean))];
+
+      // Tabella riepilogativa completa: una riga per nomination
+      // assignments: Map<giocatoreId, offer{teamNome, presidenteNome, importo}>
+      const righeTabella = nominationsWithUser.map(n => {
+        const win = assignments.get(n.giocatoreId);
+        return {
+          nome:      n.giocatore.nome,
+          ruolo:     n.giocatore.ruolo,
+          squadra:   n.giocatore.squadra || '—',
+          nomDa:     n.user?.nickname || n.user?.email?.split('@')[0] || '?',
+          teamVince: win ? win.teamNome      : null,
+          presVince: win ? win.presidenteNome : null,
+          importo:   win ? win.importo        : null,
+        };
+      }).sort((a, b) => {
+        const rOrd = { P: 0, D: 1, C: 2, A: 3 };
+        return (rOrd[a.ruolo] ?? 9) - (rOrd[b.ruolo] ?? 9) || a.nome.localeCompare(b.nome);
+      });
+
+      const colStyle = 'padding:6px 10px;border:1px solid #e5e7eb;font-size:13px;';
+      const thStyle  = 'padding:6px 10px;border:1px solid #e5e7eb;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;background:#f0fdf4;color:#374151;';
+      const ruoloBg  = { P: '#64748b', D: '#2563eb', C: '#16a34a', A: '#dc2626' };
+
+      const tabellaHtml = `
+        <table style="border-collapse:collapse;width:100%;margin-top:12px;">
+          <thead>
+            <tr>
+              <th style="${thStyle}">R</th>
+              <th style="${thStyle}">Giocatore</th>
+              <th style="${thStyle}">Squadra</th>
+              <th style="${thStyle}">Nominato da</th>
+              <th style="${thStyle}">Aggiudicato a</th>
+              <th style="${thStyle}">Offerta (M)</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${righeTabella.map(r => `
+            <tr>
+              <td style="${colStyle}"><span style="display:inline-block;width:20px;height:20px;line-height:20px;text-align:center;border-radius:50%;background:${ruoloBg[r.ruolo]||'#6b7280'};color:#fff;font-size:10px;font-weight:800;">${r.ruolo}</span></td>
+              <td style="${colStyle}"><strong>${r.nome}</strong></td>
+              <td style="${colStyle}">${r.squadra}</td>
+              <td style="${colStyle}">${r.nomDa}</td>
+              <td style="${colStyle}">${r.teamVince ? `<strong style="color:#166534;">${r.teamVince}</strong>` : '<span style="color:#9ca3af;font-style:italic;">non assegnato</span>'}</td>
+              <td style="${colStyle};text-align:right;font-variant-numeric:tabular-nums;">${r.importo != null ? r.importo.toFixed(2) : '—'}</td>
+            </tr>`).join('')}
+          </tbody>
+        </table>`;
+
+      for (const uid of partecipantiIds) {
+        const vintiUtente = vintiByUser[uid] || [];
+        const haVinto = vintiUtente.length > 0;
+
+        const headerPersonale = haVinto
+          ? `<p>🏆 Hai aggiudicato <strong>${vintiUtente.length} giocator${vintiUtente.length === 1 ? 'e' : 'i'}</strong>:
+             <ul style="margin:6px 0;">${vintiUtente.map(v => `<li><strong>${v.nome}</strong> — ${v.offerta.toFixed(2)} M</li>`).join('')}</ul>
+             Hai tempo fino a <strong>${scadenzaStr}</strong> per scegliere durata e posizione in rosa.<br>
+             <a href="${APP_URL}/fanta/proposte-asta" style="display:inline-block;margin-top:10px;background:#2d6a4f;color:#fff;padding:9px 18px;border-radius:6px;text-decoration:none;font-weight:700;">Vai alle proposte</a></p>`
+          : `<p style="color:#6b7280;">Questa volta non hai aggiudicato nessun giocatore. Buona fortuna alla prossima asta!</p>`;
+
         sendNotifEmail(
-          parseInt(uid),
-          `🏆 Hai aggiudicato ${giocatori.length} giocator${giocatori.length === 1 ? 'e' : 'i'} all'asta!`,
-          `<p>Complimenti! Hai vinto le seguenti offerte d'asta:</p>
-           <ul>${giocatori.map(n => `<li><strong>${n}</strong></li>`).join('')}</ul>
-           <p>Hai tempo fino a <strong>${scadenzaStr}</strong> per scegliere durata del contratto e posizione in rosa.</p>
-           <p><a href="/fanta/proposte-asta" style="background:#2d6a4f;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none;display:inline-block;font-weight:700;">Vai alle proposte</a></p>`
+          uid,
+          `🏆 Risultati Asta del ${dataAstaStr}`,
+          `<h2 style="color:#166534;margin-bottom:4px;">Riepilogo Asta — ${dataAstaStr}</h2>
+           ${headerPersonale}
+           <h3 style="font-size:14px;color:#374151;margin:20px 0 4px;">Risultati completi</h3>
+           ${tabellaHtml}`
         );
       }
     } catch { /* fire-and-forget */ }

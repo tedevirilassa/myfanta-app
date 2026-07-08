@@ -83,6 +83,20 @@
       </p>
     </div>
 
+    <% if (nominazioniPerPresidente && nominazioniPerPresidente.length > 0) { %>
+    <div class="card" style="padding:20px 24px;margin-bottom:20px;">
+      <h2 style="font-size:.9rem;font-weight:800;color:var(--green-dark);margin:0 0 14px;">📋 Nomination per presidente (tutte le aste)</h2>
+      <div style="display:flex;flex-wrap:wrap;gap:10px;">
+        <% nominazioniPerPresidente.forEach(function(np) { %>
+        <div style="display:flex;align-items:center;gap:8px;background:#f0fdf4;border:1.5px solid #bbf7d0;border-radius:8px;padding:6px 14px;">
+          <span style="font-weight:700;font-size:.85rem;color:var(--green-dark);"><%= np.presidente %></span>
+          <span style="background:#16a34a;color:#fff;border-radius:20px;padding:2px 9px;font-size:.75rem;font-weight:800;"><%= np.totale %></span>
+        </div>
+        <% }) %>
+      </div>
+    </div>
+    <% } %>
+
     <% if (!aste || aste.length === 0) { %>
       <div class="card" style="padding:32px;text-align:center;color:var(--gray-400);">
         Nessuna asta con offerte rivelate ancora disponibile.
