@@ -121,6 +121,7 @@ const astaAssCtrl = require("../controllers/asta-assignment.controller");
 router.get("/asta/:auctionDate/assegna",  astaAssCtrl.showAssegna);
 router.post("/asta/:auctionDate/assegna", express.urlencoded({ extended: false }), astaAssCtrl.applyAssegna);
 router.post("/asta/:auctionDate/annulla", express.urlencoded({ extended: false }), astaAssCtrl.annullaProposte);
+router.post("/asta/:auctionDate/offerta-manuale", express.urlencoded({ extended: false }), astaAssCtrl.inserisciOffertaManuale);
 
 // ── Snapshot finanziari ──────────────────────────────────
 const snapCtrl = require("../controllers/snapshot-finanze.controller");

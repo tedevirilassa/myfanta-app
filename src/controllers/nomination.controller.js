@@ -426,6 +426,15 @@ async function showMieNominations(req, res) {
       }
     }
 
+    // Presidenti con team (per form offerta manuale admin)
+    const presidentiConTeam = req.user.role === 'ADMIN'
+      ? await prisma.user.findMany({
+          where:  { isActive: true, fantaTeam: { isNot: null } },
+          select: { id: true, nickname: true, email: true },
+          orderBy: { nickname: 'asc' },
+        })
+      : [];
+
     res.render('fanta/nominations', {
       currentUser: req.user,
       nominations,
@@ -449,7 +458,9 @@ async function showMieNominations(req, res) {
       rosaInfoPerProposta,
       durataMin,
       durataMax,
-      error: null,
+      presidentiConTeam,
+      error: req.query.error ? decodeURIComponent(req.query.error) : null,
+      message: req.query.message ? decodeURIComponent(req.query.message) : null,
     });
   } catch (err) {
     res.render('fanta/nominations', {
@@ -475,6 +486,7 @@ async function showMieNominations(req, res) {
       rosaInfoPerProposta:  null,
       durataMin:            1,
       durataMax:            3,
+      presidentiConTeam:    [],
       error:               err.message,
     });
   }
