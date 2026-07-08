@@ -1412,13 +1412,26 @@ async function showStoricoAste(req, res) {
       return { auctionDate, giocatori: giocatoriInAsta };
     }));
 
+    // Conta nomination per presidente su tutte le aste
+    const conteggioMap = {};
+    for (const asta of aste) {
+      for (const g of asta.giocatori) {
+        const pres = g.nominatoDa;
+        conteggioMap[pres] = (conteggioMap[pres] || 0) + 1;
+      }
+    }
+    const nominazioniPerPresidente = Object.entries(conteggioMap)
+      .map(([presidente, totale]) => ({ presidente, totale }))
+      .sort((a, b) => b.totale - a.totale);
+
     res.render('fanta/storico-aste', {
       aste,
+      nominazioniPerPresidente,
       currentUser: req.user,
     });
   } catch (err) {
     console.error('showStoricoAste error:', err.message);
-    res.render('fanta/storico-aste', { aste: [], currentUser: req.user });
+    res.render('fanta/storico-aste', { aste: [], nominazioniPerPresidente: [], currentUser: req.user });
   }
 }
 
