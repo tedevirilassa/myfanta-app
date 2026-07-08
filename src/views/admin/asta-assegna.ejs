@@ -229,5 +229,54 @@
     <% } %>
 
   </div>
+
+  <!-- ── Offerta manuale admin ──────────────────────────────────────────── -->
+  <% if (typeof presidenti !== 'undefined' && presidenti.length > 0) { %>
+  <div class="container" style="max-width:1100px;padding-bottom:48px;">
+    <div class="card">
+      <div class="card-header">✏️ Inserimento / modifica offerta manuale</div>
+      <div style="padding:20px 20px 24px;">
+        <p style="font-size:.82rem;color:var(--gray-500);margin-bottom:16px;">
+          Usa questo form quando un presidente non ha accesso al sito e comunica l'offerta per telefono o email.
+          L'offerta viene salvata come già rivelata.
+          Se esiste già un'offerta dello stesso presidente per lo stesso giocatore, viene <strong>sovrascritta</strong>.
+        </p>
+        <form method="POST" action="/admin/asta/<%= auctionDateISO %>/offerta-manuale"
+              style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;">
+          <label style="display:flex;flex-direction:column;gap:4px;font-size:.82rem;font-weight:600;color:var(--gray-600);min-width:180px;">
+            Presidente
+            <select name="userId" required style="padding:7px 10px;border:1.5px solid var(--gray-200);border-radius:7px;font-size:.85rem;">
+              <% presidenti.forEach(function(p) { %>
+                <option value="<%= p.id %>"><%= p.nickname || p.email.split('@')[0] %> (<%= p.fantaTeam?.nome || '?' %>)</option>
+              <% }) %>
+            </select>
+          </label>
+          <label style="display:flex;flex-direction:column;gap:4px;font-size:.82rem;font-weight:600;color:var(--gray-600);min-width:200px;">
+            Giocatore
+            <select name="giocatoreId" required style="padding:7px 10px;border:1.5px solid var(--gray-200);border-radius:7px;font-size:.85rem;">
+              <% nominationsForForm.forEach(function(n) { %>
+                <option value="<%= n.giocatore.id %>"><%= n.giocatore.nome %> (<%= n.giocatore.ruolo %>)</option>
+              <% }) %>
+            </select>
+          </label>
+          <label style="display:flex;flex-direction:column;gap:4px;font-size:.82rem;font-weight:600;color:var(--gray-600);">
+            Importo (M)
+            <input type="number" name="importo" step="0.1" min="0" required placeholder="es. 15.0"
+                   style="padding:7px 10px;border:1.5px solid var(--gray-200);border-radius:7px;font-size:.85rem;width:110px;">
+          </label>
+          <label style="display:flex;flex-direction:column;gap:4px;font-size:.82rem;font-weight:600;color:var(--gray-600);">
+            Priorità
+            <input type="number" name="priorita" step="1" min="1" placeholder="es. 1"
+                   style="padding:7px 10px;border:1.5px solid var(--gray-200);border-radius:7px;font-size:.85rem;width:80px;">
+          </label>
+          <button type="submit" class="btn btn-primary btn-sm">
+            💾 Salva offerta
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+  <% } %>
+
 </body>
 </html>

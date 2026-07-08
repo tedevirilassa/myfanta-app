@@ -211,6 +211,13 @@ async function showAssegna(req, res) {
 
     const auctionDateISO = encodeURIComponent(auctionDate.toISOString());
 
+    // Presidenti con team per il form offerta manuale
+    const presidenti = await prisma.user.findMany({
+      where:  { isActive: true, fantaTeam: { isNot: null } },
+      select: { id: true, nickname: true, email: true, fantaTeam: { select: { nome: true } } },
+      orderBy: { nickname: 'asc' },
+    });
+
     res.render('admin/asta-assegna', {
       currentUser: req.user,
       auctionDate,
@@ -222,6 +229,8 @@ async function showAssegna(req, res) {
       budgetSummary: [...budgetMap.values()],
       giaApplicata,
       proposteAttive,
+      presidenti,
+      nominationsForForm: nominations,
       error:   req.query.error   ? decodeURIComponent(req.query.error)   : null,
       message: req.query.message ? decodeURIComponent(req.query.message) : null,
     });
@@ -637,3 +646,92 @@ async function annullaProposte(req, res) {
     );
   }
 }
+
+// ── POST /admin/asta/:auctionDate/offerta-manuale ─────────────────────────────
+// Inserisce o aggiorna manualmente un'offerta per un presidente
+// (usato quando il presidente non ha accesso internet e comunica l'offerta
+// per altre vie). L'offerta viene salvata come già rivelata (revealed=true).
+async function inserisciOffertaManuale(req, res) {
+  const auctionDate = new Date(req.params.auctionDate);
+  const { userId, giocatoreId, importo, priorita } = req.body;
+
+  const redirect = (err, msg) => res.redirect(
+    `/admin/asta/${req.params.auctionDate}/assegna?${err ? 'error=' + encodeURIComponent(err) : 'message=' + encodeURIComponent(msg)}`
+  );
+
+  if (isNaN(auctionDate.getTime())) return redirect('Data asta non valida.');
+  const uId = parseInt(userId, 10);
+  const gId = parseInt(giocatoreId, 10);
+  const imp = parseFloat(importo);
+  if (isNaN(uId) || isNaN(gId) || isNaN(imp) || imp < 0)
+    return redirect('Dati non validi: verifica presidente, giocatore e importo.');
+
+  try {
+    // Recupera fantaTeam del presidente
+    const user = await prisma.user.findUnique({
+      where: { id: uId },
+      include: { fantaTeam: { select: { id: true, nome: true } } },
+    });
+    if (!user?.fantaTeam) return redirect(`Nessun FantaTeam per l'utente ${uId}.`);
+
+    // Controlla che il giocatore sia nominato per questa asta
+    const nomination = await prisma.nomination.findFirst({
+      where: { giocatoreId: gId, auctionDate, status: { not: 'CANCELLED' } },
+      include: { giocatore: { select: { nome: true } } },
+    });
+    if (!nomination) return redirect('Giocatore non nominato per questa asta.');
+
+    const priNum = priorita !== undefined && priorita !== '' ? parseInt(priorita, 10) : null;
+
+    // Upsert: se esiste già un'offerta di questo utente per questo giocatore → aggiorna
+    const existing = await prisma.offertaAsta.findFirst({
+      where: { userId: uId, giocatoreId: gId, auctionDate },
+    });
+
+    if (existing) {
+      await prisma.offertaAsta.update({
+        where: { id: existing.id },
+        data:  { importo: imp, revealed: true, priorita: isNaN(priNum) ? null : priNum },
+      });
+    } else {
+      await prisma.offertaAsta.create({
+        data: {
+          giocatoreId:      gId,
+          userId:           uId,
+          fantaTeamId:      user.fantaTeam.id,
+          importo:          imp,
+          encryptedPayload: 'ADMIN_MANUALE',
+          revealed:         true,
+          priorita:         isNaN(priNum) ? null : priNum,
+          auctionDate,
+        },
+      });
+    }
+
+    await logAction({
+      azione:    existing ? 'UPDATE' : 'CREATE',
+      entita:    'offerta_asta',
+      entitaId:  null,
+      adminId:   req.user.id,
+      dettaglio: {
+        tipo:          'offerta-manuale-admin',
+        auctionDate:   auctionDate.toISOString(),
+        giocatoreId:   gId,
+        giocatoreNome: nomination.giocatore.nome,
+        userId:        uId,
+        fantaTeamId:   user.fantaTeam.id,
+        importo:       imp,
+        priorita:      isNaN(priNum) ? null : priNum,
+        modifica:      !!existing,
+      },
+    });
+
+    const azione = existing ? 'Offerta aggiornata' : 'Offerta inserita';
+    return redirect(null, `${azione}: ${nomination.giocatore.nome} — ${user.fantaTeam.nome} → ${imp.toFixed(2)} M`);
+  } catch (err) {
+    console.error('inserisciOffertaManuale error:', err.message);
+    return redirect('Errore: ' + err.message);
+  }
+}
+
+module.exports = { showAssegna, applyAssegna, annullaProposte, inserisciOffertaManuale };
