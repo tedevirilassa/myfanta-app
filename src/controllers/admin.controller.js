@@ -1415,7 +1415,40 @@ async function exportQuotazioniCsv(req, res) {
   res.send('\uFEFF' + csv); // BOM UTF-8 per compatibilitÃ  Excel
 }
 
-module.exports = { listUsers, toggleActive, resetPassword, showInvite, inviteUser, showEditProfile, saveEditProfile, showPannello, inlineEditUser, runSeedGiocatori, showNuovoContratto, saveNuovoContratto, listContrattiRiepilogo, saveEditContratto, annullaContratto, listLog, rollbackLog, changeRole, createGiocatore, updateGiocatore, deleteGiocatore, deleteUser, assignFantaTeam, listSituazioneFinanziaria, assignFantaTeamToSituazione, adjustCrediti, saveUserFields, listParametri, saveParametro, saveSerieATeams, addSerieATeam, removeSerieATeam, initRuoliTM, listRosa, showRosa, saveRosa, syncQuotazioni, showSyncTransfermarkt, checkScrapingOggi, runScrapeTransfermarkt, importTransfermarkt, exportQuotazioniCsv, showPremi, savePremi, showPremiCombinati, showPremiClassifica, savePremiClassifica, showRealignRuoli, applyRealignRuoli, listSvincoliInattivi, approveSvincoliInattivi, startImpersonate, stopImpersonate, showCalendarioAzioni, saveCalendarioDate, saveNominationCalendario, listPrelazioni, decadiPrelazione };
+// GET /admin/dashboard
+async function showAdminDashboard(req, res) {
+  try {
+    const pending = await prisma.propostaContrattoAsta.findMany({
+      where: { status: 'PENDING' },
+      include: {
+        giocatore: { select: { nome: true, ruolo: true, squadra: true } },
+        fantaTeam: { select: { nome: true } },
+        user:      { select: { nickname: true, email: true } },
+      },
+      orderBy: { scadenzaAt: 'asc' },
+    });
+
+    // Raggruppa per team
+    const perTeam = {};
+    for (const p of pending) {
+      const key = p.fantaTeam?.nome || '—';
+      if (!perTeam[key]) perTeam[key] = { presidente: p.user?.nickname || p.user?.email || '—', proposte: [] };
+      perTeam[key].proposte.push(p);
+    }
+
+    res.render('admin/dashboard', {
+      currentUser: req.user,
+      pending,
+      perTeam,
+      totale: pending.length,
+    });
+  } catch (err) {
+    console.error('showAdminDashboard error:', err.message);
+    res.render('admin/dashboard', { currentUser: req.user, pending: [], perTeam: {}, totale: 0 });
+  }
+}
+
+module.exports = { listUsers, toggleActive, resetPassword, showInvite, inviteUser, showEditProfile, saveEditProfile, showPannello, showAdminDashboard, inlineEditUser, runSeedGiocatori, showNuovoContratto, saveNuovoContratto, listContrattiRiepilogo, saveEditContratto, annullaContratto, listLog, rollbackLog, changeRole, createGiocatore, updateGiocatore, deleteGiocatore, deleteUser, assignFantaTeam, listSituazioneFinanziaria, assignFantaTeamToSituazione, adjustCrediti, saveUserFields, listParametri, saveParametro, saveSerieATeams, addSerieATeam, removeSerieATeam, initRuoliTM, listRosa, showRosa, saveRosa, syncQuotazioni, showSyncTransfermarkt, checkScrapingOggi, runScrapeTransfermarkt, importTransfermarkt, exportQuotazioniCsv, showPremi, savePremi, showPremiCombinati, showPremiClassifica, savePremiClassifica, showRealignRuoli, applyRealignRuoli, listSvincoliInattivi, approveSvincoliInattivi, startImpersonate, stopImpersonate, showCalendarioAzioni, saveCalendarioDate, saveNominationCalendario, listPrelazioni, decadiPrelazione };
 
 // â”€â”€ POST /admin/users/:id/impersonate â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Genera un JWT in cui `sub` = utente target e `impersonator` = admin reale.

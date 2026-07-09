@@ -14,6 +14,8 @@ router.post("/stop-impersonate", requireAuth, ctrl.stopImpersonate);
 // Tutte le altre rotte admin richiedono autenticazione + ruolo ADMIN
 router.use(requireAuth, requireAdmin);
 
+router.get('/dashboard', ctrl.showAdminDashboard);
+
 // ── Job automatico: attiva trasferimenti differiti (debounce 1h) ─────────────
 let _ultimoCheckDifferiti = 0;
 router.use(async (req, res, next) => {
