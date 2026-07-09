@@ -25,6 +25,10 @@ const server = app.listen(PORT, () => {
   // Chiusura offerte: email automatica 1 minuto dopo la chiusura delle offerte.
   const { scheduleChiusuraOfferte } = require('./jobs/chiusura-offerte.job');
   scheduleChiusuraOfferte();
+
+  // Dump offline: xlsx giornaliero alle 00:01.
+  const { scheduleOfflineDump } = require('./jobs/offline-dump.job');
+  scheduleOfflineDump();
 });
 
 server.on("close", () => console.log(`⚠️  [pid=${process.pid}] server CLOSED`));
