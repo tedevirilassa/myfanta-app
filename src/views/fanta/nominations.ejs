@@ -451,8 +451,22 @@
           <div class="section-divider">Storico nomination</div>
         <% } %>
 
+        <!-- ═══ ASTA COMPLETATA ════════════════════════════════ -->
+        <% if (!isOfferOpen && astaCompleted) { %>
+          <div style="background:linear-gradient(135deg,#1a3a2a,#2d6a4f);color:#fff;border-radius:12px;padding:18px 24px;margin-bottom:20px;display:flex;align-items:center;gap:14px;">
+            <span style="font-size:1.6rem;">✅</span>
+            <div>
+              <div style="font-weight:800;font-size:1rem;color:#a8f0c6;">Asta <%= _fmtMon(revealAuctionDate) %> — assegnazioni completate</div>
+              <div style="font-size:.85rem;color:#d1fae5;margin-top:3px;">
+                I giocatori sono stati assegnati. Lo storico offerte è disponibile nella pagina
+                <a href="/fanta/storico-aste" style="color:#6ee7b7;font-weight:700;">🏆 Storico Aste</a>.
+              </div>
+            </div>
+          </div>
+        <% } %>
+
         <!-- ═══ FASE RIVELAZIONE / CLASSIFICA ═══════════════════ -->
-        <% if (!isOfferOpen && (isRevealPhase || offerteRivelate.length > 0)) { %>
+        <% if (!isOfferOpen && !astaCompleted && (isRevealPhase || offerteRivelate.length > 0)) { %>
 
           <% if (isRevealPhase) { %>
             <div class="reveal-banner">
@@ -603,6 +617,14 @@
           </div>
         <% } else { %>
           <% _sortedKeys.forEach(function(auctionKey) { %>
+            <%
+              // Salta l'asta appena completata: lo storico completo è in Storico Aste
+              const _revealKey = revealAuctionDate
+                ? (revealAuctionDate instanceof Date ? revealAuctionDate : new Date(revealAuctionDate))
+                    .toISOString().split('T')[0]
+                : null;
+              if (astaCompleted && _revealKey && auctionKey === _revealKey) return;
+            %>
             <%
               const _gNoms = _byAuction[auctionKey];
               const _isNext = auctionKey === _nextKey;

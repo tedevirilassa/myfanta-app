@@ -385,8 +385,16 @@ async function showMieNominations(req, res) {
         });
         offerteRivelate = Object.values(_grouped).flat();
 
+        // ── Controlla se l'asta è già stata assegnata ──────────────────────
+        // Tutte le nomination non-cancellate → status COMPLETED o ACCEPTED
       }
     }
+
+    // astaCompleted: true dopo che l'admin ha cliccato "Assegna giocatori"
+    // (tutte le nomination per l'ultima asta hanno status COMPLETED)
+    const astaCompleted = revealAuctionDate != null
+      && nominationsForReveal.length > 0
+      && nominationsForReveal.every(n => n.status === 'COMPLETED' || n.status === 'ACCEPTED');
 
     // ── Proposte contratto asta PENDING per l'utente corrente ────────────────
     let proposteAstaPending = [];
@@ -454,6 +462,7 @@ async function showMieNominations(req, res) {
       offerteRivelate,
       nominationsForReveal,
       allOfferteReveal,
+      astaCompleted,
       proposteAstaPending,
       rosaInfoPerProposta,
       durataMin,
@@ -482,6 +491,7 @@ async function showMieNominations(req, res) {
       offerteRivelate:      [],
       nominationsForReveal: [],
       allOfferteReveal:     [],
+      astaCompleted:        false,
       proposteAstaPending:  [],
       rosaInfoPerProposta:  null,
       durataMin:            1,
