@@ -163,6 +163,9 @@
       </div>
     </div>
     <span class="badge <%= currentUser.role === 'ADMIN' ? 'badge-admin' : 'badge-user' %>"><%= currentUser.role %></span>
+    <% if (currentUser.role === 'ADMIN') { %>
+    <a href="/admin/dashboard">📊 Dashboard</a>
+    <% } %>
     <a href="/fanta/classifica">💰 Situazione Patrimoniale</a>
     <a href="/fanta/rose">📋 Rose</a>
     <div class="nav-dropdown">
