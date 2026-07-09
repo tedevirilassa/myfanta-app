@@ -1418,6 +1418,9 @@ async function exportQuotazioniCsv(req, res) {
 // GET /admin/dashboard
 async function showAdminDashboard(req, res) {
   try {
+    const now = new Date();
+
+    // ── Proposte contratto asta pending ──────────────────────────────────────
     const pending = await prisma.propostaContrattoAsta.findMany({
       where: { status: 'PENDING' },
       include: {
@@ -1427,24 +1430,73 @@ async function showAdminDashboard(req, res) {
       },
       orderBy: { scadenzaAt: 'asc' },
     });
-
-    // Raggruppa per team
-    const perTeam = {};
+    const pendingPerTeam = {};
     for (const p of pending) {
       const key = p.fantaTeam?.nome || '—';
-      if (!perTeam[key]) perTeam[key] = { presidente: p.user?.nickname || p.user?.email || '—', proposte: [] };
-      perTeam[key].proposte.push(p);
+      if (!pendingPerTeam[key]) pendingPerTeam[key] = { presidente: p.user?.nickname || p.user?.email || '—', proposte: [] };
+      pendingPerTeam[key].proposte.push(p);
+    }
+
+    // ── Trattative differite ─────────────────────────────────────────────────
+    const differiti = await prisma.trattativaMercato.findMany({
+      where:   { stato: 'COMPLETED_DEFERRED' },
+      orderBy: { createdAt: 'asc' },
+      include: {
+        giocatore:          { select: { nome: true, ruolo: true, squadra: true } },
+        fantaTeamMittente:  { select: { nome: true, user: { select: { nickname: true, email: true } } } },
+        fantaTeamRicevente: { select: { nome: true, user: { select: { nickname: true, email: true } } } },
+      },
+    });
+
+    // ── Prelazioni PENDING ───────────────────────────────────────────────────
+    const prelazioniRaw = await prisma.prelazione.findMany({
+      where:   { stato: 'PENDING' },
+      orderBy: { scadenzaAt: 'asc' },
+    });
+    const gIds  = [...new Set(prelazioniRaw.map(p => p.giocatoreId))];
+    const ftIds = [...new Set(prelazioniRaw.map(p => p.fantaTeamId))];
+    const uIds  = [...new Set(prelazioniRaw.map(p => p.userId))];
+    const [gList, ftList, uList] = await Promise.all([
+      gIds.length  ? prisma.giocatore.findMany({ where: { id: { in: gIds  } }, select: { id: true, nome: true, squadra: true, ruolo: true } }) : [],
+      ftIds.length ? prisma.fantaTeam.findMany({ where: { id: { in: ftIds } }, select: { id: true, nome: true } }) : [],
+      uIds.length  ? prisma.user.findMany(     { where: { id: { in: uIds  } }, select: { id: true, nickname: true, email: true } }) : [],
+    ]);
+    const gMap  = Object.fromEntries(gList.map(g => [g.id, g]));
+    const ftMap = Object.fromEntries(ftList.map(t => [t.id, t]));
+    const uMap  = Object.fromEntries(uList.map(u => [u.id, u]));
+    const prelazioni = prelazioniRaw.map(p => ({
+      ...p,
+      giocatore: gMap[p.giocatoreId]  || null,
+      fantaTeam: ftMap[p.fantaTeamId] || null,
+      user:      uMap[p.userId]       || null,
+    }));
+    const prelazioniPerTeam = {};
+    for (const p of prelazioni) {
+      const key = p.fantaTeam?.nome || '—';
+      if (!prelazioniPerTeam[key]) prelazioniPerTeam[key] = { presidente: p.user?.nickname || p.user?.email || '—', rows: [] };
+      prelazioniPerTeam[key].rows.push(p);
     }
 
     res.render('admin/dashboard', {
       currentUser: req.user,
       pending,
-      perTeam,
-      totale: pending.length,
+      pendingPerTeam,
+      differiti,
+      prelazioni,
+      prelazioniPerTeam,
+      totale:          pending.length,
+      totaleifferiti:  differiti.length,
+      totalePrelazioni: prelazioni.length,
     });
   } catch (err) {
     console.error('showAdminDashboard error:', err.message);
-    res.render('admin/dashboard', { currentUser: req.user, pending: [], perTeam: {}, totale: 0 });
+    res.render('admin/dashboard', {
+      currentUser: req.user,
+      pending: [], pendingPerTeam: {},
+      differiti: [],
+      prelazioni: [], prelazioniPerTeam: {},
+      totale: 0, totaleifferiti: 0, totalePrelazioni: 0,
+    });
   }
 }
 

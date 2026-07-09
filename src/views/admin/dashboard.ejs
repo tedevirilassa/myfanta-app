@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="it">
 <head>
   <%- include('../partials/head', { title: 'Dashboard Admin' }) %>
@@ -7,7 +7,7 @@
       display: flex;
       gap: 16px;
       flex-wrap: wrap;
-      margin-bottom: 28px;
+      margin-bottom: 32px;
     }
     .stat-card {
       background: #fff;
@@ -15,105 +15,76 @@
       padding: 20px 28px;
       box-shadow: 0 2px 10px rgba(26,58,42,.08);
       border-top: 4px solid var(--green-mid);
-      min-width: 180px;
+      min-width: 160px;
       flex: 1;
     }
-    .stat-card .stat-value {
-      font-size: 2.2rem;
-      font-weight: 800;
-      color: var(--green-dark);
-      line-height: 1;
-    }
     .stat-card.alert-card { border-top-color: #dc2626; }
-    .stat-card.alert-card .stat-value { color: #dc2626; }
-    .stat-card .stat-label {
-      font-size: .78rem;
-      font-weight: 600;
-      color: var(--gray-400);
-      text-transform: uppercase;
-      letter-spacing: .6px;
-      margin-top: 6px;
+    .stat-card.warn-card  { border-top-color: #f59e0b; }
+    .stat-card .stat-value {
+      font-size: 2.2rem; font-weight: 800; color: var(--green-dark); line-height: 1;
     }
-
+    .stat-card.alert-card .stat-value { color: #dc2626; }
+    .stat-card.warn-card  .stat-value { color: #d97706; }
+    .stat-card .stat-label {
+      font-size: .75rem; font-weight: 600; color: var(--gray-400);
+      text-transform: uppercase; letter-spacing: .6px; margin-top: 6px;
+    }
     .section-title {
       font-size: .7rem; font-weight: 800; text-transform: uppercase;
       letter-spacing: 1px; color: var(--gray-400);
-      margin: 28px 0 12px;
+      margin: 32px 0 12px;
+      display: flex; align-items: center; gap: 8px;
     }
-
+    .section-title .count-badge {
+      background: var(--gray-200); color: var(--gray-600);
+      border-radius: 10px; padding: 1px 8px; font-size: .7rem; font-weight: 700;
+    }
+    .section-title .count-badge.red   { background: #fee2e2; color: #991b1b; }
+    .section-title .count-badge.amber { background: #fef3c7; color: #92400e; }
     .team-block {
-      background: #fff;
-      border-radius: 10px;
+      background: #fff; border-radius: 10px;
       box-shadow: 0 2px 8px rgba(26,58,42,.07);
-      margin-bottom: 14px;
-      overflow: hidden;
+      margin-bottom: 12px; overflow: hidden;
     }
     .team-block-header {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      padding: 12px 18px;
-      background: #f8fafc;
+      display: flex; align-items: center; gap: 10px;
+      padding: 11px 18px; background: #f8fafc;
       border-bottom: 1px solid var(--gray-100);
     }
-    .team-block-header .team-name {
-      font-weight: 800;
-      font-size: .92rem;
-      color: var(--green-dark);
-    }
-    .team-block-header .pres-name {
-      font-size: .78rem;
-      color: var(--gray-400);
-    }
+    .team-block-header .team-name { font-weight: 800; font-size: .9rem; color: var(--green-dark); }
+    .team-block-header .pres-name { font-size: .77rem; color: var(--gray-400); }
     .badge-count {
-      margin-left: auto;
-      background: #dc2626;
-      color: #fff;
-      border-radius: 12px;
-      padding: 2px 10px;
-      font-size: .73rem;
-      font-weight: 700;
+      margin-left: auto; background: #dc2626; color: #fff;
+      border-radius: 12px; padding: 2px 10px; font-size: .72rem; font-weight: 700;
     }
-
-    .proposte-table { width: 100%; border-collapse: collapse; font-size: .82rem; }
-    .proposte-table th {
-      text-align: left;
-      padding: 7px 16px;
-      font-size: .7rem;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: .5px;
-      color: var(--gray-400);
-      border-bottom: 1px solid var(--gray-100);
-      background: #fafafa;
+    .badge-count.amber { background: #f59e0b; }
+    .dash-table { width: 100%; border-collapse: collapse; font-size: .81rem; }
+    .dash-table th {
+      text-align: left; padding: 7px 14px;
+      font-size: .68rem; font-weight: 700; text-transform: uppercase;
+      letter-spacing: .5px; color: var(--gray-400);
+      border-bottom: 1px solid var(--gray-100); background: #fafafa;
     }
-    .proposte-table td {
-      padding: 8px 16px;
-      border-bottom: 1px solid var(--gray-50);
-      vertical-align: middle;
+    .dash-table td {
+      padding: 8px 14px; border-bottom: 1px solid var(--gray-50); vertical-align: middle;
     }
-    .proposte-table tr:last-child td { border-bottom: none; }
-
+    .dash-table tr:last-child td { border-bottom: none; }
     .ruolo-dot {
       display: inline-block; width: 20px; height: 20px;
       line-height: 20px; text-align: center;
-      border-radius: 50%; font-weight: 800; font-size: .65rem;
-      color: #fff;
+      border-radius: 50%; font-weight: 800; font-size: .65rem; color: #fff;
     }
     .ruolo-P { background: #64748b; }
     .ruolo-D { background: #2563eb; }
     .ruolo-C { background: #16a34a; }
     .ruolo-A { background: #dc2626; }
-
-    .scadenza-cell { font-size: .75rem; color: var(--gray-400); white-space: nowrap; }
-    .scadenza-cell.urgente { color: #dc2626; font-weight: 700; }
-
+    .date-cell { font-size: .74rem; color: var(--gray-400); white-space: nowrap; }
+    .date-cell.urgente { color: #dc2626; font-weight: 700; }
     .empty-state {
-      text-align: center;
-      padding: 40px 20px;
-      color: var(--gray-300);
-      font-size: .9rem;
-      font-style: italic;
+      text-align: center; padding: 28px 20px;
+      color: var(--gray-300); font-size: .87rem; font-style: italic;
+      background: #fff; border-radius: 10px;
+      box-shadow: 0 1px 4px rgba(26,58,42,.05);
     }
   </style>
 </head>
@@ -128,51 +99,49 @@
 
     <%
       const now = new Date();
-      const scadute = pending.filter(p => new Date(p.scadenzaAt) < now);
-      const oggIso  = now.toISOString().slice(0, 10);
+      const scaduteProposte   = pending.filter(p => new Date(p.scadenzaAt) < now);
+      const scadutePrelazioni = prelazioni.filter(p => new Date(p.scadenzaAt) < now);
     %>
 
-    <!-- ── Statistiche ── -->
     <div class="stat-cards">
       <div class="stat-card <%= totale > 0 ? 'alert-card' : '' %>">
         <div class="stat-value"><%= totale %></div>
-        <div class="stat-label">Proposte in pending</div>
+        <div class="stat-label">Proposte contratto pending</div>
       </div>
-      <div class="stat-card <%= scadute.length > 0 ? 'alert-card' : '' %>">
-        <div class="stat-value"><%= scadute.length %></div>
-        <div class="stat-label">Già scadute</div>
+      <div class="stat-card <%= totaleifferiti > 0 ? 'warn-card' : '' %>">
+        <div class="stat-value"><%= totaleifferiti %></div>
+        <div class="stat-label">Trasferimenti differiti</div>
       </div>
-      <div class="stat-card">
-        <div class="stat-value"><%= Object.keys(perTeam).length %></div>
-        <div class="stat-label">Team coinvolti</div>
+      <div class="stat-card <%= totalePrelazioni > 0 ? 'warn-card' : '' %>">
+        <div class="stat-value"><%= totalePrelazioni %></div>
+        <div class="stat-label">Prelazioni attive</div>
+      </div>
+      <div class="stat-card <%= (scaduteProposte.length + scadutePrelazioni.length) > 0 ? 'alert-card' : '' %>">
+        <div class="stat-value"><%= scaduteProposte.length + scadutePrelazioni.length %></div>
+        <div class="stat-label">Elementi scaduti</div>
       </div>
     </div>
 
-    <!-- ── Lista pending ── -->
-    <div class="section-title">Proposte contrattuali in attesa di anni contratto e posizione in rosa</div>
-
+    <%# ══ 1. Proposte contratto ══ %>
+    <div class="section-title">
+      🎟 Proposte contratto asta — in attesa anni contratto e posizione rosa
+      <span class="count-badge <%= totale > 0 ? 'red' : '' %>"><%= totale %></span>
+    </div>
     <% if (totale === 0) { %>
-      <div class="empty-state">✅ Nessuna proposta in pending — tutto in ordine.</div>
+      <div class="empty-state">✅ Nessuna proposta in pending.</div>
     <% } else { %>
-      <% for (const [teamNome, data] of Object.entries(perTeam)) { %>
+      <% for (const [teamNome, data] of Object.entries(pendingPerTeam)) { %>
       <div class="team-block">
         <div class="team-block-header">
           <span class="team-name">🏟 <%= teamNome %></span>
           <span class="pres-name">(<%= data.presidente %>)</span>
           <span class="badge-count"><%= data.proposte.length %></span>
         </div>
-        <table class="proposte-table">
-          <thead>
-            <tr>
-              <th>Giocatore</th>
-              <th>Ruolo</th>
-              <th>Squadra</th>
-              <th>Offerta</th>
-              <th>Stipendio</th>
-              <th>Asta</th>
-              <th>Scadenza</th>
-            </tr>
-          </thead>
+        <table class="dash-table">
+          <thead><tr>
+            <th>Giocatore</th><th>R</th><th>Squadra</th>
+            <th>Offerta</th><th>Stipendio</th><th>Asta</th><th>Scadenza</th>
+          </tr></thead>
           <tbody>
             <% data.proposte.forEach(function(p) {
               const scad = new Date(p.scadenzaAt);
@@ -185,10 +154,8 @@
               <td><%= p.giocatore.squadra || '—' %></td>
               <td><%= Number(p.offerta).toFixed(2) %> M€</td>
               <td><%= Number(p.stipendio).toFixed(2) %> M€</td>
-              <td style="white-space:nowrap;font-size:.75rem;"><%= p.auctionDate.toLocaleDateString('it-IT') %></td>
-              <td><span class="scadenza-cell <%= isUrgente ? 'urgente' : '' %>">
-                <%= isUrgente ? '⚠️ ' : '' %><%= scadStr %>
-              </span></td>
+              <td class="date-cell"><%= p.auctionDate.toLocaleDateString('it-IT') %></td>
+              <td><span class="date-cell <%= isUrgente ? 'urgente' : '' %>"><%= isUrgente ? '⚠️ ' : '' %><%= scadStr %></span></td>
             </tr>
             <% }); %>
           </tbody>
@@ -196,6 +163,89 @@
       </div>
       <% } %>
     <% } %>
+
+    <%# ══ 2. Trasferimenti differiti ══ %>
+    <div class="section-title">
+      🔄 Trasferimenti differiti — in attesa di decorrenza
+      <span class="count-badge <%= totaleifferiti > 0 ? 'amber' : '' %>"><%= totaleifferiti %></span>
+      <a href="/admin/mercato/differiti" style="margin-left:auto;font-size:.75rem;font-weight:600;color:var(--green-dark);text-transform:none;letter-spacing:0;">Gestisci →</a>
+    </div>
+    <% if (totaleifferiti === 0) { %>
+      <div class="empty-state">✅ Nessun trasferimento differito in attesa.</div>
+    <% } else { %>
+      <div class="team-block">
+        <table class="dash-table">
+          <thead><tr>
+            <th>Giocatore</th><th>R</th><th>Squadra</th>
+            <th>Da (mittente)</th><th>A (ricevente)</th>
+            <th>Importo</th><th>Decorrenza</th><th>Creato il</th>
+          </tr></thead>
+          <tbody>
+            <% differiti.forEach(function(t) {
+              const mittente  = t.fantaTeamMittente?.nome  || '—';
+              const ricevente = t.fantaTeamRicevente?.nome || '—';
+              const creato = t.createdAt.toLocaleDateString('it-IT');
+              const decorrenza = t.dataDecorrenza
+                ? (t.dataDecorrenza instanceof Date
+                    ? t.dataDecorrenza.toLocaleDateString('it-IT')
+                    : String(t.dataDecorrenza))
+                : '—';
+            %>
+            <tr>
+              <td><strong><%= t.giocatore?.nome || '—' %></strong></td>
+              <td><% if (t.giocatore) { %><span class="ruolo-dot ruolo-<%= t.giocatore.ruolo %>"><%= t.giocatore.ruolo %></span><% } %></td>
+              <td><%= t.giocatore?.squadra || '—' %></td>
+              <td><%= mittente %></td>
+              <td><%= ricevente %></td>
+              <td><%= t.importoOfferta != null ? Number(t.importoOfferta).toFixed(2) + ' M€' : '—' %></td>
+              <td class="date-cell"><%= decorrenza %></td>
+              <td class="date-cell"><%= creato %></td>
+            </tr>
+            <% }); %>
+          </tbody>
+        </table>
+      </div>
+    <% } %>
+
+    <%# ══ 3. Prelazioni attive ══ %>
+    <div class="section-title">
+      🔒 Prelazioni attive
+      <span class="count-badge <%= totalePrelazioni > 0 ? 'amber' : '' %>"><%= totalePrelazioni %></span>
+      <a href="/admin/prelazioni" style="margin-left:auto;font-size:.75rem;font-weight:600;color:var(--green-dark);text-transform:none;letter-spacing:0;">Gestisci →</a>
+    </div>
+    <% if (totalePrelazioni === 0) { %>
+      <div class="empty-state">✅ Nessuna prelazione attiva.</div>
+    <% } else { %>
+      <% for (const [teamNome, data] of Object.entries(prelazioniPerTeam)) { %>
+      <div class="team-block">
+        <div class="team-block-header">
+          <span class="team-name">🏟 <%= teamNome %></span>
+          <span class="pres-name">(<%= data.presidente %>)</span>
+          <span class="badge-count amber"><%= data.rows.length %></span>
+        </div>
+        <table class="dash-table">
+          <thead><tr>
+            <th>Giocatore</th><th>R</th><th>Squadra</th><th>Scadenza</th>
+          </tr></thead>
+          <tbody>
+            <% data.rows.forEach(function(p) {
+              const scad = new Date(p.scadenzaAt);
+              const isUrgente = scad < now;
+              const scadStr = scad.toLocaleDateString('it-IT', { day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' });
+            %>
+            <tr>
+              <td><strong><%= p.giocatore?.nome || '—' %></strong></td>
+              <td><% if (p.giocatore) { %><span class="ruolo-dot ruolo-<%= p.giocatore.ruolo %>"><%= p.giocatore.ruolo %></span><% } %></td>
+              <td><%= p.giocatore?.squadra || '—' %></td>
+              <td><span class="date-cell <%= isUrgente ? 'urgente' : '' %>"><%= isUrgente ? '⚠️ ' : '' %><%= scadStr %></span></td>
+            </tr>
+            <% }); %>
+          </tbody>
+        </table>
+      </div>
+      <% } %>
+    <% } %>
+
   </div>
 </body>
 </html>
