@@ -196,6 +196,9 @@
     <% if (locals.editSuccess) { %>
     <div class="alert alert-success" style="margin-bottom:16px;">✔ <%= editSuccess %></div>
     <% } %>
+    <% if (locals.editWarning) { %>
+    <div class="alert alert-warning" style="margin-bottom:16px;">⚠️ <%= editWarning %></div>
+    <% } %>
     <% if (locals.editError) { %>
     <div class="alert alert-error" style="margin-bottom:16px;">❌ <%= editError %></div>
     <% } %>

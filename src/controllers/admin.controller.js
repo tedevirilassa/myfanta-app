@@ -1,4 +1,4 @@
-// src/controllers/admin.controller.js
+﻿// src/controllers/admin.controller.js
 const prisma = require("../lib/prisma");
 const authService = require("../services/auth.service");
 const { logAction, sfRollbackSQL } = require("../services/log.service");
@@ -31,7 +31,7 @@ async function listUsers(req, res) {
     tuttiTeam,
     giocatoriIncompleti,
     currentUser: req.user,
-    message: reset                  ? "Password reimpostata. L'utente dovrà cambiarla al prossimo accesso."
+    message: reset                  ? "Password reimpostata. L'utente dovrÃ  cambiarla al prossimo accesso."
            : req.query.roleSaved    ? "Ruolo aggiornato con successo."
            : req.query.teamAssigned ? "FantaTeam assegnato con successo."
            : req.query.fieldSaved   ? "Dati utente aggiornati con successo."
@@ -123,7 +123,7 @@ async function resetPassword(req, res) {
   res.redirect("/admin/users?reset=1");
 }
 
-// GET /admin/users/invite  (redirect al tab utenti per retrocompatibilità)
+// GET /admin/users/invite  (redirect al tab utenti per retrocompatibilitÃ )
 function showInvite(req, res) {
   res.redirect("/admin/users#invita");
 }
@@ -145,7 +145,7 @@ async function inviteUser(req, res) {
     where: { email: email.toLowerCase().trim() },
   });
   if (existing) {
-    return res.redirect("/admin/users?inviteErr=" + encodeURIComponent("Un utente con questa email esiste già.") + "#invita");
+    return res.redirect("/admin/users?inviteErr=" + encodeURIComponent("Un utente con questa email esiste giÃ .") + "#invita");
   }
 
   const hash = await authService.hashPassword(DEFAULT_PASSWORD);
@@ -177,14 +177,14 @@ async function inviteUser(req, res) {
         <tr><td style="padding:6px 14px 6px 0; color:#6b7280; font-weight:700;">Email</td><td style="padding:6px 0;"><strong>${newUser.email}</strong></td></tr>
         <tr><td style="padding:6px 14px 6px 0; color:#6b7280; font-weight:700;">Password temporanea</td><td style="padding:6px 0;"><code style="background:#f3f4f6; padding:2px 8px; border-radius:4px;">${DEFAULT_PASSWORD}</code></td></tr>
       </table>
-      <p style="color:#b45309;">&#128274; Al primo accesso ti verrà chiesto di cambiare la password.</p>
+      <p style="color:#b45309;">&#128274; Al primo accesso ti verrÃ  chiesto di cambiare la password.</p>
       ${appUrl ? `<p><a href="${appUrl}" style="display:inline-block; padding:10px 22px; background:#1a3a2a; color:#fff; border-radius:6px; text-decoration:none; font-weight:700;">Accedi ora</a></p>` : ""}
     `;
     try {
       await sendEmailTo(newUser.email, "Benvenuto in Lega Manageriale", htmlInvito);
       emailNote = " Email di benvenuto inviata.";
     } catch (_) {
-      emailNote = " (email non inviata — controlla la configurazione SMTP).";
+      emailNote = " (email non inviata â€” controlla la configurazione SMTP).";
     }
   }
 
@@ -302,13 +302,13 @@ async function assignFantaTeam(req, res) {
     return res.redirect("/admin/users?teamError=" + encodeURIComponent("FantaTeam non trovato."));
   }
   if (team.userId !== null) {
-    return res.redirect("/admin/users?teamError=" + encodeURIComponent("Questo FantaTeam è già assegnato a un utente."));
+    return res.redirect("/admin/users?teamError=" + encodeURIComponent("Questo FantaTeam Ã¨ giÃ  assegnato a un utente."));
   }
 
-  // Verifica che l'utente non abbia già un team
+  // Verifica che l'utente non abbia giÃ  un team
   const esistente = await prisma.fantaTeam.findFirst({ where: { userId } });
   if (esistente) {
-    return res.redirect("/admin/users?teamError=" + encodeURIComponent("Questo presidente ha già un FantaTeam assegnato."));
+    return res.redirect("/admin/users?teamError=" + encodeURIComponent("Questo presidente ha giÃ  un FantaTeam assegnato."));
   }
 
   await prisma.fantaTeam.update({ where: { id: teamId }, data: { userId } });
@@ -323,7 +323,7 @@ async function assignFantaTeam(req, res) {
   res.redirect("/admin/users?teamAssigned=1");
 }
 
-// ── POST /admin/situazione-finanziaria/:id/crediti ────────────────────────────
+// â”€â”€ POST /admin/situazione-finanziaria/:id/crediti â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function adjustCrediti(req, res) {
   const id = parseInt(req.params.id, 10);
   const importo = parseFloat(req.body.importo);
@@ -369,7 +369,7 @@ async function adjustCrediti(req, res) {
   res.redirect("/admin/situazione-finanziaria?saved=1&adj=" + importo);
 }
 
-// ── POST /admin/sync-quotazioni (SSE streaming — vecchio endpoint) ─────────────
+// â”€â”€ POST /admin/sync-quotazioni (SSE streaming â€” vecchio endpoint) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function syncQuotazioni(req, res) {
   res.setHeader("Content-Type",  "text/event-stream");
   res.setHeader("Cache-Control", "no-cache");
@@ -392,7 +392,7 @@ async function syncQuotazioni(req, res) {
   }
 }
 
-// ── GET /admin/sync-transfermarkt ────────────────────────────────────────────
+// â”€â”€ GET /admin/sync-transfermarkt â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function showSyncTransfermarkt(req, res) {
   const catalogo = await parametriService.getSerieACatalogo() || SERIE_A_TEAMS;
   const activeTeamNames = await parametriService.getSerieATeamNames();
@@ -400,7 +400,7 @@ async function showSyncTransfermarkt(req, res) {
   res.render("admin/sync-transfermarkt", { currentUser: req.user, serieATeams });
 }
 
-// ── POST /admin/sync-transfermarkt/scrape (SSE) ──────────────────────────────
+// â”€â”€ POST /admin/sync-transfermarkt/scrape (SSE) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Esegue solo lo scraping + diff con DB; NON scrive nel DB.
 // Emette eventi SSE e alla fine un evento "done" con l'array preview.
 async function runScrapeTransfermarkt(req, res) {
@@ -434,12 +434,12 @@ async function runScrapeTransfermarkt(req, res) {
       return res.end();
     }
 
-    send({ type: "log", msg: `🚀 Scraping ${teamsFiltrati.length} squadra/e…` });
+    send({ type: "log", msg: `ðŸš€ Scraping ${teamsFiltrati.length} squadra/eâ€¦` });
 
     const ruoliMap = await parametriService.getRuoliTM();
     const browser  = await createBrowser();
 
-    // Identifica le squadre già scrapate oggi; vengono saltate a meno che non siano in forceSet
+    // Identifica le squadre giÃ  scrapate oggi; vengono saltate a meno che non siano in forceSet
     let squadreGiaScrape = new Set();
     const giaScrape = await parametriService.getSquadreScrapeOggi();
     giaScrape.forEach(s => squadreGiaScrape.add(s));
@@ -453,13 +453,13 @@ async function runScrapeTransfermarkt(req, res) {
     const RETRY_DELAY = 10_000;
 
     for (const team of teamsFiltrati) {
-      // Salta squadre già scrapate oggi, a meno che non siano forzate dall'utente
+      // Salta squadre giÃ  scrapate oggi, a meno che non siano forzate dall'utente
       if (squadreGiaScrape.has(team.nome) && !forceSet.has(team.nome)) {
-        send({ type: "log", msg: `⏭ ${team.nome}: già scrapata oggi, salto.` });
+        send({ type: "log", msg: `â­ ${team.nome}: giÃ  scrapata oggi, salto.` });
         continue;
       }
 
-      send({ type: "log", msg: `[TM] Scraping ${team.nome}…` });
+      send({ type: "log", msg: `[TM] Scraping ${team.nome}â€¦` });
 
       let players = null;
       let lastErr = null;
@@ -472,7 +472,7 @@ async function runScrapeTransfermarkt(req, res) {
         } catch (err) {
           lastErr = err;
           if (attempt < RETRY_MAX) {
-            send({ type: "warn", msg: `  ↺ ${team.nome}: tentativo ${attempt}/${RETRY_MAX} fallito (${err.message}). Nuovo tentativo in ${RETRY_DELAY / 1000}s…` });
+            send({ type: "warn", msg: `  â†º ${team.nome}: tentativo ${attempt}/${RETRY_MAX} fallito (${err.message}). Nuovo tentativo in ${RETRY_DELAY / 1000}sâ€¦` });
             await new Promise(r => setTimeout(r, RETRY_DELAY));
           }
         }
@@ -481,7 +481,7 @@ async function runScrapeTransfermarkt(req, res) {
       if (players === null || lastErr) {
         errori.push(team.nome);
         const errMsg = lastErr ? lastErr.message : "errore scraping";
-        send({ type: "warn", msg: `  ✗ ${team.nome}: tutti i ${RETRY_MAX} tentativi falliti. Ultimo errore: ${errMsg}` });
+        send({ type: "warn", msg: `  âœ— ${team.nome}: tutti i ${RETRY_MAX} tentativi falliti. Ultimo errore: ${errMsg}` });
       } else {
         allScraped.push(...players);
         squadreScrapateOk.add(team.nome);
@@ -495,7 +495,7 @@ async function runScrapeTransfermarkt(req, res) {
     await browser.close();
     send({ type: "log", msg: `[TM] Browser chiuso.` });
 
-    // Auto-registra ruoli sconosciuti nel DB (l'admin potrà configurarli)
+    // Auto-registra ruoli sconosciuti nel DB (l'admin potrÃ  configurarli)
     for (const p of allScraped) {
       if (p.ruoloEsteso) {
         const slug = slugifyRuolo(p.ruoloEsteso);
@@ -506,8 +506,8 @@ async function runScrapeTransfermarkt(req, res) {
       }
     }
 
-    // ── Diff con DB ──────────────────────────────────────────────────────
-    send({ type: "log", msg: `🔍 Confronto con il database…` });
+    // â”€â”€ Diff con DB â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    send({ type: "log", msg: `ðŸ” Confronto con il databaseâ€¦` });
 
     const preview = [];
     const _paramsForStag = await parametriService.getAll();
@@ -544,7 +544,7 @@ async function runScrapeTransfermarkt(req, res) {
 
     // Inattivi: in DB active=true ma non trovati in nessuna rosa scraped.
     // Calcolato SOLO sui giocatori delle squadre effettivamente scrapate con successo.
-    // Squadre skippate (già scrapate oggi e non forzate) o con errori NON generano inattivi.
+    // Squadre skippate (giÃ  scrapate oggi e non forzate) o con errori NON generano inattivi.
 
     const attiviNonTrovati = dbGiocatori.filter((g) => g.active && !scrapatiIds.has(g.id) && squadreScrapateOk.has(g.squadra));
     for (const g of attiviNonTrovati) {
@@ -566,13 +566,13 @@ async function runScrapeTransfermarkt(req, res) {
   }
 }
 
-// ── POST /admin/parametri/init-ruoli-tm ──────────────────────────────────────
+// â”€â”€ POST /admin/parametri/init-ruoli-tm â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function initRuoliTM(req, res) {
   await parametriService.initRuoliTM();
   res.redirect("/admin/parametri?saved=1");
 }
 
-// ── POST /admin/sync-transfermarkt/import ────────────────────────────────────
+// â”€â”€ POST /admin/sync-transfermarkt/import â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Riceve l'array players confermato dall'utente e lo persiste nel DB.
 async function importTransfermarkt(req, res) {
   const { players } = req.body;
@@ -599,7 +599,7 @@ async function importTransfermarkt(req, res) {
   function toDate(s) {
     if (!s) return null;
     if (s instanceof Date) return s;
-    // Aggiunge T00:00:00Z se è solo una data
+    // Aggiunge T00:00:00Z se Ã¨ solo una data
     return new Date(/T/.test(s) ? s : s + 'T00:00:00.000Z');
   }
   const _impParams = await parametriService.getAll();
@@ -617,7 +617,7 @@ async function importTransfermarkt(req, res) {
       }
 
       if (p.tipo === "update" && p.dbId) {
-        // Nota: transfermarktId NON viene più aggiornato. Il match avviene
+        // Nota: transfermarktId NON viene piÃ¹ aggiornato. Il match avviene
         // esclusivamente per nome normalizzato (vedi runScrapeTransfermarkt).
         const updateData = {
           squadra:         p.squadra,
@@ -641,7 +641,7 @@ async function importTransfermarkt(req, res) {
         }
 
       } else if (p.tipo === "nuovo") {
-        // Nota: transfermarktId NON viene più scritto: match solo per nome.
+        // Nota: transfermarktId NON viene piÃ¹ scritto: match solo per nome.
         const g = await prisma.giocatore.create({
           data: {
             nome:            p.nome,
@@ -666,7 +666,7 @@ async function importTransfermarkt(req, res) {
     }
   }
 
-  // ── Auto-inattivazione se tutte le squadre Serie A sono state scrapate di recente ──
+  // â”€â”€ Auto-inattivazione se tutte le squadre Serie A sono state scrapate di recente â”€â”€
   stats.autoInattivati = 0;
   try {
     const activeTeamNames = await parametriService.getSerieATeamNames();
@@ -728,7 +728,7 @@ async function importTransfermarkt(req, res) {
   res.json(stats);
 }
 
-// ── GET /admin/realign-ruoli ─────────────────────────────────────────────────
+// â”€â”€ GET /admin/realign-ruoli â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Mostra anteprima: per ogni giocatore con ruoloEsteso, ricalcola il ruolo P/D/C/A
 // secondo la ruoliMap attuale e segnala i cambi. Nessuna scrittura.
 async function showRealignRuoli(req, res) {
@@ -773,7 +773,7 @@ async function showRealignRuoli(req, res) {
   });
 }
 
-// ── POST /admin/realign-ruoli/apply ──────────────────────────────────────────
+// â”€â”€ POST /admin/realign-ruoli/apply â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Applica i cambi di ruolo P/D/C/A in base alla ruoliMap corrente.
 // Aggiorna solo giocatori il cui ruolo calcolato differisce da quello in DB.
 async function applyRealignRuoli(req, res) {
@@ -815,7 +815,7 @@ async function applyRealignRuoli(req, res) {
   }
 }
 
-// ── Premi classifica (fine stagione) ─────────────────────────────────────────
+// â”€â”€ Premi classifica (fine stagione) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Le percentuali vengono lette dalla tabella Parametro (premi_class_pos_1..10).
 // Fallback ai valori storici nel caso un parametro non esista ancora.
 const PERCENTUALI_CLASSIFICA_DEFAULT = {
@@ -834,7 +834,7 @@ async function getPercentualiClassifica() {
 
 // GET /admin/premi/classifica
 async function showPremiClassifica(req, res) {
-  // Giocatore più costoso dall'ultimo scraping
+  // Giocatore piÃ¹ costoso dall'ultimo scraping
   const topQuotazione = await prisma.quotazione.findFirst({
     orderBy: { valore: "desc" },
     where: { valore: { not: null } },
@@ -842,19 +842,19 @@ async function showPremiClassifica(req, res) {
   });
   const maxValore = topQuotazione ? Number(topQuotazione.valore) : 0;
 
-  // Mappa nickname → nome fantateam
+  // Mappa nickname â†’ nome fantateam
   const utenti = await prisma.user.findMany({
     select: { nickname: true, fantaTeam: { select: { nome: true } } },
     where: { fantaTeam: { isNot: null } },
   });
   const teamByNickname = new Map(utenti.map(u => [u.nickname, u.fantaTeam?.nome]));
 
-  // Tutti i record SF, uno per presidente (il più recente per data di aggiornamento)
+  // Tutti i record SF, uno per presidente (il piÃ¹ recente per data di aggiornamento)
   const tuttiSf = await prisma.situazioneFinanziaria.findMany({
     orderBy: [{ nomePresidente: "asc" }, { updatedAt: "desc" }],
     select: { id: true, nomePresidente: true, fantaTeamId: true, crediti: true, updatedAt: true },
   });
-  // Dedup: tieni solo il più recente per nomePresidente, aggiungi nomeTeam
+  // Dedup: tieni solo il piÃ¹ recente per nomePresidente, aggiungi nomeTeam
   const seen = new Set();
   const sfList = tuttiSf
     .filter(r => {
@@ -896,7 +896,7 @@ async function showPremiClassifica(req, res) {
 
 // POST /admin/premi/classifica
 async function savePremiClassifica(req, res) {
-  // Blocco soft: già erogato negli ultimi N giorni (da parametro)
+  // Blocco soft: giÃ  erogato negli ultimi N giorni (da parametro)
   try {
     const _p = await parametriService.getAll();
     const bloccoDays = parseInt(_p.premi_classifica_blocco_giorni) || 30;
@@ -906,11 +906,11 @@ async function savePremiClassifica(req, res) {
     });
     if (recente) {
       return res.redirect("/admin/premi/classifica?error=" +
-        encodeURIComponent(`Premi classifica già erogati il ${new Date(recente.createdAt).toLocaleDateString("it-IT")}. Attendi ${bloccoDays} giorni o rimuovi il blocco manualmente.`));
+        encodeURIComponent(`Premi classifica giÃ  erogati il ${new Date(recente.createdAt).toLocaleDateString("it-IT")}. Attendi ${bloccoDays} giorni o rimuovi il blocco manualmente.`));
     }
   } catch { /* ignore */ }
 
-  // Giocatore più costoso
+  // Giocatore piÃ¹ costoso
   const topQuotazione = await prisma.quotazione.findFirst({
     orderBy: { valore: "desc" },
     where: { valore: { not: null } },
@@ -933,7 +933,7 @@ async function savePremiClassifica(req, res) {
     if (!Number.isFinite(sfId) || !Number.isFinite(pos) || pos < 1 || pos > 10) continue;
     if (usedPositions.has(pos)) {
       return res.redirect("/admin/premi/classifica?error=" +
-        encodeURIComponent(`Posizione ${pos} assegnata a più di un presidente.`));
+        encodeURIComponent(`Posizione ${pos} assegnata a piÃ¹ di un presidente.`));
     }
     usedPositions.add(pos);
     posizioni.push({ sfId, pos });
@@ -1015,8 +1015,8 @@ async function savePremiClassifica(req, res) {
   res.redirect("/admin/premi/classifica?success=1");
 }
 
-// ── GET /admin/calendario-azioni ──────────────────────────────────────────────
-// GET /admin/calendario-azioni — redirect a /admin/parametri (sezione unificata)
+// â”€â”€ GET /admin/calendario-azioni â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// GET /admin/calendario-azioni â€” redirect a /admin/parametri (sezione unificata)
 async function showCalendarioAzioni(req, res) {
   return res.redirect("/admin/parametri#calendario");
 }
@@ -1091,7 +1091,7 @@ async function _showCalendarioAzioniOld(req, res, next) {
   }
 }
 
-// ── POST /admin/calendario-azioni/date ───────────────────────────────────────
+// â”€â”€ POST /admin/calendario-azioni/date â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function saveCalendarioDate(req, res) {
   const { gruppo, inizio, fine } = req.body;
 
@@ -1125,18 +1125,18 @@ async function saveCalendarioDate(req, res) {
   res.redirect("/admin/parametri?calsaved=1");
 }
 
-// ── POST /admin/parametri/nomination-calendario ────────────────────────────────
+// â”€â”€ POST /admin/parametri/nomination-calendario â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function saveNominationCalendario(req, res) {
   const gVal = parseInt(req.body.astaGiorno,  10);
   const oVal = parseInt(req.body.oraChiusura, 10);
   const mVal = parseInt(req.body.maxPerAsta,  10);
 
   if (isNaN(gVal) || gVal < 0 || gVal > 6)
-    return res.redirect("/admin/parametri?error=" + encodeURIComponent("Giorno asta non valido (0–6)."));
+    return res.redirect("/admin/parametri?error=" + encodeURIComponent("Giorno asta non valido (0â€“6)."));
   if (isNaN(oVal) || oVal < 0 || oVal > 23)
-    return res.redirect("/admin/parametri?error=" + encodeURIComponent("Ora chiusura non valida (0–23)."));
+    return res.redirect("/admin/parametri?error=" + encodeURIComponent("Ora chiusura non valida (0â€“23)."));
   if (isNaN(mVal) || mVal < 1 || mVal > 10)
-    return res.redirect("/admin/parametri?error=" + encodeURIComponent("Max nomination non valido (1–10)."));
+    return res.redirect("/admin/parametri?error=" + encodeURIComponent("Max nomination non valido (1â€“10)."));
 
   const upsert = (chiave, valore, descrizione) =>
     prisma.parametro.upsert({
@@ -1146,8 +1146,8 @@ async function saveNominationCalendario(req, res) {
     });
 
   await Promise.all([
-    upsert('nomination_asta_giorno',  gVal, 'Giorno della settimana in cui si svolge l\'asta (0=Dom, 1=Lun, …, 6=Sab)'),
-    upsert('nomination_ora_chiusura', oVal, 'Ora di chiusura nomination e apertura offerte (0–23)'),
+    upsert('nomination_asta_giorno',  gVal, 'Giorno della settimana in cui si svolge l\'asta (0=Dom, 1=Lun, â€¦, 6=Sab)'),
+    upsert('nomination_ora_chiusura', oVal, 'Ora di chiusura nomination e apertura offerte (0â€“23)'),
     upsert('nomination_max_per_asta', mVal, 'Numero massimo di nomination per presidente per sessione'),
   ]);
   parametriService.invalidateCache();
@@ -1161,24 +1161,24 @@ async function saveNominationCalendario(req, res) {
   res.redirect("/admin/parametri?calsaved=1");
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// POST /admin/log/:id/rollback — Annulla l'operazione registrata nel log
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// POST /admin/log/:id/rollback â€” Annulla l'operazione registrata nel log
 // Supporta tre formati di dettaglio:
 //  A) Standard: { tipo_operazione, stato_precedente, stato_successivo }
 //  B) Legacy:   { prima, dopo }
 //  C) Flat keys (con entitaId nello schema Log): DELETE ricostruisce da prima/dopo
-// ═══════════════════════════════════════════════════════════════════════════════
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 async function rollbackLog(req, res) {
   const logId = parseInt(req.params.id, 10);
   if (isNaN(logId)) return res.status(400).json({ error: "ID log non valido." });
 
   const logRecord = await prisma.log.findUnique({ where: { id: logId } });
   if (!logRecord) return res.status(404).json({ error: "Log non trovato." });
-  if (logRecord.rollbacked) return res.status(400).json({ error: "Questa azione è già stata annullata." });
+  if (logRecord.rollbacked) return res.status(400).json({ error: "Questa azione Ã¨ giÃ  stata annullata." });
 
   let det;
   try { det = JSON.parse(logRecord.dettaglio || "{}"); } catch {
-    return res.status(400).json({ error: "Il dettaglio del log non è un JSON valido." });
+    return res.status(400).json({ error: "Il dettaglio del log non Ã¨ un JSON valido." });
   }
 
   // Normalizza: supporta sia il formato standard { tipo_operazione, stato_precedente, stato_successivo }
@@ -1187,7 +1187,7 @@ async function rollbackLog(req, res) {
   let statoPrecedente = det.stato_precedente || det.prima || null;
   let statoSuccessivo = det.stato_successivo || det.dopo || null;
 
-  // Se tipo_operazione non è esplicito, deducilo dall'azione del log
+  // Se tipo_operazione non Ã¨ esplicito, deducilo dall'azione del log
   if (!tipoOp) {
     if (logRecord.azione === "CREATE") tipoOp = "INSERT";
     else if (logRecord.azione === "UPDATE") tipoOp = "UPDATE";
@@ -1198,7 +1198,7 @@ async function rollbackLog(req, res) {
     return res.status(400).json({ error: `Impossibile determinare il tipo di operazione da annullare (azione: ${logRecord.azione}).` });
   }
 
-  // Mappa entita → modello Prisma
+  // Mappa entita â†’ modello Prisma
   const ENTITA_MAP = {
     contratto:                "contratto",
     giocatore:                "giocatore",
@@ -1214,13 +1214,13 @@ async function rollbackLog(req, res) {
   const modelName = ENTITA_MAP[logRecord.entita] || logRecord.entita;
   const model = prisma[modelName];
   if (!model) {
-    return res.status(400).json({ error: `Modello Prisma non trovato per entità "${logRecord.entita}" (cercato: ${modelName}).` });
+    return res.status(400).json({ error: `Modello Prisma non trovato per entitÃ  "${logRecord.entita}" (cercato: ${modelName}).` });
   }
 
   // Determina la primary key
   const entityId = logRecord.entitaId || statoSuccessivo?.id || statoPrecedente?.id;
   if (!entityId && tipoOp !== "INSERT") {
-    return res.status(400).json({ error: "Impossibile determinare l'ID dell'entità da ripristinare." });
+    return res.status(400).json({ error: "Impossibile determinare l'ID dell'entitÃ  da ripristinare." });
   }
 
   try {
@@ -1239,7 +1239,7 @@ async function rollbackLog(req, res) {
         case "UPDATE": {
           // Rollback UPDATE = ripristino stato precedente
           if (!statoPrecedente) throw new Error("stato_precedente/prima non presente nel dettaglio: impossibile ripristinare.");
-          // Blocca rollback se il log è marcato come non rollbackable
+          // Blocca rollback se il log Ã¨ marcato come non rollbackable
           if (statoPrecedente._non_rollbackable) throw new Error(statoPrecedente._non_rollbackable);
           const targetId = entityId || statoPrecedente.id;
           if (!targetId) throw new Error("ID del record da ripristinare non trovato.");
@@ -1304,14 +1304,14 @@ async function rollbackLog(req, res) {
   }
 }
 
-// ── GET /admin/sync-transfermarkt/check-oggi ────────────────────────────────
-// Restituisce le squadre già scrapate oggi (basato sul parametro DB aggiornato live).
+// â”€â”€ GET /admin/sync-transfermarkt/check-oggi â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// Restituisce le squadre giÃ  scrapate oggi (basato sul parametro DB aggiornato live).
 async function checkScrapingOggi(req, res) {
   const squadre = await parametriService.getSquadreScrapeOggi();
   res.json({ squadre: squadre.sort() });
 }
 
-// ── GET /admin/prelazioni ────────────────────────────────────────────────────
+// â”€â”€ GET /admin/prelazioni â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Lista tutte le prelazioni con stato e dati del giocatore/team/utente.
 async function listPrelazioni(req, res) {
   const ora = new Date();
@@ -1358,7 +1358,7 @@ async function listPrelazioni(req, res) {
   });
 }
 
-// ── POST /admin/prelazioni/:id/decadi ────────────────────────────────────────
+// â”€â”€ POST /admin/prelazioni/:id/decadi â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Permette all'admin di far decadere manualmente una prelazione.
 async function decadiPrelazione(req, res) {
   const id = parseInt(req.params.id, 10);
@@ -1367,7 +1367,7 @@ async function decadiPrelazione(req, res) {
   res.redirect('/admin/prelazioni?msg=Prelazione+annullata');
 }
 
-// ── GET /admin/export-quotazioni-csv ─────────────────────────────────────────
+// â”€â”€ GET /admin/export-quotazioni-csv â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Genera e restituisce un CSV (sep=;) con tutti i giocatori attivi e l'ultima
 // quotazione Transfermarkt. Formato: Num;Nome;RuoloEsteso;Ruolo;Squadra;Eta;QuotAggiornata
 async function exportQuotazioniCsv(req, res) {
@@ -1412,12 +1412,12 @@ async function exportQuotazioniCsv(req, res) {
 
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-  res.send('\uFEFF' + csv); // BOM UTF-8 per compatibilità Excel
+  res.send('\uFEFF' + csv); // BOM UTF-8 per compatibilitÃ  Excel
 }
 
 module.exports = { listUsers, toggleActive, resetPassword, showInvite, inviteUser, showEditProfile, saveEditProfile, showPannello, inlineEditUser, runSeedGiocatori, showNuovoContratto, saveNuovoContratto, listContrattiRiepilogo, saveEditContratto, annullaContratto, listLog, rollbackLog, changeRole, createGiocatore, updateGiocatore, deleteGiocatore, deleteUser, assignFantaTeam, listSituazioneFinanziaria, assignFantaTeamToSituazione, adjustCrediti, saveUserFields, listParametri, saveParametro, saveSerieATeams, addSerieATeam, removeSerieATeam, initRuoliTM, listRosa, showRosa, saveRosa, syncQuotazioni, showSyncTransfermarkt, checkScrapingOggi, runScrapeTransfermarkt, importTransfermarkt, exportQuotazioniCsv, showPremi, savePremi, showPremiCombinati, showPremiClassifica, savePremiClassifica, showRealignRuoli, applyRealignRuoli, listSvincoliInattivi, approveSvincoliInattivi, startImpersonate, stopImpersonate, showCalendarioAzioni, saveCalendarioDate, saveNominationCalendario, listPrelazioni, decadiPrelazione };
 
-// ── POST /admin/users/:id/impersonate ─────────────────────────────────────
+// â”€â”€ POST /admin/users/:id/impersonate â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Genera un JWT in cui `sub` = utente target e `impersonator` = admin reale.
 // Durante l'impersonificazione tutti i logAction taggano automaticamente
 // `impersonatedBy` con i dati dell'admin (via AsyncLocalStorage).
@@ -1457,10 +1457,10 @@ async function startImpersonate(req, res) {
   res.redirect("/");
 }
 
-// ── POST /admin/stop-impersonate ──────────────────────────────────────────
+// â”€â”€ POST /admin/stop-impersonate â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Ripristina il JWT all'admin originale (req.impersonatorId).
-// Non richiede requireAdmin: l'utente effettivo è l'impersonato, che potrebbe
-// non essere admin. È sufficiente che la sessione abbia un impersonator.
+// Non richiede requireAdmin: l'utente effettivo Ã¨ l'impersonato, che potrebbe
+// non essere admin. Ãˆ sufficiente che la sessione abbia un impersonator.
 async function stopImpersonate(req, res) {
   if (!req.impersonatorId) {
     return res.redirect("/?error=" + encodeURIComponent("Nessuna impersonificazione attiva."));
@@ -1497,9 +1497,9 @@ async function stopImpersonate(req, res) {
   res.redirect("/admin/users");
 }
 
-// ── GET /admin/svincoli-inattivi ─────────────────────────────────────────────
+// â”€â”€ GET /admin/svincoli-inattivi â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Riepilogo contratti validi su giocatori diventati inattivi (active=false)
-// dopo lo scraping Transfermarkt: non sono più in nessuna rosa di Serie A.
+// dopo lo scraping Transfermarkt: non sono piÃ¹ in nessuna rosa di Serie A.
 // Pagina readonly con preview rimborsi: admin sceglie quali approvare.
 async function listSvincoliInattivi(req, res) {
   // Helper: stagione corrente da params
@@ -1561,7 +1561,7 @@ async function listSvincoliInattivi(req, res) {
   });
 }
 
-// ── POST /admin/svincoli-inattivi/applica ────────────────────────────────────
+// â”€â”€ POST /admin/svincoli-inattivi/applica â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Body: contrattiIds[] = lista id contratti selezionati.
 // Per ciascuno (transazione per contratto):
 //  - Contratto.valido = false.
@@ -1598,14 +1598,14 @@ async function approveSvincoliInattivi(req, res) {
         include: { giocatore: true, fantaTeam: { include: { user: true } } },
       });
       if (!c)               { errori.push(`#${cid}: non trovato`); continue; }
-      if (!c.valido)        { errori.push(`#${cid}: già scaduto`); continue; }
+      if (!c.valido)        { errori.push(`#${cid}: giÃ  scaduto`); continue; }
       if (c.giocatore.active) { errori.push(`#${cid}: giocatore tornato attivo`); continue; }
 
       // Protezione U21: non svincolabile anche se selezionato manualmente
       const isU21 = await prisma.rosaGiocatore.findFirst({
         where: { fantaTeamId: c.fantaTeamId, giocatoreId: c.giocatoreId, categoria: "U21" },
       });
-      if (isU21) { errori.push(`#${cid}: ${c.giocatore.nome} è in slot U21, contratto protetto`); continue; }
+      if (isU21) { errori.push(`#${cid}: ${c.giocatore.nome} Ã¨ in slot U21, contratto protetto`); continue; }
 
       const isAcquisto = c.tipo === "Acquisto";
       const rimborso = isAcquisto && c.giocatore.valore ? Number(c.giocatore.valore) : 0;
@@ -1676,7 +1676,7 @@ async function approveSvincoliInattivi(req, res) {
             adminId: req.user.id,
           });
         }
-        // Storno stipendio anticipato (Step 2B) se il contratto era pluriennale e il salary era già stato addebitato
+        // Storno stipendio anticipato (Step 2B) se il contratto era pluriennale e il salary era giÃ  stato addebitato
         if (sf) {
           const movStipendio = await tx.movimentoFinanziario.findFirst({
             where: {
@@ -1708,7 +1708,7 @@ async function approveSvincoliInattivi(req, res) {
       });
       applicati++;
 
-      // ── Notifiche al presidente del fantateam ─────────────────────────────
+      // â”€â”€ Notifiche al presidente del fantateam â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
       const presideneteUserId = c.fantaTeam.user?.id;
       if (presideneteUserId) {
         const nomeGiocatore = c.giocatore.nome;
@@ -1724,9 +1724,9 @@ async function approveSvincoliInattivi(req, res) {
         // Email (rispetta preferenza notifEmail)
         sendNotifEmail(
           presideneteUserId,
-          `⚽ Svincolo automatico: ${nomeGiocatore}`,
-          `<p>Il giocatore <strong>${nomeGiocatore}</strong> (${c.giocatore.ruolo} - ${c.giocatore.squadra || '—'}) 
-           è stato <strong>svincolato automaticamente</strong> perché non è più presente nella rosa 
+          `âš½ Svincolo automatico: ${nomeGiocatore}`,
+          `<p>Il giocatore <strong>${nomeGiocatore}</strong> (${c.giocatore.ruolo} - ${c.giocatore.squadra || 'â€”'}) 
+           Ã¨ stato <strong>svincolato automaticamente</strong> perchÃ© non Ã¨ piÃ¹ presente nella rosa 
            di nessuna squadra di Serie A.</p>
            <p>${testoRimborso}</p>
            ${totaleRecuperato > 0 ? `<p>I tuoi crediti disponibili sono stati aggiornati di conseguenza.</p>` : ''}
@@ -1736,8 +1736,8 @@ async function approveSvincoliInattivi(req, res) {
 
         // Banner (rispetta preferenza notifBanner)
         const msgBanner = totaleRecuperato > 0
-          ? `🚪 Svincolato ${nomeGiocatore} — recuperati ${totaleRecuperato} M`
-          : `🚪 Svincolato ${nomeGiocatore} (nessun rimborso)`;
+          ? `ðŸšª Svincolato ${nomeGiocatore} â€” recuperati ${totaleRecuperato} M`
+          : `ðŸšª Svincolato ${nomeGiocatore} (nessun rimborso)`;
         createNotificaBanner(presideneteUserId, msgBanner, '/fanta/movimenti')
           .catch(e => console.error('[svincolo] banner error:', e.message));
       }
@@ -1752,7 +1752,7 @@ async function approveSvincoliInattivi(req, res) {
   res.redirect(url);
 }
 
-// ── POST /admin/users/:id/save-fields ─────────────────────────────────────────────
+// â”€â”€ POST /admin/users/:id/save-fields â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function saveUserFields(req, res) {
   const id = parseInt(req.params.id, 10);
   const email    = (req.body.email    || "").trim().toLowerCase();
@@ -1760,13 +1760,13 @@ async function saveUserFields(req, res) {
   const fantaTeamId = req.body.fantaTeamId ? parseInt(req.body.fantaTeamId, 10) : null;
 
   if (!email) {
-    return res.redirect("/admin/users?fieldError=" + encodeURIComponent("L'email è obbligatoria."));
+    return res.redirect("/admin/users?fieldError=" + encodeURIComponent("L'email Ã¨ obbligatoria."));
   }
 
-  // Verifica unicità email (escluso se stesso)
+  // Verifica unicitÃ  email (escluso se stesso)
   const emailConflict = await prisma.user.findFirst({ where: { email, NOT: { id } } });
   if (emailConflict) {
-    return res.redirect("/admin/users?fieldError=" + encodeURIComponent("Email già in uso da un altro utente."));
+    return res.redirect("/admin/users?fieldError=" + encodeURIComponent("Email giÃ  in uso da un altro utente."));
   }
 
   const user = await prisma.user.findUnique({ where: { id }, include: { fantaTeam: true } });
@@ -1810,7 +1810,7 @@ async function saveUserFields(req, res) {
   res.redirect("/admin/users?fieldSaved=1");
 }
 
-// ── GET /admin/situazione-finanziaria ────────────────────────────────────────
+// â”€â”€ GET /admin/situazione-finanziaria â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function listSituazioneFinanziaria(req, res) {
   const situazioni = await prisma.situazioneFinanziaria.findMany({
     orderBy: [{ nomePresidente: "asc" }],
@@ -1824,7 +1824,7 @@ async function listSituazioneFinanziaria(req, res) {
   });
 }
 
-// ── POST /admin/situazione-finanziaria/:id/assign ─────────────────────────────
+// â”€â”€ POST /admin/situazione-finanziaria/:id/assign â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function assignFantaTeamToSituazione(req, res) {
   const id = parseInt(req.params.id, 10);
   const fantaTeamId = req.body.fantaTeamId ? parseInt(req.body.fantaTeamId, 10) : null;
@@ -1860,7 +1860,7 @@ async function assignFantaTeamToSituazione(req, res) {
   res.redirect("/admin/situazione-finanziaria?saved=1");
 }
 
-// ── POST /admin/giocatori (crea) ──────────────────────────────────────────────
+// â”€â”€ POST /admin/giocatori (crea) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function createGiocatore(req, res) {
   const { nome, ruolo, ruoloEsteso, squadra, eta, valore, active } = req.body;
 
@@ -1894,7 +1894,7 @@ async function createGiocatore(req, res) {
   res.redirect("/fanta/lista-giocatori?gSaved=1");
 }
 
-// ── POST /admin/giocatori/:id (modifica) ──────────────────────────────────────
+// â”€â”€ POST /admin/giocatori/:id (modifica) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function updateGiocatore(req, res) {
   const id = parseInt(req.params.id, 10);
   const { nome, ruolo, ruoloEsteso, squadra, eta, valore, active } = req.body;
@@ -1928,7 +1928,7 @@ async function updateGiocatore(req, res) {
   res.redirect("/fanta/lista-giocatori?gSaved=1");
 }
 
-// ── POST /admin/giocatori/:id/delete ──────────────────────────────────────────
+// â”€â”€ POST /admin/giocatori/:id/delete â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function deleteGiocatore(req, res) {
   const id = parseInt(req.params.id, 10);
   const g = await prisma.giocatore.findUnique({ where: { id } });
@@ -1953,7 +1953,7 @@ async function deleteGiocatore(req, res) {
   res.redirect("/fanta/lista-giocatori?gDeleted=1");
 }
 
-// ── GET /admin/contratti/riepilogo ────────────────────────────────────────────
+// â”€â”€ GET /admin/contratti/riepilogo â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function listContrattiRiepilogo(req, res) {
   const contratti = await prisma.contratto.findMany({
     orderBy: { createdAt: "desc" },
@@ -1986,12 +1986,14 @@ async function listContrattiRiepilogo(req, res) {
     currentUser: req.user,
     editSuccess: req.query.saved     === "1" ? "Contratto aggiornato con successo." :
                  req.query.deleted    === "1" ? "Contratto eliminato."              :
+                 req.query.created    === "1" ? "Contratto creato con successo."    :
                  req.query.annullato         ? `Contratto #${req.query.annullato} annullato: saldi ripristinati, contratti precedenti rivalidati.` : null,
     editError:   req.query.error  ? decodeURIComponent(req.query.error)          : null,
+    editWarning: req.query.warning ? decodeURIComponent(req.query.warning)       : null,
   });
 }
 
-// ── GET /admin/pannello ───────────────────────────────────────────────────────
+// â”€â”€ GET /admin/pannello â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function showPannello(req, res) {
   const users = await prisma.user.findMany({ orderBy: { createdAt: "asc" }, include: { fantaTeam: true } });
   const catalogo = await parametriService.getSerieACatalogo() || SERIE_A_TEAMS;
@@ -2013,7 +2015,7 @@ async function showPannello(req, res) {
   });
 }
 
-// ── POST /admin/users/:id/inline-profile ─────────────────────────────────────
+// â”€â”€ POST /admin/users/:id/inline-profile â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function inlineEditUser(req, res) {
   const id = parseInt(req.params.id, 10);
   const nick = cleanNickname(req.body.nickname);
@@ -2046,7 +2048,7 @@ async function inlineEditUser(req, res) {
   res.redirect("/admin/pannello?saved=1");
 }
 
-// ── POST /admin/tools/seed-giocatori (JSON) ───────────────────────────────────
+// â”€â”€ POST /admin/tools/seed-giocatori (JSON) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 function runSeedGiocatori(req, res) {
   const seedPath = path.join(__dirname, "../../prisma/seed-giocatori.js");
   let out = "";
@@ -2062,7 +2064,7 @@ function runSeedGiocatori(req, res) {
 
   const timer = setTimeout(() => {
     proc.kill();
-    res.json({ ok: false, output: "⏱ Timeout: il processo ha impiegato troppo tempo." });
+    res.json({ ok: false, output: "â± Timeout: il processo ha impiegato troppo tempo." });
   }, 90000);
 
   proc.on("close", (code) => {
@@ -2093,7 +2095,7 @@ async function findGiocatoriUltimoScraping() {
   });
 }
 
-// ── GET /admin/contratti/nuovo ────────────────────────────────────────────────
+// â”€â”€ GET /admin/contratti/nuovo â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function showNuovoContratto(req, res) {
   const [giocatori, presidenti, contrattiAttivi, ultimeQuotazioniTM] = await Promise.all([
     findGiocatoriUltimoScraping(),
@@ -2124,7 +2126,7 @@ async function showNuovoContratto(req, res) {
     }),
   ]);
 
-  // Per ogni giocatore: titolare + valore del suo contratto valido più recente
+  // Per ogni giocatore: titolare + valore del suo contratto valido piÃ¹ recente
   const titolareMap = {};
   const valoreContrattoMap = {};
   contrattiAttivi.forEach(c => {
@@ -2155,11 +2157,12 @@ async function showNuovoContratto(req, res) {
     presidenti,
     currentUser: req.user,
     error: null,
+    warning: null,
     parametri: await parametriService.getAll(),
   });
 }
 
-// ── POST /admin/contratti/nuovo ───────────────────────────────────────────────
+// â”€â”€ POST /admin/contratti/nuovo â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function saveNuovoContratto(req, res) {
   const {
     tipo, clausola, dataStipula, durataContratto,
@@ -2176,7 +2179,7 @@ async function saveNuovoContratto(req, res) {
   if (!giocatoreId)        errors.push("Giocatore obbligatorio.");
   if (!fantaPresidenteId)  errors.push("Fantapresidente obbligatorio.");
 
-  // Coerenza sessione ↔ mese di stipula: Invernale=01-YYYY, Estiva=07-YYYY.
+  // Coerenza sessione â†” mese di stipula: Invernale=01-YYYY, Estiva=07-YYYY.
   // Non si applica al Prestito (campo Sessione non esposto in UI).
   if (tipo !== "Prestito" && dataStipula && /^\d{2}-\d{4}$/.test(dataStipula)) {
     const meseStipula = dataStipula.slice(0, 2);
@@ -2196,7 +2199,7 @@ async function saveNuovoContratto(req, res) {
   if (tipo === "Prestito") {
     const imp = parseFloat(importoOperazione);
     if (!importoOperazione || isNaN(imp)) {
-      errors.push("Il corrispettivo del prestito è obbligatorio.");
+      errors.push("Il corrispettivo del prestito Ã¨ obbligatorio.");
     } else {
       const prestiCorrMin = parseFloat(params.prestiti_corrispettivo_min || "0.10");
       const prestiCorrMax = parseFloat(params.prestiti_spesa_max_totale  || "5.00");
@@ -2205,7 +2208,7 @@ async function saveNuovoContratto(req, res) {
       }
     }
     if (durata !== 1) {
-      errors.push("Il prestito non può durare più di una stagione (durata = 1).");
+      errors.push("Il prestito non puÃ² durare piÃ¹ di una stagione (durata = 1).");
     }
     // Sul prestito sono ammesse solo Diritto/Obbligo di riscatto.
     const clausoleAmmessePrestito = ["", "DirittoRiscatto", "ObbligoRiscatto"];
@@ -2218,7 +2221,7 @@ async function saveNuovoContratto(req, res) {
   if (tipo === "Acquisto") {
     const prezzo = parseFloat(prezzoAcquisto);
     if (!prezzoAcquisto || isNaN(prezzo) || prezzo <= 0) {
-      errors.push("Il prezzo di acquisto è obbligatorio e deve essere positivo.");
+      errors.push("Il prezzo di acquisto Ã¨ obbligatorio e deve essere positivo.");
     }
   }
 
@@ -2226,11 +2229,11 @@ async function saveNuovoContratto(req, res) {
   if (tipo === "Acquisto" && dataStipula && /^\d{2}-\d{4}$/.test(dataStipula.trim())) {
     const meseStip = parseInt(dataStipula.trim().split("-")[0], 10);
 
-    // Helper: parse GG-MM → mese
+    // Helper: parse GG-MM â†’ mese
     const parseMese = (ggmm) => parseInt((ggmm || "").split("-")[1], 10);
 
     if (provenienza === "Pubblico") {
-      // Pubblico: estiva (lug–set) OR invernale (gen–feb)
+      // Pubblico: estiva (lugâ€“set) OR invernale (genâ€“feb)
       const estIz = parseMese(params.mercato_estivo_inizio || "01-07");
       const estFin = parseMese(params.mercato_estivo_fine || "15-09");
       const invIz = parseMese(params.mercato_invernale_inizio || "01-01");
@@ -2238,7 +2241,7 @@ async function saveNuovoContratto(req, res) {
       const inEstiva = meseStip >= estIz && meseStip <= estFin;
       const inInvernale = meseStip >= invIz && meseStip <= invFin;
       if (!inEstiva && !inInvernale) {
-        errors.push(`Mercato pubblico: acquisti consentiti solo nei mesi ${estIz}–${estFin} (estiva) o ${invIz}–${invFin} (invernale).`);
+        errors.push(`Mercato pubblico: acquisti consentiti solo nei mesi ${estIz}â€“${estFin} (estiva) o ${invIz}â€“${invFin} (invernale).`);
       }
     } else if (provenienza === "Privato") {
       // Privato: da luglio a febbraio (attraversa il capodanno)
@@ -2249,7 +2252,7 @@ async function saveNuovoContratto(req, res) {
         ? (meseStip >= privIz || meseStip <= privFin)
         : (meseStip >= privIz && meseStip <= privFin);
       if (!inFinestra) {
-        errors.push(`Acquisti tra presidenti: consentiti solo nei mesi ${privIz}–${privFin}.`);
+        errors.push(`Acquisti tra presidenti: consentiti solo nei mesi ${privIz}â€“${privFin}.`);
       }
     }
   }
@@ -2260,12 +2263,12 @@ async function saveNuovoContratto(req, res) {
       prisma.user.findMany({ where: { isActive: true }, orderBy: { email: "asc" }, select: { id: true, email: true, nickname: true, fantaTeam: { select: { nome: true } } } }),
     ]);
     return res.render("admin/nuovo-contratto", {
-      giocatori, presidenti, currentUser: req.user, error: errors.join(" "), parametri: params,
+      giocatori, presidenti, currentUser: req.user, error: errors.join(" "), warning: null, parametri: params,
     });
   }
 
   // Valore "alla stipula": sempre l'ultima valutazione Transfermarkt.
-  // Priorità: ultima Quotazione fonte='transfermarkt'; fallback su Giocatore.valore.
+  // PrioritÃ : ultima Quotazione fonte='transfermarkt'; fallback su Giocatore.valore.
   const gid = parseInt(giocatoreId, 10);
   const [giocatore, ultimaQuotTM] = await Promise.all([
     prisma.giocatore.findUnique({
@@ -2283,6 +2286,7 @@ async function saveNuovoContratto(req, res) {
   // Calcola stipendio server-side per Acquisto (non fidarsi del client).
   // Percentuale guidata dalla sessione scelta dall'utente: Estiva=10%, Invernale=5%.
   let importo = importoOperazione ? parseFloat(importoOperazione) : null;
+  let prezzoWarning = null; // warning non bloccante sul prezzo acquisto
   if (tipo === "Acquisto" && valoreEffettivo) {
     const isInvernale = sessione === "Invernale";
     const pct = isInvernale
@@ -2290,7 +2294,8 @@ async function saveNuovoContratto(req, res) {
       : parseFloat(params.stipendio_percentuale || "0.10");
     importo = Math.round(parseFloat(valoreEffettivo) * pct * 100) / 100;
 
-    // Validazione prezzoAcquisto: ±40% dell'ultima quotazione TM, max 1 decimale
+    // Validazione prezzoAcquisto: formato (max 1 decimale) = errore bloccante.
+    // Valore fuori range rispetto alla quotazione TM = solo warning.
     const prezzoRaw = prezzoAcquisto !== undefined && prezzoAcquisto !== null ? String(prezzoAcquisto).trim() : "";
     if (prezzoRaw === "") {
       errors.push("Prezzo acquisto obbligatorio.");
@@ -2299,12 +2304,8 @@ async function saveNuovoContratto(req, res) {
     } else {
       const prezzo = parseFloat(prezzoRaw);
       const baseV  = parseFloat(valoreEffettivo);
-      const minPct = parseFloat(params.contratto_prezzo_min_pct || "0.60");
-      const maxPct = parseFloat(params.contratto_prezzo_max_pct || "1.40");
-      const minP   = Math.round(baseV * minPct * 10) / 10;
-      const maxP   = Math.round(baseV * maxPct * 10) / 10;
-      if (prezzo < minP || prezzo > maxP) {
-        errors.push(`Prezzo acquisto fuori range: ammesso ${minP.toFixed(1)} – ${maxP.toFixed(1)} M (${Math.round(minPct*100)}%–${Math.round(maxPct*100)}% di ${baseV.toFixed(2)} M, ricevuto ${prezzo.toFixed(2)}).`);
+      if (baseV > 0 && prezzo < baseV) {
+        prezzoWarning = `âš ï¸ Prezzo acquisto ${prezzo.toFixed(1)} M inferiore alla quotazione TM (${baseV.toFixed(2)} M).`;
       }
     }
   }
@@ -2316,7 +2317,7 @@ async function saveNuovoContratto(req, res) {
       prisma.user.findMany({ where: { isActive: true }, orderBy: { email: "asc" }, select: { id: true, email: true, nickname: true, fantaTeam: { select: { nome: true } } } }),
     ]);
     return res.render("admin/nuovo-contratto", {
-      giocatori: giocatoriR, presidenti: presidentiR, currentUser: req.user, error: errors.join(" "), parametri: params,
+      giocatori: giocatoriR, presidenti: presidentiR, currentUser: req.user, error: errors.join(" "), warning: null, parametri: params,
     });
   }
 
@@ -2357,13 +2358,13 @@ async function saveNuovoContratto(req, res) {
     ]);
     return res.render("admin/nuovo-contratto", {
       giocatori: giocatoriList, presidenti: presidentiList, currentUser: req.user,
-      error: "Il presidente selezionato non ha un FantaTeam associato.", parametri: params,
+      error: "Il presidente selezionato non ha un FantaTeam associato.", warning: null, parametri: params,
     });
   }
 
   // destinazione = nickname (o email) dell'acquirente, derivato server-side.
-  // Il form lato admin non espone il campo per Acquisto/Prestito → riempito qui
-  // così la colonna non resta NULL e resta consistente con i contratti storici.
+  // Il form lato admin non espone il campo per Acquisto/Prestito â†’ riempito qui
+  // cosÃ¬ la colonna non resta NULL e resta consistente con i contratti storici.
   const destinazioneAuto = fantaTeam.user
     ? (fantaTeam.user.nickname || fantaTeam.user.email)
     : null;
@@ -2375,7 +2376,7 @@ async function saveNuovoContratto(req, res) {
     return res.render("admin/nuovo-contratto", {
       giocatori: giocatoriList2, presidenti: presidentiList2, currentUser: req.user,
       error: "Impossibile determinare la destinazione: il FantaTeam selezionato non ha un user collegato.",
-      parametri: params,
+      warning: null, parametri: params,
     });
   }
 
@@ -2403,16 +2404,16 @@ async function saveNuovoContratto(req, res) {
     });
   }
 
-  // ── Preflight Prestito ────────────────────────────────────────────────────
+  // â”€â”€ Preflight Prestito â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   // (a) deve esistere un contratto Acquisto valido (prestito solo su giocatori con contratto)
-  // (b) il presidente acquirente non può prendere in prestito un proprio giocatore
-  // (c) il giocatore non deve essere già oggetto di un altro Prestito valido
-  // (d) spesa totale prestiti in essere del buyer + corrispettivo nuovo ≤ prestiti_spesa_max_totale
+  // (b) il presidente acquirente non puÃ² prendere in prestito un proprio giocatore
+  // (c) il giocatore non deve essere giÃ  oggetto di un altro Prestito valido
+  // (d) spesa totale prestiti in essere del buyer + corrispettivo nuovo â‰¤ prestiti_spesa_max_totale
   if (tipo === "Prestito") {
     if (!contrattoVenditore) {
-      errors.push("Il prestito può essere stipulato solo su giocatori con un contratto di Acquisto attivo.");
+      errors.push("Il prestito puÃ² essere stipulato solo su giocatori con un contratto di Acquisto attivo.");
     } else if (contrattoVenditore.fantaTeamId === fantaTeam.id) {
-      errors.push("Non puoi prendere in prestito un giocatore di cui sei già proprietario.");
+      errors.push("Non puoi prendere in prestito un giocatore di cui sei giÃ  proprietario.");
     }
     const prestitoEsistente = await prisma.contratto.findFirst({
       where:   { giocatoreId: parseInt(giocatoreId, 10), tipo: "Prestito", valido: true },
@@ -2421,8 +2422,8 @@ async function saveNuovoContratto(req, res) {
     if (prestitoEsistente) {
       const nomeTeam = prestitoEsistente.fantaTeam?.nome || "(team sconosciuto)";
       errors.push(
-        `Il giocatore è già in prestito presso ${nomeTeam} (contratto #${prestitoEsistente.id}). ` +
-        `Non è possibile stipulare un secondo prestito finché il precedente è valido.`
+        `Il giocatore Ã¨ giÃ  in prestito presso ${nomeTeam} (contratto #${prestitoEsistente.id}). ` +
+        `Non Ã¨ possibile stipulare un secondo prestito finchÃ© il precedente Ã¨ valido.`
       );
     }
     if (importoPrestitoNum === null || importoPrestitoNum <= 0) {
@@ -2439,15 +2440,15 @@ async function saveNuovoContratto(req, res) {
       const nuovoTotale = Math.round((totaleGiaImpegnato + importoPrestitoNum) * 100) / 100;
       if (nuovoTotale > maxSpesaPrestiti + 1e-9) {
         errors.push(
-          `Spesa massima prestiti superata: già impegnati ${totaleGiaImpegnato.toFixed(2)} M ` +
+          `Spesa massima prestiti superata: giÃ  impegnati ${totaleGiaImpegnato.toFixed(2)} M ` +
           `su ${maxSpesaPrestiti.toFixed(2)} M massimi; questo prestito porterebbe il totale a ${nuovoTotale.toFixed(2)} M.`
         );
       }
     }
   }
 
-  // ── Calcolo storno stipendio (rimborso a A) ────────────────────────────────
-  // Matrice: A-Estiva→B-Estiva 100%, A-Estiva→B-Invernale 50%, A-Inv→B-Inv 100%, altri 0.
+  // â”€â”€ Calcolo storno stipendio (rimborso a A) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // Matrice: A-Estivaâ†’B-Estiva 100%, A-Estivaâ†’B-Invernale 50%, A-Invâ†’B-Inv 100%, altri 0.
   function sessioneDaMese(mm) {
     if (mm === 1)  return "Invernale";
     if (mm === 7)  return "Estiva";
@@ -2474,9 +2475,9 @@ async function saveNuovoContratto(req, res) {
   const annoStagioneInizio  = mmStip >= meseInizioStagione2 ? yyyyStip : yyyyStip - 1;
   const stagione            = `${annoStagioneInizio}-${annoStagioneInizio + 1}`;
 
-  // ── Preflight SF: blocca la stipula se mancano le SF della stagione ────────
+  // â”€â”€ Preflight SF: blocca la stipula se mancano le SF della stagione â”€â”€â”€â”€â”€â”€â”€â”€
   // Senza queste righe il contratto verrebbe creato, ma i saldi non verrebbero
-  // toccati e il log UPDATE situazione_finanziaria non verrebbe emesso →
+  // toccati e il log UPDATE situazione_finanziaria non verrebbe emesso â†’
   // impossibile fare rollback successivo (annullaContratto fallirebbe).
   let sfBuyerPreflight = null;
   let sfSellerPreflight = null;
@@ -2488,7 +2489,7 @@ async function saveNuovoContratto(req, res) {
       errors.push("Presidente acquirente non trovato.");
     } else {
       sfBuyerPreflight = await prisma.situazioneFinanziaria.findFirst({
-        where: { nomePresidente: buyerUser.nickname || buyerUser.email, stagione },
+        where: { nomePresidente: buyerUser.nickname || buyerUser.email },
       });
       if (!sfBuyerPreflight) {
         errors.push(
@@ -2496,7 +2497,7 @@ async function saveNuovoContratto(req, res) {
           `Crea la SF della stagione prima di stipulare il contratto.`
         );
       } else if (tipo === "Acquisto" && Number.isFinite(prezzoNum) && prezzoNum > 0) {
-        // ── Preflight crediti: offerta + stipendio non può superare i crediti disponibili
+        // â”€â”€ Preflight crediti: offerta + stipendio non puÃ² superare i crediti disponibili
         const stipendioCheck = Number.isFinite(stipendioBNum) ? stipendioBNum : 0;
         const totaleDovuto   = Math.round((prezzoNum + stipendioCheck) * 100) / 100;
         const creditiDisp    = parseFloat(sfBuyerPreflight.crediti);
@@ -2514,13 +2515,13 @@ async function saveNuovoContratto(req, res) {
     if (needsSellerSF) {
       const sellerUser = contrattoVenditore.fantaTeam.user;
       sfSellerPreflight = await prisma.situazioneFinanziaria.findFirst({
-        where: { nomePresidente: sellerUser.nickname || sellerUser.email, stagione },
+        where: { nomePresidente: sellerUser.nickname || sellerUser.email },
       });
       if (!sfSellerPreflight) {
         errors.push(
           `Situazione finanziaria mancante per il ${tipo === "Prestito" ? "presidente di provenienza" : "venditore"} ` +
           `'${sellerUser.nickname || sellerUser.email}' stagione ${stagione}. ` +
-          `Stipula impossibile finché la SF non viene creata.`
+          `Stipula impossibile finchÃ© la SF non viene creata.`
         );
       }
     }
@@ -2532,11 +2533,11 @@ async function saveNuovoContratto(req, res) {
       prisma.user.findMany({ where: { isActive: true }, orderBy: { email: "asc" }, select: { id: true, email: true, nickname: true, fantaTeam: { select: { nome: true } } } }),
     ]);
     return res.render("admin/nuovo-contratto", {
-      giocatori: giocatoriR2, presidenti: presidentiR2, currentUser: req.user, error: errors.join(" "), parametri: params,
+      giocatori: giocatoriR2, presidenti: presidentiR2, currentUser: req.user, error: errors.join(" "), warning: null, parametri: params,
     });
   }
 
-  // ── Transazione atomica: chiusura contratti precedenti + creazione nuovo +
+  // â”€â”€ Transazione atomica: chiusura contratti precedenti + creazione nuovo +
   //    movimenti finanziari B (acquirente) e A (venditore privato).
   const nuovoContrattoPayload = await prisma.$transaction(async (tx) => {
     // 1. Chiudi contratti precedenti dello stesso giocatore
@@ -2587,7 +2588,7 @@ async function saveNuovoContratto(req, res) {
       }
       {
         const sfBuyer = await tx.situazioneFinanziaria.findFirst({
-          where: { nomePresidente: buyerUser.nickname || buyerUser.email, stagione },
+          where: { nomePresidente: buyerUser.nickname || buyerUser.email },
         });
         if (!sfBuyer) {
           throw new Error(`SF acquirente '${buyerUser.nickname || buyerUser.email}' stagione ${stagione} non trovata in transazione.`);
@@ -2622,7 +2623,7 @@ async function saveNuovoContratto(req, res) {
       if (isPrivato && contrattoVenditore && contrattoVenditore.fantaTeam?.user) {
         const sellerUser = contrattoVenditore.fantaTeam.user;
         const sfSeller   = await tx.situazioneFinanziaria.findFirst({
-          where: { nomePresidente: sellerUser.nickname || sellerUser.email, stagione },
+          where: { nomePresidente: sellerUser.nickname || sellerUser.email },
         });
         if (!sfSeller) {
           throw new Error(`SF venditore '${sellerUser.nickname || sellerUser.email}' stagione ${stagione} non trovata in transazione.`);
@@ -2673,19 +2674,19 @@ async function saveNuovoContratto(req, res) {
       if (!buyerUser) {
         throw new Error(`Presidente acquirente id=${fantaPresidenteId} non trovato in transazione.`);
       }
-      // Cerca prima per fantaTeamId (più robusto), poi fallback su nomePresidente
+      // Cerca prima per fantaTeamId (piÃ¹ robusto), poi fallback su nomePresidente
       let sfBuyer = await tx.situazioneFinanziaria.findFirst({
-        where: { fantaTeamId: fantaTeam.id, stagione },
+        where: { fantaTeamId: fantaTeam.id },
       });
       if (!sfBuyer) {
         sfBuyer = await tx.situazioneFinanziaria.findFirst({
-          where: { nomePresidente: buyerUser.nickname || buyerUser.email, stagione },
+          where: { nomePresidente: buyerUser.nickname || buyerUser.email },
         });
       }
       if (!sfBuyer) {
         throw new Error(`SF acquirente prestito non trovata per fantaTeamId=${fantaTeam.id} o nome='${buyerUser.nickname || buyerUser.email}' stagione=${stagione}.`);
       }
-      console.log(`[Prestito] Buyer SF lookup: fantaTeamId=${fantaTeam.id} stagione=${stagione} → trovata SF id=${sfBuyer.id} crediti=${sfBuyer.crediti}`);
+      console.log(`[Prestito] Buyer SF lookup: fantaTeamId=${fantaTeam.id} stagione=${stagione} â†’ trovata SF id=${sfBuyer.id} crediti=${sfBuyer.crediti}`);
       {
         const creditiPrima    = parseFloat(sfBuyer.crediti);
         const patrimonioPrima = parseFloat(sfBuyer.patrimonio);
@@ -2707,7 +2708,7 @@ async function saveNuovoContratto(req, res) {
           patrimonio: { prima: patrimonioPrima, dopo: nuovoPatrimonio },
           stipendi:   { prima: stipendiPrima,   dopo: stipendiPrima },
         };
-        console.log(`[Prestito] Buyer SF aggiornata id=${sfBuyer.id} crediti ${creditiPrima} → ${nuoviCrediti}`);
+        console.log(`[Prestito] Buyer SF aggiornata id=${sfBuyer.id} crediti ${creditiPrima} â†’ ${nuoviCrediti}`);
       }
 
       // 4b. Provenienza A (proprietario originale): accredito = corrispettivo
@@ -2717,17 +2718,17 @@ async function saveNuovoContratto(req, res) {
       const sellerUser = contrattoVenditore.fantaTeam.user;
       // Cerca prima per fantaTeamId, poi fallback su nomePresidente
       let sfSeller = await tx.situazioneFinanziaria.findFirst({
-        where: { fantaTeamId: contrattoVenditore.fantaTeamId, stagione },
+        where: { fantaTeamId: contrattoVenditore.fantaTeamId },
       });
       if (!sfSeller) {
         sfSeller = await tx.situazioneFinanziaria.findFirst({
-          where: { nomePresidente: sellerUser.nickname || sellerUser.email, stagione },
+          where: { nomePresidente: sellerUser.nickname || sellerUser.email },
         });
       }
       if (!sfSeller) {
         throw new Error(`SF provenienza prestito non trovata per fantaTeamId=${contrattoVenditore.fantaTeamId} o nome='${sellerUser.nickname || sellerUser.email}' stagione=${stagione}.`);
       }
-      console.log(`[Prestito] Seller SF lookup: fantaTeamId=${contrattoVenditore.fantaTeamId} stagione=${stagione} → trovata SF id=${sfSeller.id} crediti=${sfSeller.crediti}`);
+      console.log(`[Prestito] Seller SF lookup: fantaTeamId=${contrattoVenditore.fantaTeamId} stagione=${stagione} â†’ trovata SF id=${sfSeller.id} crediti=${sfSeller.crediti}`);
       {
         const creditiPrima    = parseFloat(sfSeller.crediti);
         const patrimonioPrima = parseFloat(sfSeller.patrimonio);
@@ -2749,7 +2750,7 @@ async function saveNuovoContratto(req, res) {
           patrimonio: { prima: patrimonioPrima, dopo: nuovoPatrimonio },
           stipendi:   { prima: stipendiPrima,   dopo: stipendiPrima },
         };
-        console.log(`[Prestito] Seller SF aggiornata id=${sfSeller.id} crediti ${creditiPrima} → ${nuoviCrediti}`);
+        console.log(`[Prestito] Seller SF aggiornata id=${sfSeller.id} crediti ${creditiPrima} â†’ ${nuoviCrediti}`);
       }
     }
 
@@ -2818,10 +2819,10 @@ async function saveNuovoContratto(req, res) {
     });
   }
 
-  res.redirect("/admin/contratti/riepilogo?created=1");
+  res.redirect("/admin/contratti/riepilogo?created=1" + (prezzoWarning ? "&warning=" + encodeURIComponent(prezzoWarning) : ""));
 }
 
-// ── POST /admin/contratti/:id/edit ────────────────────────────────────────────
+// â”€â”€ POST /admin/contratti/:id/edit â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function saveEditContratto(req, res) {
   const id = parseInt(req.params.id, 10);
   if (isNaN(id)) return res.redirect("/admin/contratti/riepilogo");
@@ -2849,11 +2850,11 @@ async function saveEditContratto(req, res) {
   const valore  = valoreGiocatore  ? parseFloat(valoreGiocatore)  : null;
   const importo = importoOperazione ? parseFloat(importoOperazione) : null;
 
-  // Converte MM-YYYY in ISO timestamp (già ISO lo lascia invariato)
+  // Converte MM-YYYY in ISO timestamp (giÃ  ISO lo lascia invariato)
   function mmYyyyToIso(val, lastDay = false) {
     if (!val) return null;
     const d = new Date(val);
-    if (!isNaN(d.getTime())) return d.toISOString(); // già ISO
+    if (!isNaN(d.getTime())) return d.toISOString(); // giÃ  ISO
     const parts = val.trim().split("-");
     if (parts.length !== 2) return null;
     const mm = parseInt(parts[0], 10);
@@ -2944,9 +2945,9 @@ async function saveEditContratto(req, res) {
   res.redirect(`/admin/contratti/riepilogo?edited=${id}&saved=1`);
 }
 
-// ── POST /admin/contratti/:id/annulla ────────────────────────────────────────
+// â”€â”€ POST /admin/contratti/:id/annulla â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Rollback completo della stipula:
-//  - rivalida i contratti che la stipula aveva chiuso (valido=false → true)
+//  - rivalida i contratti che la stipula aveva chiuso (valido=false â†’ true)
 //  - ripristina saldi crediti/patrimonio/stipendi di acquirente e venditore
 //  - elimina il contratto annullato
 // Tutto atomico in $transaction. Dati di rollback letti dai log_azioni emessi
@@ -2957,7 +2958,7 @@ async function annullaContratto(req, res) {
     return res.redirect("/admin/contratti/riepilogo?error=" + encodeURIComponent("Id non valido."));
   }
 
-  // Flag opzionale (solo Prestito): se "0" → elimina contratto SENZA ripristinare i saldi.
+  // Flag opzionale (solo Prestito): se "0" â†’ elimina contratto SENZA ripristinare i saldi.
   // Default "1" = rollback completo. Su Acquisto il flag viene ignorato.
   const restituisciCrediti = (req.body && req.body.restituisciCrediti) !== "0";
 
@@ -2970,7 +2971,7 @@ async function annullaContratto(req, res) {
       return res.redirect("/admin/contratti/riepilogo?error=" + encodeURIComponent("Contratto non trovato."));
     }
 
-    // 1. Log CREATE → estrae elenco contratti precedentemente invalidati
+    // 1. Log CREATE â†’ estrae elenco contratti precedentemente invalidati
     const logCreate = await prisma.log.findFirst({
       where:   { entita: "contratto", entitaId: id, azione: "CREATE" },
       orderBy: { createdAt: "desc" },
@@ -2981,7 +2982,7 @@ async function annullaContratto(req, res) {
     }
     const contrattiInvalidatiIds = Array.isArray(creationDettaglio?.dopo?.contrattiInvalidatiIds)
       ? creationDettaglio.dopo.contrattiInvalidatiIds
-      : null; // null = campo non presente nel log → log incompleto
+      : null; // null = campo non presente nel log â†’ log incompleto
 
     // 2. Log UPDATE situazione_finanziaria associati a questo contrattoId
     const logSF = await prisma.log.findMany({
@@ -2999,9 +3000,9 @@ async function annullaContratto(req, res) {
       } catch { /* ignore */ }
     }
 
-    // ── 3. PRE-FLIGHT: verifica presenza dati di rollback ──────────────────
-    // Acquisto: rollback completo SEMPRE → richiede movimenti SF acquirente
-    //   (+ venditore se provenienza ≠ "Pubblico") con snapshot 'prima' completo.
+    // â”€â”€ 3. PRE-FLIGHT: verifica presenza dati di rollback â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // Acquisto: rollback completo SEMPRE â†’ richiede movimenti SF acquirente
+    //   (+ venditore se provenienza â‰  "Pubblico") con snapshot 'prima' completo.
     // Prestito + restituisciCrediti=true: richiede entrambi i movimenti SF.
     // Prestito + restituisciCrediti=false: nessun preflight (solo delete + log).
     function snapshotValido(m, ruolo) {
@@ -3039,12 +3040,12 @@ async function annullaContratto(req, res) {
     }
 
     if (missing.length > 0) {
-      const msg = "Annullamento non sicuro — dati di rollback incompleti: " + missing.join("; ") +
+      const msg = "Annullamento non sicuro â€” dati di rollback incompleti: " + missing.join("; ") +
                   ". Modifica/elimina manualmente.";
       return res.redirect("/admin/contratti/riepilogo?error=" + encodeURIComponent(msg));
     }
 
-    // contrattiInvalidatiIds ora è array (può essere vuoto)
+    // contrattiInvalidatiIds ora Ã¨ array (puÃ² essere vuoto)
     const idsToRevalidate = contrattiInvalidatiIds || [];
 
     // Su Prestito + restituisciCrediti=false saltiamo il ripristino saldi:
@@ -3054,7 +3055,7 @@ async function annullaContratto(req, res) {
     // 4. Esecuzione atomica del rollback
     await prisma.$transaction(async (tx) => {
       if (!skipSFRestore) {
-        // Ripristina saldi (prima → valore pre-stipula)
+        // Ripristina saldi (prima â†’ valore pre-stipula)
         for (const m of sfMovements) {
           await tx.situazioneFinanziaria.update({
             where: { id: m.sfId },
@@ -3100,8 +3101,8 @@ async function annullaContratto(req, res) {
   }
 }
 
-// ── POST /admin/contratti/:id/delete ─────────────────────────────────────────
-// ── GET /admin/log ────────────────────────────────────────────────────────────
+// â”€â”€ POST /admin/contratti/:id/delete â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// â”€â”€ GET /admin/log â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function listLog(req, res) {
   const PER_PAGINA = 50;
   const pagina = Math.max(1, parseInt(req.query.pagina, 10) || 1);
@@ -3129,13 +3130,13 @@ async function listLog(req, res) {
     }),
   ]);
 
-  // ── Risolvi ID → nomi per log più leggibili ──────────────────────────────
+  // â”€â”€ Risolvi ID â†’ nomi per log piÃ¹ leggibili â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const giocatoreIds = new Set();
   const fantaTeamIds = new Set();
   const userIds = new Set();
 
   for (const l of logs) {
-    // Raccogli entitaId in base al tipo di entità
+    // Raccogli entitaId in base al tipo di entitÃ 
     if (l.entitaId) {
       if (l.entita === "giocatore") giocatoreIds.add(l.entitaId);
       if (l.entita === "utente" || l.entita === "profilo") userIds.add(l.entitaId);
@@ -3194,7 +3195,7 @@ async function listLog(req, res) {
   });
 }
 
-// ── GET /admin/parametri ─────────────────────────────────────────────────────
+// â”€â”€ GET /admin/parametri â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function listParametri(req, res) {
   const [parametri, catalogo, serieATeamNames, params] = await Promise.all([
     prisma.parametro.findMany({ orderBy: { chiave: "asc" } }),
@@ -3206,7 +3207,7 @@ async function listParametri(req, res) {
   const allTeams = resolvedCatalogo.map(t => t.nome);
   const activeTeams = serieATeamNames || allTeams;
 
-  // ── Calendario data ─────────────────────────────────────────────────────
+  // â”€â”€ Calendario data â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const stagione = getStagioneCorrente(params);
   const oggi = new Date();
   const dd = oggi.getDate();
@@ -3268,7 +3269,7 @@ async function listParametri(req, res) {
   });
 }
 
-// ── POST /admin/parametri/serie-a-teams ──────────────────────────────────────
+// â”€â”€ POST /admin/parametri/serie-a-teams â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function saveSerieATeams(req, res) {
   const teams = req.body.teams || [];
   const teamNames = Array.isArray(teams) ? teams : [teams];
@@ -3278,7 +3279,7 @@ async function saveSerieATeams(req, res) {
   res.redirect("/admin/parametri?teamsSaved=1");
 }
 
-// ── POST /admin/parametri/serie-a-catalogo/add ───────────────────────────────
+// â”€â”€ POST /admin/parametri/serie-a-catalogo/add â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function addSerieATeam(req, res) {
   const nome = (req.body.nome || "").trim();
   const slug = (req.body.slug || "").trim();
@@ -3287,7 +3288,7 @@ async function addSerieATeam(req, res) {
   }
   const catalogo = await parametriService.getSerieACatalogo() || [...SERIE_A_TEAMS];
   if (catalogo.some(t => t.nome.toLowerCase() === nome.toLowerCase())) {
-    return res.redirect("/admin/parametri?error=" + encodeURIComponent(`La squadra "${nome}" esiste già nel catalogo.`));
+    return res.redirect("/admin/parametri?error=" + encodeURIComponent(`La squadra "${nome}" esiste giÃ  nel catalogo.`));
   }
   catalogo.push({ nome, slug });
   catalogo.sort((a, b) => a.nome.localeCompare(b.nome));
@@ -3297,7 +3298,7 @@ async function addSerieATeam(req, res) {
   res.redirect("/admin/parametri?teamAdded=1");
 }
 
-// ── POST /admin/parametri/serie-a-catalogo/remove ────────────────────────────
+// â”€â”€ POST /admin/parametri/serie-a-catalogo/remove â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function removeSerieATeam(req, res) {
   const nome = (req.body.nome || "").trim();
   if (!nome) return res.redirect("/admin/parametri");
@@ -3314,7 +3315,7 @@ async function removeSerieATeam(req, res) {
   res.redirect("/admin/parametri?teamRemoved=1");
 }
 
-// ── POST /admin/parametri/:id ────────────────────────────────────────────────
+// â”€â”€ POST /admin/parametri/:id â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function saveParametro(req, res) {
   const id = parseInt(req.params.id, 10);
   const { valore } = req.body;
@@ -3328,10 +3329,10 @@ async function saveParametro(req, res) {
   res.redirect("/admin/parametri?saved=1");
 }
 
-// ── GET /admin/rosa (redirect al primo team) ─────────────────────────────────
+// â”€â”€ GET /admin/rosa (redirect al primo team) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function listRosa(req, res) {
   // Reindirizza direttamente al primo team disponibile (la pagina showRosa
-  // ha già la combobox per cambiare team — nessuno step intermedio necessario).
+  // ha giÃ  la combobox per cambiare team â€” nessuno step intermedio necessario).
   const firstTeam = await prisma.fantaTeam.findFirst({
     where: { OR: [{ userId: null }, { user: { isActive: true } }] },
     orderBy: { nome: "asc" },
@@ -3341,7 +3342,7 @@ async function listRosa(req, res) {
   return res.redirect(`/admin/rosa/${firstTeam.id}`);
 }
 
-// ── GET /admin/rosa/:fantaTeamId ──────────────────────────────────────────────
+// â”€â”€ GET /admin/rosa/:fantaTeamId â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function showRosa(req, res) {
   const fantaTeamId = parseInt(req.params.fantaTeamId, 10);
   if (isNaN(fantaTeamId)) return res.redirect("/admin/pannello");
@@ -3402,7 +3403,7 @@ async function showRosa(req, res) {
   });
 }
 
-// ── POST /admin/rosa/:fantaTeamId ─────────────────────────────────────────────
+// â”€â”€ POST /admin/rosa/:fantaTeamId â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function saveRosa(req, res) {
   const fantaTeamId = parseInt(req.params.fantaTeamId, 10);
   if (isNaN(fantaTeamId)) return res.redirect("/admin/pannello");
@@ -3471,11 +3472,11 @@ async function saveRosa(req, res) {
   res.redirect(`/admin/rosa/${fantaTeamId}?saved=1`);
 }
 
-// ── PREMI: inizio stagione + gennaio ──────────────────────────────────────────
+// â”€â”€ PREMI: inizio stagione + gennaio â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 const TIPI_PREMIO = {
-  "inizio-stagione": { enum: "InizioStagione", label: "Premi inizio stagione", icona: "🏁" },
-  "gennaio":         { enum: "Gennaio",        label: "Premi di gennaio",      icona: "❄️" },
+  "inizio-stagione": { enum: "InizioStagione", label: "Premi inizio stagione", icona: "ðŸ" },
+  "gennaio":         { enum: "Gennaio",        label: "Premi di gennaio",      icona: "â„ï¸" },
 };
 
 function getStagioneCorrente(params) {
@@ -3555,18 +3556,18 @@ async function savePremi(req, res) {
   const params = await parametriService.getAll();
   const stagione = getStagioneCorrente(params);
 
-  // Blocco: già erogato per questo tipo + stagione?
+  // Blocco: giÃ  erogato per questo tipo + stagione?
   const giaErogato = await prisma.premioErogato.findFirst({
     where: { tipo: tipo.enum, stagione },
   });
   if (giaErogato) {
     return res.redirect(
       `/admin/premi?tab=${tipoKey}&error=` +
-      encodeURIComponent(`${tipo.label} già erogati per la stagione ${stagione} il ${new Date(giaErogato.createdAt).toLocaleString("it-IT")}.`)
+      encodeURIComponent(`${tipo.label} giÃ  erogati per la stagione ${stagione} il ${new Date(giaErogato.createdAt).toLocaleString("it-IT")}.`)
     );
   }
 
-  // Parse importi: req.body.importi è un object { [userId]: stringaImporto }
+  // Parse importi: req.body.importi Ã¨ un object { [userId]: stringaImporto }
   const importiBody = req.body.importi || {};
   const erogazioni = [];
   let totale = 0;
@@ -3676,3 +3677,4 @@ async function savePremi(req, res) {
 
   res.redirect(`/admin/premi?tab=${tipoKey}&success=` + encodeURIComponent(`${tipo.label} erogati con successo.`));
 }
+
