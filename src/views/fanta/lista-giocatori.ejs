@@ -464,7 +464,13 @@
                 data-team-id="<%= g.contratti && g.contratti.length > 0 ? g.contratti[0].fantaTeamId : '' %>"
               >
                 <td class="num-col" style="color:var(--gray-400);font-size:.78rem;"><%= g.id %></td>
-                <td class="nome-col"><%= g.nome %></td>
+                <td class="nome-col">
+                  <% if (g.transfermarktId) { %>
+                    <a href="https://www.transfermarkt.it/a/profil/spieler/<%= g.transfermarktId %>" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:none;border-bottom:1px dotted var(--gray-400);" title="Vedi su Transfermarkt"><%= g.nome %></a>
+                  <% } else { %>
+                    <%= g.nome %>
+                  <% } %>
+                </td>
                 <td>
                   <span class="ruolo-badge ruolo-<%= g.ruolo %>"><%= g.ruolo %></span>
                 </td>
