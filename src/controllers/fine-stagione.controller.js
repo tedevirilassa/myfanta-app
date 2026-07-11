@@ -6,6 +6,7 @@ const prisma = require("../lib/prisma");
 const parametriService = require("../services/parametri.service");
 const { sfRollbackSQL } = require("../services/log.service");
 const { modificaCreditiTeam, CAUSALI } = require("../services/finanze.service");
+const { withMovimentoNotifiche } = require("../services/notifiche-movimento.service");
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -113,7 +114,9 @@ async function eseguiFineStagione(req, res) {
   const PCT_STIPENDIO = parseFloat(params.stipendio_percentuale || "0.10");
 
   try {
-    const report = await prisma.$transaction(async (tx) => {
+    let report;
+    await withMovimentoNotifiche(async () => {
+      report = await prisma.$transaction(async (tx) => {
       const annoFineStagione = sCorrente.annoInizio + 1; // es. 2026 per stagione 2025-2026
 
       // ── PROTEZIONE: contratti con dataFine in anni FUTURI non sono mai candidati
@@ -253,42 +256,29 @@ async function eseguiFineStagione(req, res) {
           });
         }
 
-        // Acquisto → SF update (Prestito non genera valore rosa)
+        // Acquisto → MovimentoFinanziario + notifica presidente (Prestito non genera valore rosa)
         if (sf && c.tipo === "Acquisto") {
-          const pre = {
-            crediti:            Number(sf.crediti),
-            valoreRose:         Number(sf.valoreRose),
-            giocatoriTesserati: sf.giocatoriTesserati,
-            stipendi:           Number(sf.stipendi),
-          };
-          const stipendioOld = c.importoOperazione ? Number(c.importoOperazione) : 0;
-          const post = {
-            crediti:            Math.round((pre.crediti    + quotValore) * 100) / 100,
-            valoreRose:         Math.round((pre.valoreRose - quotValore) * 100) / 100,
-            giocatoriTesserati: Math.max(0, pre.giocatoriTesserati - 1),
-            stipendi:           Math.round((pre.stipendi   - stipendioOld) * 100) / 100,
-          };
-          await tx.situazioneFinanziaria.update({
-            where: { id: sf.id },
-            data:  post,
-          });
-          await tx.log.create({
-            data: {
-              azione:    "UPDATE",
-              entita:    "situazione_finanziaria",
-              entitaId:  sf.id,
-              dettaglio: JSON.stringify({
-                tipo: "fine-stagione-svincolo",
-                contrattoId: c.id, giocatoreId: c.giocatoreId, giocatoreNome: c.giocatore.nome,
-                fantaTeamId: c.fantaTeamId, quotazioneAccredito: quotValore,
-                motivo: idsRejectedContrattoVecchio.has(c.id) ? "rinnovo-bocciato"
+          const motivo = idsRejectedContrattoVecchio.has(c.id) ? "rinnovo-bocciato"
                        : idsDataFineScaduta.has(c.id) && c.durataContratto > 0 ? "scadenza-datafine"
-                       : "scadenza-naturale",
-                pre, post,
-                rollbackSQL: sfRollbackSQL(sf.id, pre),
-              }),
-              adminId: ADMIN_ID,
+                       : "scadenza-naturale";
+          const stipendioOld = c.importoOperazione ? Number(c.importoOperazione) : 0;
+          await modificaCreditiTeam(tx, {
+            sfId:            sf.id,
+            fantaTeamId:     c.fantaTeamId,
+            deltaCrediti:    +(quotValore + stipendioOld), // quotazione aggiornata + stipendio
+            deltaStipendi:   -stipendioOld,               // rimuovi dal monte stipendi
+            deltaPatrimonio: +stipendioOld,               // netto: valoreRose -quotazione, crediti +quotazione+stipendio
+            causale:         CAUSALI.SVINCOLO_RIMBORSO,
+            contesto: {
+              contrattoId:   c.id,
+              giocatoreNome: c.giocatore.nome,
+              giocatoreId:   c.giocatoreId,
+              quotazione:    quotValore,
+              stipendio:     stipendioOld,
+              motivo,
             },
+            adminId:         ADMIN_ID,
+            checkCapienza:   false,
           });
         }
 
@@ -445,6 +435,7 @@ async function eseguiFineStagione(req, res) {
         stagioneOld, stagioneNew,
       };
     }, { timeout: 60_000 });
+    }); // fine withMovimentoNotifiche
 
     res.redirect(`/admin/fine-stagione?ok=1&dec=${report.decrement}&svi=${report.svincoli}&rin=${report.rinnovi}`);
   } catch (err) {

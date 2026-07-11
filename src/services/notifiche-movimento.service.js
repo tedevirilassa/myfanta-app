@@ -42,6 +42,7 @@ const CAUSALE_LABEL = {
   AGGIUSTAMENTO_MANUALE:           { emoji: "🛠️", titolo: "Aggiustamento manuale (admin)" },
   PENALE_TAGLIO:                   { emoji: "✂️", titolo: "Penale per taglio giocatore" },
   SVINCOLO_RIMBORSO_CLAUSOLA:      { emoji: "💰", titolo: "Rimborso clausola" },
+  SVINCOLO_RIMBORSO:               { emoji: "🔓", titolo: "Svincolo giocatore" },
   ALTRO:                           { emoji: "ℹ️", titolo: "Movimento finanziario" },
 };
 

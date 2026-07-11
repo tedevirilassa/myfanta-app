@@ -1568,6 +1568,7 @@ async function showRosaDettaglio(req, res) {
         dataFine: c.dataFine || null,
         categoria: rosaMap[c.giocatore.id] || "InRosa",
         stipendio: c.importoOperazione ? +c.importoOperazione : 0,
+        transfermarktId: c.giocatore.transfermarktId || null,
       };
     }).sort((a, b) => (ruoloOrdine[a.ruolo] ?? 9) - (ruoloOrdine[b.ruolo] ?? 9) || a.nome.localeCompare(b.nome));
 
