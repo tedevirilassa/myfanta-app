@@ -1510,6 +1510,86 @@ async function showAdminDashboard(req, res) {
       prelazioniPerTeam[key].rows.push(p);
     }
 
+    // ── Plusvalenze / Minusvalenze per team ──────────────────────────────────
+    const CAUSALI_ENTRATE = ['TRASFERIMENTO_P2P_VENDITA', 'SVINCOLO_RIMBORSO', 'SVINCOLO_RIMBORSO_CLAUSOLA'];
+    const CAUSALI_USCITE  = ['ACQUISTO_ASTA', 'TRASFERIMENTO_P2P_ACQUISTO', 'PENALE_TAGLIO'];
+    const movPL = await prisma.movimentoFinanziario.findMany({
+      where: { causale: { in: [...CAUSALI_ENTRATE, ...CAUSALI_USCITE] } },
+      select: { fantaTeamId: true, causale: true, importo: true },
+    });
+    const allTeams = await prisma.fantaTeam.findMany({
+      where: { OR: [{ userId: null }, { user: { isActive: true } }] },
+      select: { id: true, nome: true, user: { select: { nickname: true, email: true } } },
+      orderBy: { nome: 'asc' },
+    });
+    const plByTeam = {};
+    for (const t of allTeams) {
+      plByTeam[t.id] = { nome: t.nome, presidente: t.user?.nickname || t.user?.email || '—', entrate: 0, uscite: 0 };
+    }
+    for (const m of movPL) {
+      const entry = plByTeam[m.fantaTeamId];
+      if (!entry) continue;
+      const imp = Number(m.importo);
+      if (CAUSALI_ENTRATE.includes(m.causale)) entry.entrate += imp;
+      else entry.uscite += Math.abs(imp);
+    }
+    const plRanking = Object.values(plByTeam).map(e => ({
+      ...e,
+      entrate: Math.round(e.entrate * 100) / 100,
+      uscite:  Math.round(e.uscite  * 100) / 100,
+      netto:   Math.round((e.entrate - e.uscite) * 100) / 100,
+    })).sort((a, b) => b.netto - a.netto);
+
+    res.render('admin/dashboard', {
+      currentUser: req.user,
+    // ── Rivalutazioni/svalutazioni rosa (delta tra ultimi 2 scraping) ────────
+    const ultimeDate = await prisma.$queryRaw`
+      SELECT DISTINCT DATE("createdAt" AT TIME ZONE 'Europe/Rome')::text AS data
+      FROM quotazioni ORDER BY data DESC LIMIT 2
+    `;
+    let rivalutazioni = [];
+    let rivalutazioniMeta = null;
+    if (ultimeDate.length === 2) {
+      const dataRecente    = ultimeDate[0].data;
+      const dataPrecedente = ultimeDate[1].data;
+      rivalutazioniMeta = { dataRecente, dataPrecedente };
+      const deltaRows = await prisma.$queryRaw`
+        WITH
+          contratti_validi AS (
+            SELECT DISTINCT ON (c."giocatoreId") c."giocatoreId", c."fantaTeamId"
+            FROM contratti c WHERE c."valido" = true
+          ),
+          quot_recente AS (
+            SELECT DISTINCT ON ("giocatoreId") "giocatoreId", valore
+            FROM quotazioni
+            WHERE DATE("createdAt" AT TIME ZONE 'Europe/Rome') = ${dataRecente}::date
+            ORDER BY "giocatoreId", "createdAt" DESC
+          ),
+          quot_prec AS (
+            SELECT DISTINCT ON ("giocatoreId") "giocatoreId", valore
+            FROM quotazioni
+            WHERE DATE("createdAt" AT TIME ZONE 'Europe/Rome') = ${dataPrecedente}::date
+            ORDER BY "giocatoreId", "createdAt" DESC
+          )
+        SELECT cv."fantaTeamId",
+               SUM(COALESCE(qr.valore,0) - COALESCE(qp.valore,0)) AS delta
+        FROM contratti_validi cv
+        LEFT JOIN quot_recente qr ON qr."giocatoreId" = cv."giocatoreId"
+        LEFT JOIN quot_prec    qp ON qp."giocatoreId" = cv."giocatoreId"
+        WHERE qr.valore IS NOT NULL OR qp.valore IS NOT NULL
+        GROUP BY cv."fantaTeamId"
+      `;
+      const teamNomi = Object.fromEntries(allTeams.map(t => [t.id, { nome: t.nome, presidente: t.user?.nickname || t.user?.email || '—' }]));
+      rivalutazioni = deltaRows.map(r => {
+        const tid = Number(r.fantaTeamId ?? r.fantaTeamid);
+        return {
+          nome:        teamNomi[tid]?.nome || '—',
+          presidente:  teamNomi[tid]?.presidente || '—',
+          delta:       Math.round(Number(r.delta) * 100) / 100,
+        };
+      }).sort((a, b) => b.delta - a.delta);
+    }
+
     res.render('admin/dashboard', {
       currentUser: req.user,
       pending,
@@ -1517,9 +1597,12 @@ async function showAdminDashboard(req, res) {
       differiti,
       prelazioni,
       prelazioniPerTeam,
-      totale:          pending.length,
-      totaleifferiti:  differiti.length,
+      totale:           pending.length,
+      totaleifferiti:   differiti.length,
       totalePrelazioni: prelazioni.length,
+      plRanking,
+      rivalutazioni,
+      rivalutazioniMeta,
     });
   } catch (err) {
     console.error('showAdminDashboard error:', err.message);
@@ -1529,6 +1612,9 @@ async function showAdminDashboard(req, res) {
       differiti: [],
       prelazioni: [], prelazioniPerTeam: {},
       totale: 0, totaleifferiti: 0, totalePrelazioni: 0,
+      plRanking: [],
+      rivalutazioni: [],
+      rivalutazioniMeta: null,
     });
   }
 }
