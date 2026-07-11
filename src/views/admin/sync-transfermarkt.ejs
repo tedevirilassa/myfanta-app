@@ -133,6 +133,7 @@
       <div class="stats-bar">
         <span class="stat-chip nuovi"    id="stat-nuovi">0 nuovi</span>
         <span class="stat-chip update"   id="stat-update">0 aggiornamenti</span>
+        <span class="stat-chip invariato" id="stat-invariato">0 invariati</span>
         <span class="stat-chip inattivi" id="stat-inattivi">0 inattivi</span>
         <span class="stat-chip errori"   id="stat-errori">0 errori scraping</span>
       </div>
@@ -142,6 +143,7 @@
           <option value="">Tutti i tipi</option>
           <option value="nuovo">Solo nuovi</option>
           <option value="update">Solo aggiornamenti</option>
+          <option value="invariato">Solo invariati</option>
           <option value="inattivo">Solo inattivi</option>
         </select>
         <select id="filter-squadra">
@@ -357,9 +359,10 @@
 
       // Aggiorna stats
       const cnt = (tipo) => preview.filter(p => p.tipo === tipo).length;
-      document.getElementById('stat-nuovi').textContent    = cnt('nuovo')    + ' nuovi';
-      document.getElementById('stat-update').textContent   = cnt('update')   + ' aggiornamenti';
-      document.getElementById('stat-inattivi').textContent = cnt('inattivo') + ' inattivi';
+      document.getElementById('stat-nuovi').textContent     = cnt('nuovo')     + ' nuovi';
+      document.getElementById('stat-update').textContent    = cnt('update')    + ' aggiornamenti';
+      document.getElementById('stat-invariato').textContent = cnt('invariato') + ' invariati';
+      document.getElementById('stat-inattivi').textContent  = cnt('inattivo')  + ' inattivi';
       document.getElementById('stat-errori').textContent   =
         preview.filter(p => p.tipo === 'errore').length + ' errori';
 
@@ -384,8 +387,8 @@
         tr.dataset.sq   = p.squadra || '';
         tr.dataset.nome = (p.nome || '').toLowerCase();
 
-        const badgeClass = p.tipo === 'nuovo' ? 'badge-nuovo' : p.tipo === 'update' ? 'badge-update' : 'badge-inattivo';
-        const badgeLabel = p.tipo === 'nuovo' ? 'Nuovo' : p.tipo === 'update' ? 'Update' : 'Inattivo';
+        const badgeClass = p.tipo === 'nuovo' ? 'badge-nuovo' : p.tipo === 'update' ? 'badge-update' : p.tipo === 'invariato' ? 'badge-invariato' : 'badge-inattivo';
+        const badgeLabel = p.tipo === 'nuovo' ? 'Nuovo' : p.tipo === 'update' ? 'Update' : p.tipo === 'invariato' ? 'Invariato' : 'Inattivo';
 
         // Inattivi non hanno checkbox (azione automatica se inclusi)
         const chkDisabled = p.tipo === 'inattivo' ? '' : '';

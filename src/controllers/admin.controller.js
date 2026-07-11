@@ -524,10 +524,10 @@ async function runScrapeTransfermarkt(req, res) {
       return out.toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
     }
 
-    // Carica TUTTI i giocatori (non filtrati per squadra) perch\u00e9 un giocatore
-    // scraped pu\u00f2 essere migrato da una squadra all'altra.
+    // Carica TUTTI i giocatori (non filtrati per squadra) perché un giocatore
+    // scraped può essere migrato da una squadra all'altra.
     const dbGiocatori = await prisma.giocatore.findMany({
-      select: { id: true, nome: true, squadra: true, valore: true, active: true },
+      select: { id: true, nome: true, squadra: true, valore: true, active: true, ruolo: true, ruoloEsteso: true, eta: true, dataNascita: true },
     });
     const dbByNome = new Map(dbGiocatori.map((g) => [normName(g.nome), g]));
     const scrapatiIds = new Set();
@@ -536,7 +536,20 @@ async function runScrapeTransfermarkt(req, res) {
       const existing = dbByNome.get(normName(p.nome));
       if (existing) {
         scrapatiIds.add(existing.id);
-        preview.push({ tipo: "update", dbId: existing.id, ...p, stagione: STAGIONE_CORRENTE });
+        // Confronto campi: aggiornamento solo se qualcosa è realmente cambiato
+        const valDB  = existing.valore != null ? Math.round(Number(existing.valore) * 10) : null;
+        const valTM  = p.valore        != null ? Math.round(Number(p.valore)        * 10) : null;
+        const dnDB   = existing.dataNascita ? new Date(existing.dataNascita).toISOString().slice(0, 10) : null;
+        const dnTM   = p.dataNascita ? String(p.dataNascita).slice(0, 10) : null;
+        const isChanged =
+          existing.squadra    !== p.squadra ||
+          valDB               !== valTM ||
+          (p.ruolo      && existing.ruolo      !== p.ruolo)      ||
+          (p.ruoloEsteso && existing.ruoloEsteso !== p.ruoloEsteso) ||
+          (p.eta != null && existing.eta       !== p.eta)        ||
+          (dnTM  && dnDB !== dnTM)                               ||
+          !existing.active;
+        preview.push({ tipo: isChanged ? 'update' : 'invariato', dbId: existing.id, ...p, stagione: STAGIONE_CORRENTE });
       } else {
         preview.push({ tipo: "nuovo", dbId: null, ...p, stagione: STAGIONE_CORRENTE });
       }
@@ -581,7 +594,7 @@ async function importTransfermarkt(req, res) {
     return res.status(400).json({ error: "Nessun giocatore da importare." });
   }
 
-  const stats = { nuovi: 0, aggiornati: 0, inattivi: 0, quotazioni: 0, errori: 0 };
+  const stats = { nuovi: 0, aggiornati: 0, invariati: 0, inattivi: 0, quotazioni: 0, errori: 0 };
   console.log('[importTM] players ricevuti:', players.length, '| primo:', JSON.stringify(players[0]));
 
   // Pre-carica quali giocatori "update" erano inattivi nel DB: sono i potenziali rientri
@@ -607,6 +620,27 @@ async function importTransfermarkt(req, res) {
 
   for (const p of players) {
     try {
+      if (p.tipo === 'invariato') {
+        // Nessuna modifica ai dati, ma aggiorna updatedAt ("appello: alla data X c'è ancora")
+        // e salva la quotazione per l'auto-inattivazione.
+        if (p.dbId) {
+          await prisma.giocatore.update({
+            where: { id: p.dbId },
+            data:  {
+              updatedAt: new Date(),
+              // Aggiorna transfermarktId se mancante
+              ...(p.transfermarktId ? { transfermarktId: p.transfermarktId } : {}),
+            },
+          });
+          await prisma.quotazione.create({
+            data: { giocatoreId: p.dbId, valore: p.valore, fonte: 'transfermarkt' },
+          });
+          stats.quotazioni++;
+        }
+        stats.invariati++;
+        continue;
+      }
+
       if (p.tipo === "inattivo") {
         if (p.dbId) {
           await prisma.giocatore.update({ where: { id: p.dbId }, data: { active: false } });
@@ -617,16 +651,15 @@ async function importTransfermarkt(req, res) {
       }
 
       if (p.tipo === "update" && p.dbId) {
-        // Nota: transfermarktId NON viene piÃ¹ aggiornato. Il match avviene
-        // esclusivamente per nome normalizzato (vedi runScrapeTransfermarkt).
         const updateData = {
           squadra:         p.squadra,
           valore:          p.valore,
           active:          true,
-          ...(p.ruolo          && { ruolo: p.ruolo }),
-          ...(p.ruoloEsteso    && { ruoloEsteso: p.ruoloEsteso }),
-          ...(p.dataNascita    && { dataNascita: toDate(p.dataNascita) }),
-          ...(p.eta != null     && { eta: p.eta }),
+          ...(p.ruolo            && { ruolo: p.ruolo }),
+          ...(p.ruoloEsteso      && { ruoloEsteso: p.ruoloEsteso }),
+          ...(p.dataNascita      && { dataNascita: toDate(p.dataNascita) }),
+          ...(p.eta != null       && { eta: p.eta }),
+          ...(p.transfermarktId  && { transfermarktId: p.transfermarktId }),
         };
         await prisma.giocatore.update({ where: { id: p.dbId }, data: updateData });
         await prisma.quotazione.create({
@@ -641,13 +674,13 @@ async function importTransfermarkt(req, res) {
         }
 
       } else if (p.tipo === "nuovo") {
-        // Nota: transfermarktId NON viene piÃ¹ scritto: match solo per nome.
         const g = await prisma.giocatore.create({
           data: {
             nome:            p.nome,
             ruolo:           p.ruolo || "C",
             ruoloEsteso:     p.ruoloEsteso   || null,
             squadra:         p.squadra,
+            transfermarktId: p.transfermarktId || null,
             valore:          p.valore,
             dataNascita:     toDate(p.dataNascita),
             eta:             p.eta           ?? null,
@@ -1716,15 +1749,31 @@ async function approveSvincoliInattivi(req, res) {
           data:  { valido: false },
         });
         let creditiPrima = null, creditiDopo = null, patrimonioPrima = null, patrimonioDopo = null;
-        if (isAcquisto && rimborso > 0 && sf) {
-          creditiPrima    = Number(sf.crediti);
-          patrimonioPrima = Number(sf.patrimonio);
-          creditiDopo     = Math.round((creditiPrima    + rimborso) * 100) / 100;
-          patrimonioDopo  = Math.round((patrimonioPrima + rimborso) * 100) / 100;
-          await tx.situazioneFinanziaria.update({
-            where: { id: sf.id },
-            data:  { crediti: creditiDopo, patrimonio: patrimonioDopo },
+        if (isAcquisto && sf) {
+          const stipendio = c.importoOperazione ? Number(c.importoOperazione) : 0;
+          // Rimborso: quotazione aggiornata + stipendio → MovimentoFinanziario + notifica
+          await modificaCreditiTeam(tx, {
+            sfId:            sf.id,
+            fantaTeamId:     c.fantaTeamId,
+            deltaCrediti:    +(rimborso + stipendio), // quotazione aggiornata + stipendio
+            deltaStipendi:   -stipendio,              // rimuovi dal monte stipendi
+            deltaPatrimonio: +stipendio,              // netto: valoreRose -quota, crediti +quota+stip
+            causale:         CAUSALI.SVINCOLO_RIMBORSO,
+            contesto: {
+              contrattoId:   cid,
+              giocatoreNome: c.giocatore.nome,
+              giocatoreId:   c.giocatoreId,
+              quotazione:    rimborso,
+              stipendio,
+              motivo:        'inattivo - non presente in Serie A',
+            },
+            adminId:         req.user.id,
+            checkCapienza:   false,
           });
+          creditiPrima    = Number(sf.crediti);
+          creditiDopo     = Math.round((creditiPrima    + rimborso + stipendio) * 100) / 100;
+          patrimonioPrima = Number(sf.patrimonio);
+          patrimonioDopo  = Math.round((patrimonioPrima + stipendio) * 100) / 100;
         }
         await logAction({
           azione: "DELETE", entita: "contratto", entitaId: cid,
@@ -1982,10 +2031,12 @@ async function createGiocatore(req, res) {
 // â”€â”€ POST /admin/giocatori/:id (modifica) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function updateGiocatore(req, res) {
   const id = parseInt(req.params.id, 10);
-  const { nome, ruolo, ruoloEsteso, squadra, eta, valore, active } = req.body;
+  const { nome, ruolo, ruoloEsteso, squadra, eta, valore, active, transfermarktId } = req.body;
 
   const pre = await prisma.giocatore.findUnique({ where: { id } });
   if (!pre) return res.redirect("/fanta/lista-giocatori?gError=notfound");
+
+  const tmId = transfermarktId?.trim() || null;
 
   const updated = await prisma.giocatore.update({
     where: { id },
@@ -1997,6 +2048,7 @@ async function updateGiocatore(req, res) {
       eta: eta ? parseInt(eta) : null,
       valore: valore ? parseFloat(valore) : null,
       active: active === "1",
+      transfermarktId: tmId,
     },
   });
 

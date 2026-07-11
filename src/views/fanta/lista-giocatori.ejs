@@ -539,7 +539,8 @@
                       '<%= (g.squadra||'').replace(/'/g,"&#39;") %>',
                       '<%= g.eta !== null ? g.eta : '' %>',
                       '<%= g.valore !== null ? Number(g.valore) : '' %>',
-                      <%= g.active ? 1 : 0 %>
+                      <%= g.active ? 1 : 0 %>,
+                      '<%= (g.transfermarktId||'').replace(/'/g,"&#39;") %>'
                     )">✏️</button>
                     <form action="/admin/giocatori/<%= g.id %>/delete" method="POST"
                           onsubmit="return confirm('Eliminare <%= g.nome %>?')">
@@ -604,7 +605,7 @@
     function openAddModal() {
       document.getElementById('modal-add').classList.add('open');
     }
-    function openEditModal(id, nome, ruolo, ruoloEsteso, squadra, eta, valore, active) {
+    function openEditModal(id, nome, ruolo, ruoloEsteso, squadra, eta, valore, active, transfermarktId) {
       const f = document.getElementById('form-edit');
       f.action = '/admin/giocatori/' + id;
       f.querySelector('[name=nome]').value = nome;
@@ -614,6 +615,7 @@
       f.querySelector('[name=eta]').value = eta;
       f.querySelector('[name=valore]').value = valore;
       f.querySelector('[name=active]').value = active ? '1' : '0';
+      f.querySelector('[name=transfermarktId]').value = transfermarktId || '';
       document.getElementById('modal-edit').classList.add('open');
     }
     function closeModal(id) {

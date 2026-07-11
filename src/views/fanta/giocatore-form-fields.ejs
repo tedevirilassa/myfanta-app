@@ -38,4 +38,8 @@
       <option value="0" <%= g && !g.active ? 'selected' : '' %>>Inattivo</option>
     </select>
   </div>
+</div><div class="form-group">
+  <label>ID Transfermarkt</label>
+  <input type="text" name="transfermarktId" value="<%= g ? (g.transfermarktId || '') : '' %>" placeholder="es. 509022" />
+  <small style="color:var(--gray-400);font-size:.72rem;">Numero ID della pagina TM (es. https://www.transfermarkt.it/.../spieler/<strong>509022</strong>)</small>
 </div>

@@ -142,11 +142,30 @@ if ($Push) {
     Write-Host "  oppure: .\scripts\git-close-task.ps1 -TaskName $TaskName -Push" -ForegroundColor DarkGray
 }
 
-# 7. Riepilogo branch di backup presenti
+# 7. Riepilogo branch di backup presenti + pulizia vecchi (mantieni ultimi 10)
 Write-Host ""
 Write-Host "=== Chiusura completata! ===" -ForegroundColor Green
 Write-Host "  Branch attivo : $(git branch --show-current)" -ForegroundColor Cyan
 Write-Host ""
-Write-Host "Backup locali salvati:" -ForegroundColor DarkGray
-git branch --list "backup/*" | ForEach-Object { Write-Host "  $_" }
+
+$backupBranches = @(git branch --list "backup/*" | ForEach-Object { $_.Trim() } | Sort-Object)
+
+Write-Host "Backup locali salvati ($($backupBranches.Count)):" -ForegroundColor DarkGray
+$backupBranches | ForEach-Object { Write-Host "  $_" }
+
+$maxBackup = 10
+if ($backupBranches.Count -gt $maxBackup) {
+    $toDelete = $backupBranches | Select-Object -First ($backupBranches.Count - $maxBackup)
+    Write-Host ""
+    Write-Host "Pulizia backup: rimuovo i $($toDelete.Count) più vecchi (tengo gli ultimi $maxBackup)..." -ForegroundColor Yellow
+    foreach ($b in $toDelete) {
+        git branch -D $b | Out-Null
+        if ($LASTEXITCODE -eq 0) {
+            Write-Host "  Eliminato: $b" -ForegroundColor DarkGray
+        } else {
+            Write-Host "  [WARN] Impossibile eliminare: $b" -ForegroundColor Yellow
+        }
+    }
+}
+
 Write-Host ""
