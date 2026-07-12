@@ -23,7 +23,7 @@
     }
     .val-rose { font-size: .75rem; color: var(--gray-400); display: block; }
     th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
-    th.sortable:hover { background: var(--gray-100); }
+    th.sortable:hover { background: var(--gray-700); color: var(--white); }
     th.sortable .sort-arrow { opacity: .35; margin-left: 4px; font-size: .75rem; }
     th.sortable.sort-active .sort-arrow { opacity: 1; }
   </style>
@@ -44,7 +44,7 @@
     <% if (classifica.length > 0) {
       const maxPat = classifica[0].patrimonio;
     %>
-    <div class="card" style="padding:0; overflow-x:auto;">
+    <div class="card card-flush">
       <table>
         <thead>
           <tr>
@@ -69,9 +69,9 @@
             <td>
               <strong><%= p.nomePresidente %></strong>
               <% if (p.fantaTeam) { %>
-                <span style="font-size:.8rem; color:var(--gray-500); display:block;">(<%= p.fantaTeam.nome %>)</span>
+                <span style="font-size:.8rem; color:var(--gray-700); display:block;">(<%= p.fantaTeam.nome %>)</span>
               <% } else { %>
-                <span style="font-size:.78rem; color:var(--gray-300); display:block; font-style:italic;">NULL</span>
+                <span style="font-size:.78rem; color:var(--gray-400); display:block; font-style:italic;">NULL</span>
               <% } %>
             </td>
             <td>
@@ -96,7 +96,7 @@
 
     <!-- ── Admin: dettaglio rosa per team ── -->
     <% if (currentUser && currentUser.role === 'ADMIN' && typeof teamsPerCombobox !== 'undefined' && teamsPerCombobox && teamsPerCombobox.length > 0) { %>
-    <div class="card" style="margin-top:24px; padding:18px 22px;">
+    <div class="card card-sm" style="margin-top:24px;">
       <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-bottom:14px;">
         <h2 style="margin:0; font-size:1rem;">🔍 Dettaglio rosa (admin)</h2>
         <form method="GET" action="/fanta/classifica" style="margin:0; display:flex; gap:8px; align-items:center;">
@@ -169,7 +169,8 @@
     <% } %>
 
     <!-- stat cards -->
-    <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:16px; margin-top:24px;">
+    <h2 style="margin-top:32px; margin-bottom:12px; font-size:.8rem; color:var(--gray-700); text-transform:uppercase; letter-spacing:.8px; border-top:1px solid var(--gray-200); padding-top:20px;">Statistiche lega</h2>
+    <div class="stat-grid" style="margin-bottom:0;">
       <% 
         const roseValues = classifica.map(p => p.valoreRose);
         const maxRosa = Math.max(...roseValues);
@@ -179,30 +180,30 @@
         const bestPM = [...classifica].sort((a,b)=>b.ultimoPlusMinus-a.ultimoPlusMinus)[0];
         const mostPlayers = [...classifica].sort((a,b)=>b.giocatoriTesserati-a.giocatoriTesserati)[0];
       %>
-      <div class="card" style="padding:20px;">
-        <div style="font-size:.75rem; color:var(--gray-400); text-transform:uppercase; letter-spacing:.5px; margin-bottom:6px;">Quota Rinnovi</div>
+      <div class="card card-sm">
+        <div style="font-size:.75rem; color:var(--gray-700); text-transform:uppercase; letter-spacing:.5px; margin-bottom:6px;">Quota Rinnovi</div>
         <div style="font-size:1.5rem; font-weight:800; color:var(--green-dark);"><%= quotaRinnovi.toFixed(2) %></div>
-        <div style="font-size:.72rem; color:var(--gray-400); margin-top:4px;"><%= Math.round(salaryCapPct * 100) %>% media tra max (<%= maxRosa.toFixed(2) %>) e min (<%= minRosa.toFixed(2) %>)</div>
+        <div style="font-size:.72rem; color:var(--gray-700); margin-top:4px;"><%= Math.round(salaryCapPct * 100) %>% media tra max (<%= maxRosa.toFixed(2) %>) e min (<%= minRosa.toFixed(2) %>)</div>
       </div>
-      <div class="card" style="padding:20px;">
-        <div style="font-size:.75rem; color:var(--gray-400); text-transform:uppercase; letter-spacing:.5px; margin-bottom:6px;">Leader</div>
+      <div class="card card-sm">
+        <div style="font-size:.75rem; color:var(--gray-700); text-transform:uppercase; letter-spacing:.5px; margin-bottom:6px;">Leader</div>
         <div style="font-size:1.3rem; font-weight:800; color:var(--green-dark);">🥇 <%= leader.nomePresidente %></div>
-        <div style="font-size:.85rem; color:var(--gray-400);"><%= leader.patrimonio.toFixed(2) %></div>
+        <div style="font-size:.85rem; color:var(--gray-700);"><%= leader.patrimonio.toFixed(2) %></div>
       </div>
-      <div class="card" style="padding:20px;">
-        <div style="font-size:.75rem; color:var(--gray-400); text-transform:uppercase; letter-spacing:.5px; margin-bottom:6px;">Miglior ± recente</div>
+      <div class="card card-sm">
+        <div style="font-size:.75rem; color:var(--gray-700); text-transform:uppercase; letter-spacing:.5px; margin-bottom:6px;">Miglior ± recente</div>
         <div style="font-size:1.3rem; font-weight:800; color:var(--green-dark);">⚡ <%= bestPM.nomePresidente %></div>
         <div style="font-size:.85rem; color:#15803d; font-weight:700;">+<%= bestPM.ultimoPlusMinus.toFixed(2) %></div>
       </div>
-      <div class="card" style="padding:20px;">
-        <div style="font-size:.75rem; color:var(--gray-400); text-transform:uppercase; letter-spacing:.5px; margin-bottom:6px;">Più giocatori</div>
+      <div class="card card-sm">
+        <div style="font-size:.75rem; color:var(--gray-700); text-transform:uppercase; letter-spacing:.5px; margin-bottom:6px;">Più giocatori</div>
         <div style="font-size:1.3rem; font-weight:800; color:var(--green-dark);">👥 <%= mostPlayers.nomePresidente %></div>
-        <div style="font-size:.85rem; color:var(--gray-400);"><%= mostPlayers.giocatoriTesserati %> tesserati</div>
+        <div style="font-size:.85rem; color:var(--gray-700);"><%= mostPlayers.giocatoriTesserati %> tesserati</div>
       </div>
     </div>
 
     <% if (typeof riepilogoMovimenti !== 'undefined' && riepilogoMovimenti.length > 0) { %>
-    <div class="card" style="margin-top:24px; padding:0; overflow-x:auto;">
+    <div class="card card-flush" style="margin-top:24px;">
       <div style="padding:16px 20px; border-bottom:1px solid var(--gray-200);">
         <h2 style="margin:0; font-size:1.15rem; color:var(--green-dark);">📊 Riepilogo movimenti per presidente</h2>
         <% if (typeof riepilogoRange !== 'undefined' && riepilogoRange && riepilogoRange.inizio && riepilogoRange.fine) {

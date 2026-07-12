@@ -15,6 +15,7 @@
     --white:       #ffffff;
     --gray-100:    #f4f7f5;
     --gray-200:    #e2ece5;
+    --gray-300:    #b0c8bb;   /* separatori e bordi medi */
     --gray-400:    #8faa99;
     --gray-700:    #3d5a47;
     --black:       #0f1f16;
@@ -95,6 +96,15 @@
     padding: 32px;
     box-shadow: 0 2px 12px rgba(26,58,42,.10);
     border-top: 4px solid var(--green-mid);
+  }
+  .card-flush { padding: 0; overflow-x: auto; }
+  .card-sm    { padding: 20px; }
+
+  /* ── STAT GRID ───────────────────────────────────────────────── */
+  .stat-grid {
+    display: grid; gap: 16px;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    margin-bottom: 24px;
   }
 
   /* ── HEADINGS ────────────────────────────────────────────────── */

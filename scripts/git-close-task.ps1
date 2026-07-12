@@ -155,7 +155,7 @@ $backupBranches | ForEach-Object { Write-Host "  $_" }
 
 $maxBackup = 10
 if ($backupBranches.Count -gt $maxBackup) {
-    $toDelete = $backupBranches | Select-Object -First ($backupBranches.Count - $maxBackup)
+    $toDelete = @($backupBranches | Select-Object -First ($backupBranches.Count - $maxBackup))
     Write-Host ""
     Write-Host "Pulizia backup: rimuovo i $($toDelete.Count) più vecchi (tengo gli ultimi $maxBackup)..." -ForegroundColor Yellow
     foreach ($b in $toDelete) {
