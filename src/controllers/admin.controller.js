@@ -1540,8 +1540,6 @@ async function showAdminDashboard(req, res) {
       netto:   Math.round((e.entrate - e.uscite) * 100) / 100,
     })).sort((a, b) => b.netto - a.netto);
 
-    res.render('admin/dashboard', {
-      currentUser: req.user,
     // ── Rivalutazioni/svalutazioni rosa (delta tra ultimi 2 scraping) ────────
     const ultimeDate = await prisma.$queryRaw`
       SELECT DISTINCT DATE("createdAt" AT TIME ZONE 'Europe/Rome')::text AS data
