@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1050 680" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <!-- Alternating mown-grass stripes (vertical, like stadium broadcast) -->
+    <pattern id="grass" x="0" y="0" width="100" height="680" patternUnits="userSpaceOnUse">
+      <rect width="50" height="680" fill="#3a8c26"/>
+      <rect x="50" width="50" height="680" fill="#348020"/>
+    </pattern>
+  </defs>
+
+  <!-- Grass base -->
+  <rect width="1050" height="680" fill="url(#grass)"/>
+
+  <!-- ── MARKINGS ────────────────────────────────────────── -->
+
+  <!-- Outer boundary (1000×630 play area, 25px border) -->
+  <rect x="25" y="25" width="1000" height="630" fill="none" stroke="white" stroke-width="4"/>
+
+  <!-- Halfway line -->
+  <line x1="525" y1="25" x2="525" y2="655" stroke="white" stroke-width="4"/>
+
+  <!-- Center circle (r=91 ≈ 9.15m) -->
+  <circle cx="525" cy="340" r="91" fill="none" stroke="white" stroke-width="4"/>
+  <!-- Center spot -->
+  <circle cx="525" cy="340" r="5" fill="white"/>
+
+  <!-- ── LEFT SIDE ───────────────────────────────────────── -->
+
+  <!-- Penalty area (16.5m deep × 40.32m wide) -->
+  <rect x="25" y="138" width="165" height="404" fill="none" stroke="white" stroke-width="4"/>
+  <!-- Goal area (5.5m deep × 18.32m wide) -->
+  <rect x="25" y="248" width="55" height="184" fill="none" stroke="white" stroke-width="4"/>
+  <!-- Penalty spot (11m = 110px from goal line → x=135) -->
+  <circle cx="135" cy="340" r="5" fill="white"/>
+  <!--
+    Penalty arc: circle r=91 centered on penalty spot (135,340).
+    Visible arc is the segment OUTSIDE the penalty area (x > 190).
+    Arc passes through (190, 268) and (190, 412).
+    CCW sweep (flag=0) from (190,268) → bows right toward x=226 → ✓
+  -->
+  <path d="M 190 268 A 91 91 0 0 0 190 412" fill="none" stroke="white" stroke-width="4"/>
+  <!-- Left goal (7.32m = 73px high, 12px deep beyond boundary) -->
+  <rect x="13" y="303" width="12" height="74" fill="none" stroke="white" stroke-width="3"/>
+
+  <!-- ── RIGHT SIDE ──────────────────────────────────────── -->
+
+  <!-- Penalty area -->
+  <rect x="860" y="138" width="165" height="404" fill="none" stroke="white" stroke-width="4"/>
+  <!-- Goal area -->
+  <rect x="970" y="248" width="55" height="184" fill="none" stroke="white" stroke-width="4"/>
+  <!-- Penalty spot (x = 1025−110 = 915) -->
+  <circle cx="915" cy="340" r="5" fill="white"/>
+  <!--
+    Right penalty arc: circle r=91 centered on (915,340).
+    Visible outside penalty area (x < 860).
+    Arc through (860,268) and (860,412).
+    CCW sweep (flag=0) → bows left toward x=824 → ✓
+  -->
+  <path d="M 860 268 A 91 91 0 0 0 860 412" fill="none" stroke="white" stroke-width="4"/>
+  <!-- Right goal -->
+  <rect x="1025" y="303" width="12" height="74" fill="none" stroke="white" stroke-width="3"/>
+
+  <!-- ── CORNER ARCS (r=22px ≈ enlarged for visibility) ─── -->
+  <path d="M 25 47  A 22 22 0 0 1 47 25"   fill="none" stroke="white" stroke-width="4"/>
+  <path d="M 1003 25  A 22 22 0 0 1 1025 47" fill="none" stroke="white" stroke-width="4"/>
+  <path d="M 25 633 A 22 22 0 0 0 47 655"  fill="none" stroke="white" stroke-width="4"/>
+  <path d="M 1003 655 A 22 22 0 0 0 1025 633" fill="none" stroke="white" stroke-width="4"/>
+</svg>

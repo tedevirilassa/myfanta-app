@@ -3,7 +3,7 @@
 <head>
   <%- include('../partials/head', { title: 'Admin – Rinnovi' }) %>
   <style>
-    .team-block { background:#fff; border-radius:10px; padding:18px 20px; box-shadow:0 2px 10px rgba(26,58,42,.08); margin-bottom:18px; border-top:3px solid var(--green-mid); }
+    .team-block { background:#fff; border-radius:10px; padding:18px 20px; box-shadow:0 2px 10px rgba(92,15,15,.08); margin-bottom:18px; border-top:3px solid var(--green-mid); }
     .team-head { display:flex; justify-content:space-between; align-items:baseline; margin-bottom:10px; flex-wrap:wrap; gap:8px; }
     .team-name { font-weight:800; color:var(--green-dark); font-size:1.05rem; }
     .team-stats { font-size:.78rem; color:var(--gray-400); }
@@ -36,10 +36,10 @@
 
     <div class="cap-banner">
       <div>
-        <div style="font-size:.78rem; color:#a7d7b8; text-transform:uppercase; letter-spacing:.5px;">Salary cap rinnovi · stagione <%= sTarget %></div>
+        <div style="font-size:.78rem; color:#f0aaaa; text-transform:uppercase; letter-spacing:.5px;">Salary cap rinnovi · stagione <%= sTarget %></div>
         <div class="val"><%= salaryCap.toFixed(2) %> M</div>
       </div>
-      <div style="font-size:.82rem; color:#a7d7b8;">
+      <div style="font-size:.82rem; color:#f0aaaa;">
         Cap globale = 10% di [(max rosa + min rosa) / 2 × 25%].<br>
         Uguale per tutti.
       </div>
