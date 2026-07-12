@@ -2,88 +2,67 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title><%= typeof title !== 'undefined' ? title + ' – Lega Manageriale' : 'Lega Manageriale' %></title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
   /* ── RESET ───────────────────────────────────────────────────── */
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
   /* ── PALETTE ─────────────────────────────────────────────────── */
   :root {
-    --green-dark:  #1a3a2a;   /* fondo campo notturno */
-    --green-mid:   #2d6a4f;   /* verde erba principale */
-    --green-light: #52b788;   /* accento / hover */
-    --green-pale:  #d8f3dc;   /* sfondo chiaro */
+    --green-dark:  #5c0f0f;   /* sidebar / sfondi scuri  */
+    --green-mid:   #8c1a1a;   /* accento principale      */
+    --green-light: #c03535;   /* hover / accento chiaro  */
+    --green-pale:  #f8eaea;   /* sfondo accento leggero  */
     --white:       #ffffff;
-    --gray-100:    #f4f7f5;
-    --gray-200:    #e2ece5;
-    --gray-300:    #b0c8bb;   /* separatori e bordi medi */
-    --gray-400:    #8faa99;
-    --gray-700:    #3d5a47;
-    --black:       #0f1f16;
+    --gray-100:    #f5f5f5;
+    --gray-200:    #e8e8e8;
+    --gray-300:    #c0c0c0;   /* separatori e bordi medi */
+    --gray-400:    #8a8a8a;
+    --gray-700:    #3d3d3d;
+    --black:       #0f0f0f;
     --gold:        #f4c430;   /* accento dorato - pallone */
     --red:         #c0392b;
     --red-light:   #fdecea;
+    --sidebar-w:   220px;
   }
 
   /* ── BASE ────────────────────────────────────────────────────── */
   body {
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    background: var(--gray-100);
-    /* righe del campo sottilissime */
-    background-image: repeating-linear-gradient(
-      180deg,
-      transparent,
-      transparent 48px,
-      rgba(45,106,79,.06) 48px,
-      rgba(45,106,79,.06) 96px
-    );
+    font-family: 'Rajdhani', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-weight: 500;
+    background-color: #3a8c26;
+    background-image:
+      linear-gradient(rgba(0,0,0,.32), rgba(0,0,0,.32)),
+      url('/public/images/campo.jpg');
+    background-size: cover;
+    background-position: center center;
+    background-attachment: fixed;
     color: var(--black);
     min-height: 100vh;
+    padding-left: var(--sidebar-w);
   }
 
-  /* ── NAVBAR ──────────────────────────────────────────────────── */
+  /* ── SIDEBAR ─────────────────────────────────────────────────── */
   nav {
-    background: var(--green-dark);
-    color: var(--white);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 28px;
-    height: 58px;
-    box-shadow: 0 3px 12px rgba(0,0,0,.35);
-    border-bottom: 3px solid var(--green-mid);
-    position: sticky;
-    top: 0;
+    position: fixed; left: 0; top: 0;
+    width: var(--sidebar-w); height: 100vh;
+    background: var(--green-dark); color: var(--white);
+    display: flex; flex-direction: column;
+    overflow-y: auto; overflow-x: hidden;
+    box-shadow: 3px 0 16px rgba(0,0,0,.25);
     z-index: 100;
   }
   nav .brand {
-    font-weight: 800;
-    font-size: 1.25rem;
-    letter-spacing: 1px;
-    text-transform: uppercase;
-    display: flex;
-    align-items: center;
-    gap: 8px;
+    font-weight: 800; font-size: .95rem;
+    letter-spacing: 1px; text-transform: uppercase;
+    display: flex; align-items: center; gap: 8px;
+    padding: 20px 18px 16px; flex-shrink: 0;
+    border-bottom: 2px solid var(--green-mid);
+    color: var(--white);
   }
-  nav .brand::before {
-    content: "⚽";
-    font-size: 1.3rem;
-  }
-  nav .nav-right { display: flex; align-items: center; gap: 14px; font-size: .88rem; }
-  nav .nav-right a { color: #a7d7b8; text-decoration: none; font-weight: 500; transition: color .15s; }
-  nav .nav-right a:hover { color: var(--white); }
-  nav .nav-right form { margin: 0; }
-  nav .nav-right button {
-    background: none;
-    border: 1px solid #3d6e50;
-    color: #a7d7b8;
-    padding: 5px 14px;
-    border-radius: 6px;
-    cursor: pointer;
-    font-size: .82rem;
-    font-weight: 500;
-    transition: background .15s, color .15s;
-  }
-  nav .nav-right button:hover { background: var(--green-mid); color: var(--white); }
+  nav .brand::before { content: "⚽"; font-size: 1.1rem; }
 
   /* ── CONTAINER ───────────────────────────────────────────────── */
   .container    { max-width: 980px; margin: 40px auto; padding: 0 20px; }
@@ -94,7 +73,7 @@
     background: var(--white);
     border-radius: 10px;
     padding: 32px;
-    box-shadow: 0 2px 12px rgba(26,58,42,.10);
+    box-shadow: 0 4px 24px rgba(0,0,0,.30);
     border-top: 4px solid var(--green-mid);
   }
   .card-flush { padding: 0; overflow-x: auto; }
@@ -125,11 +104,11 @@
     border: 1.5px solid var(--gray-200);
     border-radius: 7px; font-size: 1rem; outline: none;
     transition: border-color .18s, box-shadow .18s;
-    background: #fafdfa;
+    background: #fdfafa;
   }
   input:focus, select:focus {
     border-color: var(--green-mid);
-    box-shadow: 0 0 0 3px rgba(45,106,79,.15);
+    box-shadow: 0 0 0 3px rgba(140,26,26,.15);
   }
   select { cursor: pointer; }
 
@@ -163,17 +142,17 @@
   /* ── TABLE ───────────────────────────────────────────────────── */
   table { width: max-content; min-width: 100%; border-collapse: collapse; font-size: .88rem; }
   th {
-    background: var(--green-dark); color: #a7d7b8;
+    background: var(--green-dark); color: rgba(255,255,255,.82);
     text-align: left; padding: 11px 14px;
     font-size: .75rem; text-transform: uppercase; letter-spacing: .6px;
     white-space: nowrap;
   }
   th:first-child { border-radius: 0; }
-  td { padding: 11px 14px; border-bottom: 1px solid var(--gray-200); vertical-align: middle; white-space: nowrap; }
+  td { padding: 11px 14px; border-bottom: 1px solid var(--gray-200); vertical-align: middle; white-space: nowrap; background: #fff; }
   tr:last-child td { border-bottom: none; }
-  tbody tr:hover td { background: #f0faf4; }
-  tbody tr:nth-child(even) td { background: #f8fdf9; }
-  tbody tr:nth-child(even):hover td { background: #e8f5ec; }
+  tbody tr:hover td { background: #fdf2f2; }
+  tbody tr:nth-child(even) td { background: #fdf9f9; }
+  tbody tr:nth-child(even):hover td { background: #fde8e8; }
 
   /* ── BADGES ──────────────────────────────────────────────────── */
   .badge {
@@ -181,7 +160,7 @@
     font-size: .72rem; font-weight: 700; letter-spacing: .3px;
   }
   .badge-admin     { background: #fdf6e3; color: #7d5a00; border: 1px solid #f4c430; }
-  .badge-user      { background: var(--green-pale); color: var(--green-dark); border: 1px solid #74c69d; }
+  .badge-user      { background: var(--green-pale); color: var(--green-dark); border: 1px solid #e09090; }
   .badge-poweruser { background: #f0e8ff; color: #5b21b6; border: 1px solid #a78bfa; }
   .badge-active   { background: #eafaf1; color: #145a32; border: 1px solid #58d68d; }
   .badge-inactive { background: var(--red-light); color: #7b1d1d; border: 1px solid #e74c3c; }
@@ -193,6 +172,11 @@
   .page-header {
     display: flex; align-items: center; justify-content: space-between;
     margin-bottom: 26px;
+    background: rgba(255,255,255,.95);
+    border-radius: 10px;
+    padding: 14px 20px;
+    box-shadow: 0 4px 20px rgba(0,0,0,.22);
+    backdrop-filter: blur(4px);
   }
 
   /* ── LOGIN LOGO ──────────────────────────────────────────────── */
@@ -221,6 +205,10 @@
 
   /* ── RESPONSIVE ──────────────────────────────────────────────── */
   @media (max-width: 1024px) {
+    body { padding-left: 0; padding-top: 50px; }
+    nav  { transform: translateX(-100%); transition: transform .25s ease; }
+    nav.open { transform: translateX(0); }
+
     .container    { margin: 20px auto; padding: 0 12px; }
     .container-sm { margin: 32px auto; padding: 0 16px; }
     .card         { padding: 20px 16px; }
@@ -241,6 +229,7 @@
   }
 
   @media (max-width: 480px) {
+    body { padding-left: 0; padding-top: 50px; }
     .container    { margin: 12px auto; padding: 0 10px; }
     .container-sm { margin: 20px auto; padding: 0 10px; }
     .card         { padding: 14px 12px; border-radius: 8px; }

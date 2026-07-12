@@ -1,270 +1,213 @@
 <%/* views/partials/nav.ejs */%>
 <style>
-  .nav-dropdown { position:relative; }
-  .nav-dropdown > .nav-dd-btn {
-    background:none; border:none; cursor:pointer;
-    color:inherit; font-size:inherit; padding:0;
-    display:flex; align-items:center; gap:4px;
+  /* ── SIDEBAR LINKS ─────────────────────────────────────────────── */
+  .sidebar-link {
+    display: flex; align-items: center; gap: 9px;
+    padding: 9px 14px 9px 18px;
+    color: rgba(255,255,255,.82); text-decoration: none;
+    font-size: .875rem; font-weight: 500;
+    border-left: 3px solid transparent;
+    transition: background .15s, color .15s, border-left-color .15s;
   }
-  .nav-dd-menu {
-    display:none; position:absolute; top:calc(100%+8px); left:0;
-    background:#fff; border:1px solid var(--gray-200); border-radius:8px;
-    box-shadow:0 8px 24px rgba(0,0,0,.12); min-width:160px; z-index:200;
-    overflow:hidden;
+  .sidebar-link:hover {
+    background: rgba(255,255,255,.08);
+    color: var(--white);
+    border-left-color: var(--green-light);
   }
-  .nav-dd-menu a {
-    display:block; padding:9px 16px; font-size:.85rem;
-    color:var(--green-dark); text-decoration:none; font-weight:600;
+  button.sidebar-link {
+    width: 100%; font-family: inherit; text-align: left;
+    background: none; border: none; cursor: pointer;
   }
-  .nav-dd-menu a:hover { background:var(--gray-100); }
-  .nav-dropdown:hover .nav-dd-menu { display:block; }
 
-  /* ── HAMBURGER ── */
+  /* Accordion via <details> */
+  details.sidebar-group { width: 100%; }
+  details.sidebar-group > summary { list-style: none; }
+  details.sidebar-group > summary::-webkit-details-marker { display: none; }
+  details.sidebar-group > summary.sidebar-link { display: flex; cursor: pointer; }
+  details.sidebar-group > summary.sidebar-link::after {
+    content: '▸'; margin-left: auto; font-size: .65rem;
+    opacity: .45; flex-shrink: 0; transition: transform .15s;
+  }
+  details.sidebar-group[open] > summary.sidebar-link::after {
+    transform: rotate(90deg); opacity: .75;
+  }
+  .sidebar-sub .sidebar-link { padding-left: 36px; font-size: .82rem; }
+
+  /* Section separators */
+  .sidebar-sep {
+    font-size: .6rem; text-transform: uppercase; letter-spacing: 1px;
+    color: rgba(255,255,255,.28); padding: 14px 18px 3px; flex-shrink: 0;
+  }
+
+  /* Notification badge (inline in link) */
+  .sidebar-notif-badge {
+    margin-left: auto; background: #e53e3e; color: #fff;
+    font-size: .6rem; font-weight: 800;
+    min-width: 17px; height: 17px; border-radius: 9px;
+    display: inline-flex; align-items: center; justify-content: center;
+    padding: 0 3px; flex-shrink: 0;
+  }
+  .sidebar-notif-badge.info { background: var(--green-mid); }
+
+  /* User block pushed to bottom */
+  .sidebar-user {
+    margin-top: auto;
+    border-top: 1px solid rgba(255,255,255,.1);
+    padding: 10px 0 8px;
+  }
+  .sidebar-username {
+    padding: 6px 18px 10px; font-size: .8rem;
+    color: rgba(255,255,255,.65);
+    display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+  }
+
+  /* ── MOBILE TOP BAR ────────────────────────────────────────────── */
+  .nav-topbar {
+    display: none; position: fixed; top: 0; left: 0; right: 0; z-index: 101;
+    height: 50px; background: var(--green-dark);
+    align-items: center; justify-content: space-between;
+    padding: 0 16px; border-bottom: 2px solid var(--green-mid);
+    box-shadow: 0 2px 10px rgba(0,0,0,.25);
+  }
+  .nav-topbar-brand {
+    font-weight: 800; font-size: .9rem; letter-spacing: 1px;
+    text-transform: uppercase; color: var(--white);
+  }
   .nav-hamburger {
-    display:none; flex-direction:column; gap:5px;
-    background:none; border:none; cursor:pointer; padding:4px;
+    display: flex; flex-direction: column; gap: 5px;
+    background: none; border: none; cursor: pointer;
+    padding: 6px; border-radius: 4px;
   }
   .nav-hamburger span {
-    display:block; width:24px; height:2px;
-    background:var(--white); border-radius:2px;
-    transition: transform .2s, opacity .2s;
+    display: block; width: 22px; height: 2px;
+    background: var(--white); border-radius: 2px;
   }
 
-  /* ── MOBILE MENU ── */
-  .nav-mobile {
-    display:none; flex-direction:column;
-    background:var(--green-dark);
-    border-top:1px solid rgba(255,255,255,.1);
-    padding:12px 0; z-index:99;
+  /* Overlay to close sidebar on mobile tap-outside */
+  .nav-overlay {
+    display: none; position: fixed; inset: 0;
+    background: rgba(0,0,0,.42); z-index: 99;
   }
-  .nav-mobile.open { display:flex; }
-  .nav-mobile a, .nav-mobile-section-title {
-    display:block; padding:10px 24px; font-size:.9rem;
-    color:#a7d7b8; text-decoration:none; font-weight:500;
-  }
-  .nav-mobile a:hover { background:rgba(255,255,255,.07); color:#fff; }
-  .nav-mobile-section-title {
-    font-size:.7rem; text-transform:uppercase; letter-spacing:.8px;
-    color:rgba(255,255,255,.35); padding-top:16px; padding-bottom:4px;
-  }
-  .nav-mobile form { padding:8px 24px; }
-  .nav-mobile form button {
-    width:100%; background:rgba(255,255,255,.08);
-    border:1px solid rgba(255,255,255,.2); color:#a7d7b8;
-    padding:9px 14px; border-radius:6px; cursor:pointer;
-    font-size:.88rem; font-weight:500;
-  }
+  .nav-overlay.open { display: block; }
 
   @media (max-width: 1024px) {
-    .nav-right { display:none !important; }
-    .nav-hamburger { display:flex; }
-  }
-  .nav-home-btn {
-    display:inline-flex; align-items:center; gap:5px;
-    background:rgba(255,255,255,.15); border:1.5px solid rgba(255,255,255,.3);
-    color:#fff !important; border-radius:7px; padding:5px 13px;
-    font-weight:800; font-size:.85rem; text-decoration:none !important;
-    transition:background .15s;
-  }
-  .nav-home-btn:hover { background:rgba(255,255,255,.28); }
-
-  /* ── BELL NOTIFICATION ── */
-  .nav-bell-wrap { position:relative; display:inline-flex; }
-  .nav-bell {
-    position:relative; display:inline-flex; align-items:center;
-    font-size:1.2rem; text-decoration:none !important;
-    padding:3px 6px; border-radius:6px;
-    transition:background .15s; cursor:pointer;
-    background:none; border:none; color:inherit;
-  }
-  .nav-bell:hover { background:rgba(255,255,255,.18); }
-  .nav-bell-badge {
-    position:absolute; top:-5px; right:-5px;
-    background:#e53e3e; color:#fff;
-    font-size:.62rem; font-weight:800;
-    min-width:17px; height:17px; border-radius:9px;
-    display:flex; align-items:center; justify-content:center;
-    padding:0 3px; line-height:1;
-    border:2px solid var(--green-dark);
-    pointer-events:none;
-  }
-  .nav-bell-dropdown {
-    display:none; position:absolute; top:calc(100% + 10px); right:0;
-    background:#fff; border:1px solid var(--gray-200); border-radius:10px;
-    box-shadow:0 8px 28px rgba(0,0,0,.15); min-width:230px; z-index:300;
-    overflow:hidden;
-  }
-  .nav-bell-wrap:hover .nav-bell-dropdown,
-  .nav-bell-wrap.open .nav-bell-dropdown { display:block; }
-  .nav-bell-dropdown-header {
-    padding:9px 14px; font-size:.72rem; font-weight:700;
-    text-transform:uppercase; letter-spacing:.7px;
-    color:var(--green-dark); background:var(--gray-100);
-    border-bottom:1px solid var(--gray-200);
-  }
-  .nav-bell-item {
-    display:flex; align-items:center; justify-content:space-between;
-    padding:9px 14px; text-decoration:none; color:var(--green-dark);
-    font-size:.84rem; font-weight:600; gap:8px;
-    border-bottom:1px solid var(--gray-100);
-    transition:background .12s;
-  }
-  .nav-bell-item:last-child { border-bottom:none; }
-  .nav-bell-item:hover { background:var(--gray-100); }
-  .nav-bell-item-count {
-    background:#e53e3e; color:#fff; font-size:.65rem; font-weight:800;
-    min-width:18px; height:18px; border-radius:9px;
-    display:inline-flex; align-items:center; justify-content:center;
-    padding:0 4px; flex-shrink:0;
-  }
-  .nav-bell-item-count.info { background:var(--green-dark); }
-  .nav-bell-empty {
-    padding:14px; text-align:center; color:#999; font-size:.83rem;
+    .nav-topbar { display: flex; }
   }
 </style>
+
+<%/* ── IMPERSONATOR BANNER ──────────────────────────────────────── */%>
 <% if (typeof impersonator !== 'undefined' && impersonator) { %>
-<div style="background:#7d5a00; color:#fff; padding:10px 20px; text-align:center; font-size:.88rem; font-weight:600; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; position:sticky; top:0; z-index:200;">
+<div style="background:#7d5a00;color:#fff;padding:10px 20px;font-size:.88rem;font-weight:600;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
   <span>
-    🎭 Stai impersonificando <strong><%= typeof currentUser !== 'undefined' && currentUser ? (currentUser.nickname || currentUser.email) : '—' %></strong>
-    come admin <strong><%= impersonator.nickname || impersonator.email %></strong>. Tutte le azioni sono tracciate.
+    🎭 Stai impersonificando
+    <strong><%= typeof currentUser !== 'undefined' && currentUser ? (currentUser.nickname || currentUser.email) : '—' %></strong>
+    come admin <strong><%= impersonator.nickname || impersonator.email %></strong>.
+    Tutte le azioni sono tracciate.
   </span>
   <form action="/admin/stop-impersonate" method="POST" style="margin:0;">
-    <button type="submit" style="background:#fff; color:#7d5a00; border:none; padding:6px 14px; border-radius:6px; font-weight:700; cursor:pointer; font-size:.82rem;">
+    <button type="submit" style="background:#fff;color:#7d5a00;border:none;padding:6px 14px;border-radius:6px;font-weight:700;cursor:pointer;font-size:.82rem;">
       ⏎ Torna admin
     </button>
   </form>
 </div>
 <% } %>
-<nav>
-  <span class="brand">Lega Manageriale</span>
-  <% if (typeof currentUser !== 'undefined' && currentUser) { %>
-  <div class="nav-right">
-    <%
-      const _homeUrl = (currentUser.fantaTeam && currentUser.fantaTeam.id)
-        ? '/fanta/rose/' + currentUser.fantaTeam.id
-        : (currentUser.role === 'ADMIN' ? '/admin/pannello' : '/fanta/rose');
-    %>
-    <a href="<%= _homeUrl %>" class="nav-home-btn" title="La mia Rosa">🏠 Home</a>
-    <div class="nav-dropdown">
-      <button class="nav-dd-btn">
-        👤 <%= currentUser.nickname || currentUser.email.split('@')[0] %> ▾
-      </button>
-      <div class="nav-dd-menu" style="right:0;left:auto;">
-        <a href="/profilo">✏️ Il mio profilo</a>
-        <a href="/auth/change-password">🔑 Cambia password</a>
-        <a href="/fanta/opzioni">⚙️ Opzioni notifiche</a>
-        <% if (currentUser.role === 'ADMIN') { %>
-        <a href="/admin/contratti/riepilogo">📋 Riepilogo Contratti</a>
-        <a href="/admin/pannello">⚙️ Admin</a>
-        <% } %>
-        <form action="/auth/logout" method="POST" style="margin:0;">
-          <button type="submit" style="display:block;width:100%;padding:9px 16px;font-size:.85rem;color:#c0392b;font-weight:600;background:none;border:none;cursor:pointer;text-align:left;">🚪 Esci</button>
-        </form>
-      </div>
-    </div>
-    <span class="badge <%= currentUser.role === 'ADMIN' ? 'badge-admin' : 'badge-user' %>"><%= currentUser.role %></span>
-    <% if (currentUser.role === 'ADMIN') { %>
-    <a href="/admin/dashboard">📊 Dashboard</a>
-    <% } %>
-    <a href="/fanta/classifica">💰 Situazione Patrimoniale</a>
-    <a href="/fanta/rose">📋 Rose</a>
-    <div class="nav-dropdown">
-      <button class="nav-dd-btn">🔄 Rinnovi ▾</button>
-      <div class="nav-dd-menu">
-        <a href="/fanta/rinnovi">🔄 Le mie proposte</a>
-        <a href="/fanta/rinnovi/check">📋 Riepilogo Rinnovi Check</a>
-        <a href="/fanta/rinnovi/pubblico">👁 Vista pubblica lega</a>
-      </div>
-    </div>
-    <a href="/fanta/movimenti">💳 Movimenti</a>
-    <a href="/fanta/regolamento">📖 Regolamento</a>
-    <a href="/fanta/lista-giocatori">📋 Lista Giocatori</a>
-    <a href="/fanta/nominations">🎯 Le Nomination</a>
-    <a href="/fanta/storico-aste">🏆 Storico Aste</a>
-    <a href="/mercato/inbox">🛒 Mercato</a>
-    <div class="nav-bell-wrap" id="nav-bell-wrap">
-      <button class="nav-bell" id="nav-bell-btn" aria-label="Notifiche">
-        🔔
-        <% if (typeof notifCount !== 'undefined' && notifCount > 0) { %>
-        <span class="nav-bell-badge"><%= notifCount > 99 ? '99+' : notifCount %></span>
-        <% } %>
-      </button>
-      <div class="nav-bell-dropdown">
-        <div class="nav-bell-dropdown-header">🔔 Notifiche</div>
-        <% if (typeof notifItems !== 'undefined' && notifItems.length > 0) { %>
-          <% notifItems.forEach(function(it) { %>
-          <a href="<%= it.href %>" class="nav-bell-item">
-            <span><%= it.label %></span>
-            <span class="nav-bell-item-count <%= it.info ? 'info' : '' %>"><%= it.count > 99 ? '99+' : it.count %></span>
-          </a>
-          <% }); %>
-        <% } else { %>
-          <div class="nav-bell-empty">Nessuna notifica</div>
-        <% } %>
-      </div>
-    </div>
-  </div>
 
-  <!-- Hamburger button (mobile) -->
-  <button class="nav-hamburger" id="nav-hamburger" aria-label="Menu">
+<%/* ── MOBILE TOP BAR (hidden on desktop) ─────────────────────── */%>
+<div class="nav-topbar">
+  <span class="nav-topbar-brand">⚽ Lega Manageriale</span>
+  <button class="nav-hamburger" id="nav-hamburger" aria-label="Apri menu">
     <span></span><span></span><span></span>
   </button>
-  <% } %>
-</nav>
+</div>
 
-<% if (typeof currentUser !== 'undefined' && currentUser) { %>
-<div class="nav-mobile" id="nav-mobile">
+<%/* ── MOBILE OVERLAY ──────────────────────────────────────────── */%>
+<div class="nav-overlay" id="nav-overlay"></div>
+
+<%/* ── SIDEBAR ──────────────────────────────────────────────────── */%>
+<nav id="sidebar">
+  <span class="brand">Lega Manageriale</span>
+
+  <% if (typeof currentUser !== 'undefined' && currentUser) { %>
   <%
-    const _homeUrlM = (currentUser.fantaTeam && currentUser.fantaTeam.id)
+    const _sideHomeUrl = (currentUser.fantaTeam && currentUser.fantaTeam.id)
       ? '/fanta/rose/' + currentUser.fantaTeam.id
       : (currentUser.role === 'ADMIN' ? '/admin/pannello' : '/fanta/rose');
   %>
-  <a href="<%= _homeUrlM %>" style="font-weight:800;color:#fff;">🏠 Home — La mia Rosa</a>
+
+  <a href="<%= _sideHomeUrl %>" class="sidebar-link">🏠 La mia Rosa</a>
+
+  <div class="sidebar-sep">Lega</div>
+  <a href="/fanta/classifica"    class="sidebar-link">💰 Situazione Patrimoniale</a>
+  <a href="/fanta/rose"          class="sidebar-link">📋 Rose</a>
+
+  <details class="sidebar-group">
+    <summary class="sidebar-link">🔄 Rinnovi</summary>
+    <div class="sidebar-sub">
+      <a href="/fanta/rinnovi"          class="sidebar-link">Le mie proposte</a>
+      <a href="/fanta/rinnovi/check"    class="sidebar-link">Check lega</a>
+      <a href="/fanta/rinnovi/pubblico" class="sidebar-link">Vista pubblica</a>
+    </div>
+  </details>
+
+  <a href="/fanta/movimenti"      class="sidebar-link">💳 Movimenti</a>
+  <a href="/fanta/lista-giocatori" class="sidebar-link">📋 Lista Giocatori</a>
+  <a href="/fanta/nominations"    class="sidebar-link">🎯 Nomination</a>
+  <a href="/fanta/storico-aste"   class="sidebar-link">🏆 Storico Aste</a>
+  <a href="/mercato/inbox"        class="sidebar-link">🛒 Mercato</a>
+  <a href="/fanta/regolamento"    class="sidebar-link">📖 Regolamento</a>
+
   <% if (typeof notifItems !== 'undefined' && notifItems.length > 0) { %>
-  <span class="nav-mobile-section-title">🔔 Notifiche (<%= typeof notifCount !== 'undefined' ? notifCount : 0 %>)</span>
+  <div class="sidebar-sep">Notifiche</div>
   <% notifItems.forEach(function(it) { %>
-  <a href="<%= it.href %>" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+  <a href="<%= it.href %>" class="sidebar-link">
     <%= it.label %>
-    <span style="background:<%= it.info ? '#2d7a4f' : '#e53e3e' %>;color:#fff;font-size:.68rem;font-weight:800;min-width:18px;height:18px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;padding:0 4px;"><%= it.count > 99 ? '99+' : it.count %></span>
+    <span class="sidebar-notif-badge <%= it.info ? 'info' : '' %>">
+      <%= it.count > 99 ? '99+' : it.count %>
+    </span>
   </a>
   <% }); %>
   <% } %>
-  <span class="nav-mobile-section-title">👤 <%= currentUser.nickname || currentUser.email.split('@')[0] %></span>
-  <a href="/profilo">✏️ Il mio profilo</a>
-  <a href="/auth/change-password">🔑 Cambia password</a>
-  <a href="/fanta/opzioni">⚙️ Opzioni notifiche</a>
+
   <% if (currentUser.role === 'ADMIN') { %>
-  <a href="/admin/contratti/riepilogo">📋 Riepilogo Contratti</a>
-  <a href="/admin/pannello">⚙️ Admin</a>
+  <div class="sidebar-sep">Admin</div>
+  <a href="/admin/pannello"             class="sidebar-link">⚙️ Admin</a>
+  <a href="/admin/dashboard"            class="sidebar-link">📊 Dashboard</a>
+  <a href="/admin/contratti/riepilogo"  class="sidebar-link">📋 Contratti</a>
   <% } %>
-  <form action="/auth/logout" method="POST" style="padding:4px 24px 12px;">
-    <button type="submit" style="background:none;border:none;color:#e57373;font-size:.9rem;font-weight:600;cursor:pointer;padding:0;">🚪 Esci</button>
-  </form>
-  <span class="nav-mobile-section-title">Navigazione</span>
-  <a href="/fanta/classifica">💰 Situazione Patrimoniale</a>
-  <a href="/fanta/rose">📋 Rose</a>
-  <a href="/fanta/rinnovi">🔄 Rinnovi</a>
-  <a href="/fanta/rinnovi/check">📋 Riepilogo Rinnovi Check</a>
-  <a href="/fanta/movimenti">💳 Movimenti</a>
-  <a href="/fanta/lista-giocatori">📋 Lista Giocatori</a>
-  <a href="/fanta/nominations">🎯 Le Nomination</a>
-  <a href="/fanta/storico-aste">🏆 Storico Aste</a>
-  <a href="/mercato/inbox">🛒 Mercato</a>
-</div>
+
+  <%/* User block — pushed to bottom via margin-top:auto */%>
+  <div class="sidebar-user">
+    <div class="sidebar-username">
+      👤 <strong><%= currentUser.nickname || currentUser.email.split('@')[0] %></strong>
+      <span class="badge <%= currentUser.role === 'ADMIN' ? 'badge-admin' : 'badge-user' %>"
+            style="font-size:.58rem; padding:2px 8px;">
+        <%= currentUser.role %>
+      </span>
+    </div>
+    <a href="/profilo"              class="sidebar-link" style="font-size:.82rem;">✏️ Profilo</a>
+    <a href="/auth/change-password" class="sidebar-link" style="font-size:.82rem;">🔑 Cambia password</a>
+    <a href="/fanta/opzioni"        class="sidebar-link" style="font-size:.82rem;">⚙️ Notifiche</a>
+    <form action="/auth/logout" method="POST" style="margin:0;">
+      <button type="submit" class="sidebar-link"
+              style="color:#ffb3b3; font-family:inherit; font-size:.82rem;">
+        🚪 Esci
+      </button>
+    </form>
+  </div>
+  <% } %>
+</nav>
+
 <script>
-  document.getElementById('nav-hamburger').addEventListener('click', function() {
-    document.getElementById('nav-mobile').classList.toggle('open');
-  });
-  // Bell dropdown: toggle on click (per touch e tastiera)
-  const _bellWrap = document.getElementById('nav-bell-wrap');
-  if (_bellWrap) {
-    document.getElementById('nav-bell-btn').addEventListener('click', function(e) {
-      e.stopPropagation();
-      _bellWrap.classList.toggle('open');
+  (function () {
+    const hamburger = document.getElementById('nav-hamburger');
+    const sidebar   = document.getElementById('sidebar');
+    const overlay   = document.getElementById('nav-overlay');
+    if (!hamburger || !sidebar) return;
+    function openSidebar()  { sidebar.classList.add('open');    overlay.classList.add('open');    }
+    function closeSidebar() { sidebar.classList.remove('open'); overlay.classList.remove('open'); }
+    hamburger.addEventListener('click', function () {
+      sidebar.classList.contains('open') ? closeSidebar() : openSidebar();
     });
-    document.addEventListener('click', function() {
-      _bellWrap.classList.remove('open');
-    });
-  }
+    overlay.addEventListener('click', closeSidebar);
+  })();
 </script>
-<% } %>

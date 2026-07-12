@@ -5,13 +5,13 @@
   <style>
     .danger-card { background:#fef3c7; border:2px solid #f59e0b; border-radius:10px; padding:20px 24px; margin-bottom:24px; }
     .danger-card h2 { color:#92400e; margin:0 0 10px; font-size:1.1rem; }
-    .step-card { background:#fff; border-radius:10px; padding:16px 20px; box-shadow:0 2px 10px rgba(26,58,42,.08); margin-bottom:14px; border-left:4px solid var(--green-mid); }
+    .step-card { background:#fff; border-radius:10px; padding:16px 20px; box-shadow:0 2px 10px rgba(92,15,15,.08); margin-bottom:14px; border-left:4px solid var(--green-mid); }
     .step-head { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
     .step-num { display:inline-block; width:26px; height:26px; line-height:26px; text-align:center; border-radius:50%; background:var(--green-dark); color:#fff; font-weight:800; font-size:.78rem; margin-right:8px; }
     .step-actions { display:flex; gap:8px; flex-shrink:0; }
     .step-body { font-size:.85rem; color:var(--gray-700); margin-top:8px; line-height:1.5; }
     .step-output { display:none; margin-top:12px; }
-    .step-output pre { background:#0f1f16; color:#a7d7b8; font-family:"Courier New",Courier,monospace; font-size:.75rem; padding:14px; border-radius:8px; white-space:pre-wrap; word-break:break-word; max-height:340px; overflow:auto; line-height:1.55; margin:0; }
+    .step-output pre { background:#0f0f0f; color:#f0aaaa; font-family:"Courier New",Courier,monospace; font-size:.75rem; padding:14px; border-radius:8px; white-space:pre-wrap; word-break:break-word; max-height:340px; overflow:auto; line-height:1.55; margin:0; }
     .step-output .head { display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; }
     .step-output .head .lbl { font-size:.72rem; font-weight:700; color:var(--gray-700); }
     .step-output .head .close { background:none; border:none; cursor:pointer; font-size:.75rem; color:var(--gray-400); }
@@ -19,7 +19,7 @@
     .preview-grid .card { padding:14px 18px; }
     .preview-grid .num { font-size:1.6rem; font-weight:800; color:var(--green-dark); }
     .preview-grid .lbl { font-size:.72rem; color:var(--gray-400); text-transform:uppercase; letter-spacing:.5px; }
-    details.advanced { background:#fff; border-radius:10px; padding:16px 20px; box-shadow:0 2px 10px rgba(26,58,42,.08); margin-top:30px; }
+    details.advanced { background:#fff; border-radius:10px; padding:16px 20px; box-shadow:0 2px 10px rgba(92,15,15,.08); margin-top:30px; }
     details.advanced summary { font-weight:700; color:var(--gray-700); cursor:pointer; font-size:.95rem; }
     details.advanced[open] summary { margin-bottom:14px; }
     .btn-mini { padding:6px 12px; font-size:.78rem; }
@@ -169,7 +169,7 @@
           const res = await fetch(`/admin/fine-stagione/step/${step}/${action}`, opts);
           const data = await res.json();
           pre.textContent = fmt(data);
-          pre.style.color = data.ok ? '#a7d7b8' : '#f97066';
+          pre.style.color = data.ok ? '#f0aaaa' : '#f97066';
 
           // Memorizza l'ultimo batchId per riabilitare 'annulla' dopo 'esegui'
           if (action === 'esegui' && data.ok && data.batchId) {
