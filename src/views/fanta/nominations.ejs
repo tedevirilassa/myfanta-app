@@ -710,6 +710,17 @@
             </div>
           <% } %>
 
+          <% if (isOfferOpen || windowOpen) { %>
+          <div style="text-align:center;margin-bottom:14px;">
+            <div style="font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:var(--gray-400);margin-bottom:4px;">
+              <% if (isOfferOpen) { %>Fine fase offerte<% } else { %>Fine nomination<% } %>
+            </div>
+            <div id="_cdTimer" style="font-size:1.25rem;font-weight:800;color:var(--green-dark);letter-spacing:1px;font-variant-numeric:tabular-nums;">
+              --:--:--
+            </div>
+          </div>
+          <% } %>
+
           <div class="info-row">
             <span class="lbl"><% if (isOfferOpen) { %>Asta in corso<% } else { %>Prossima asta<% } %></span>
             <span class="val" style="font-size:.82rem;">
@@ -1324,6 +1335,57 @@
         }
       });
     });
+  </script>
+  <% } %>
+
+  <% if (isOfferOpen || windowOpen) { %>
+  <script>
+    (function() {
+      var _astaGiorno  = <%= astaGiorno %>;
+      var _oraChiusura = <%= oraChiusura %>;
+      var _isOfferOpen = <%= isOfferOpen %>;
+
+      function _getDeadline() {
+        var now = new Date();
+        var day = now.getDay();
+        var offertaGiorno = (_astaGiorno + 1) % 7;
+        var t = new Date(now);
+        if (_isOfferOpen) {
+          // Fine offerte: offertaGiorno a oraChiusura
+          var daysUntil = (offertaGiorno - day + 7) % 7;
+          t.setDate(now.getDate() + daysUntil);
+          t.setHours(_oraChiusura, 0, 0, 0);
+        } else {
+          // Fine nomination: prossimo astaGiorno a oraChiusura
+          var daysUntil = (day === _astaGiorno) ? 0 : (_astaGiorno - day + 7) % 7;
+          t.setDate(now.getDate() + daysUntil);
+          t.setHours(_oraChiusura, 0, 0, 0);
+          if (t <= now) { t.setDate(t.getDate() + 7); }
+        }
+        return t;
+      }
+
+      var _deadline = _getDeadline();
+      var _el = document.getElementById('_cdTimer');
+
+      function _tick() {
+        var diff = Math.max(0, _deadline - new Date());
+        var d = Math.floor(diff / 86400000);
+        var h = Math.floor((diff % 86400000) / 3600000);
+        var m = Math.floor((diff % 3600000)  / 60000);
+        var s = Math.floor((diff % 60000)    / 1000);
+        var parts = [];
+        if (d > 0) parts.push(d + 'g');
+        parts.push((h < 10 ? '0' : '') + h + 'h');
+        parts.push((m < 10 ? '0' : '') + m + 'm');
+        parts.push((s < 10 ? '0' : '') + s + 's');
+        _el.textContent = parts.join(' ');
+        if (diff === 0) { clearInterval(_cdInterval); _el.textContent = '00h 00m 00s'; }
+      }
+
+      _tick();
+      var _cdInterval = setInterval(_tick, 1000);
+    })();
   </script>
   <% } %>
 </body>
