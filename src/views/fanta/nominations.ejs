@@ -31,70 +31,41 @@
     .offer-phase-banner h2 { margin:0 0 4px; font-size:1.1rem; color:#a8f0c6; }
     .offer-phase-banner p  { margin:0; font-size:.85rem; opacity:.85; }
 
-    .offer-players-grid {
-      display:grid;
-      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-      gap:14px; margin-bottom:28px;
-    }
-    .offer-player-card {
-      background:#fff; border-radius:10px; padding:16px 18px;
-      box-shadow:0 2px 10px rgba(92,15,15,.09);
-      border-top:3px solid var(--green-mid);
-      display:flex; flex-direction:column; gap:10px;
-    }
-    .offer-player-card.has-my-offer { border-top-color:#f59e0b; }
-    .opc-name { font-weight:700; color:var(--green-dark); font-size:.95rem; }
-    .opc-meta { font-size:.75rem; color:var(--gray-400); }
-    .opc-nominator { font-size:.72rem; color:var(--gray-700); margin-top:2px; }
-
-    .opc-my-offer {
-      background:#fffdf0; border:1px solid #f59e0b; border-radius:8px;
-      padding:8px 12px; font-size:.82rem;
-    }
-    .opc-my-offer strong { color:#92400e; font-size:1rem; }
-
-    .opc-offers-list { font-size:.75rem; color:var(--gray-700); }
-    .opc-offer-row { display:flex; justify-content:space-between; padding:3px 0; border-bottom:1px solid var(--gray-100); }
-    .opc-offer-row:last-child { border-bottom:none; }
-    .opc-offer-row.is-mine { color:var(--green-dark); font-weight:700; }
-
     /* ── ruolo chip ── */
     .ruolo-chip { display:inline-block; padding:2px 7px; border-radius:999px; font-size:.68rem; font-weight:800; margin-right:4px; }
 
-    /* ── offer input ── */
-    .offer-input-row { display:flex; gap:8px; align-items:center; }
-    .offer-input-row input[type=number] {
-      flex:1; padding:7px 10px; border:1.5px solid var(--gray-200); border-radius:7px;
-      font-size:.88rem; outline:none; min-width:0;
+    /* ── offer sortable list ── */
+    #offer-sortable-list { display:flex; flex-direction:column; gap:9px; margin-bottom:24px; }
+    .offer-list-row {
+      background:#fff; border-radius:10px; padding:12px 15px;
+      box-shadow:0 2px 8px rgba(92,15,15,.08);
+      border-left:4px solid var(--green-mid);
+      display:flex; align-items:center; gap:11px;
+      transition:box-shadow .15s, opacity .15s;
     }
-    .offer-input-row input[type=number]:focus { border-color:var(--green-mid); box-shadow:0 0 0 3px rgba(140,26,26,.15); }
-
-    /* ── priority sortable panel ── */
-    #priority-sortable-panel {
-      background:#fff; border:1.5px solid var(--green-mid); border-radius:10px;
-      padding:14px 16px; margin-top:16px; display:none;
+    .offer-list-row.sortable-ghost { opacity:.35; }
+    .offer-list-row.sortable-drag  { box-shadow:0 6px 24px rgba(0,0,0,.14) !important; }
+    .offer-list-row.has-my-offer   { border-left-color:#f59e0b; background:#fffdf0; }
+    .olr-handle {
+      color:var(--gray-300); font-size:1.15rem; cursor:grab; flex-shrink:0;
+      user-select:none; touch-action:none; line-height:1;
     }
-    #priority-sortable-panel .psp-title {
-      font-size:.72rem; font-weight:700; text-transform:uppercase; letter-spacing:.5px;
-      color:var(--green-dark); margin-bottom:10px;
-    }
-    .psp-item {
-      display:flex; align-items:center; gap:10px;
-      background:#f9fafb; border:1px solid var(--gray-200); border-radius:7px;
-      padding:8px 12px; margin-bottom:6px; cursor:grab; user-select:none;
-      transition:box-shadow .15s;
-    }
-    .psp-item:last-child { margin-bottom:0; }
-    .psp-item:active { cursor:grabbing; box-shadow:0 4px 16px rgba(0,0,0,.12); }
-    .psp-item.sortable-ghost { opacity:.4; }
-    .psp-drag-handle { color:var(--gray-400); font-size:1.1rem; flex-shrink:0; }
-    .psp-rank {
-      flex-shrink:0; width:22px; height:22px; border-radius:50%;
-      background:var(--green-dark); color:#fff; font-size:.7rem; font-weight:800;
+    .olr-handle:active { cursor:grabbing; }
+    .olr-rank {
+      flex-shrink:0; width:24px; height:24px; border-radius:50%;
+      background:var(--green-dark); color:#fff; font-size:.72rem; font-weight:800;
       display:flex; align-items:center; justify-content:center;
     }
-    .psp-name { flex:1; font-size:.88rem; font-weight:600; color:var(--green-dark); }
-    .psp-importo { font-size:.78rem; color:var(--gray-400); }
+    .olr-info { flex:1; min-width:0; }
+    .olr-name { font-weight:700; font-size:.9rem; color:var(--green-dark); display:flex; align-items:center; flex-wrap:wrap; gap:5px; }
+    .olr-meta { font-size:.74rem; color:var(--gray-400); margin-top:2px; }
+    .olr-input { flex-shrink:0; }
+    .olr-input input[type=number] {
+      width:115px; padding:7px 10px; border:1.5px solid var(--gray-200); border-radius:7px;
+      font-size:.88rem; outline:none; box-sizing:border-box;
+    }
+    .olr-input input[type=number]:focus { border-color:var(--green-mid); box-shadow:0 0 0 3px rgba(140,26,26,.15); }
+    .olr-locked { font-size:.82rem; font-weight:700; color:#92400e; flex-shrink:0; white-space:nowrap; }
 
     /* ── nomination history ── */
     .section-divider {
@@ -341,66 +312,63 @@
             <p>Le nomination sono chiuse. Inserisci i tuoi importi, genera la stringa AES con la tua password e invia le offerte.</p>
           </div>
 
-          <div class="offer-players-grid">
-            <%
-              const _ioHoOfferto = offerte.some(o => o.userId === currentUser.id);
-            %>
-            <% if (_ioHoOfferto) { %>
-              <div style="background:#5c0f0f;border:1px solid #c03535;border-radius:8px;padding:12px 16px;margin-bottom:16px;font-size:.87rem;color:#b7e4c7;">
-                ✅ Hai già inviato le tue offerte per questa asta. Non è possibile modificarle.
-              </div>
-            <% } %>
-            <% nominationsForOffers.forEach(function(nom) { %>
+          <%
+            const _ioHoOfferto = offerte.some(o => o.userId === currentUser.id);
+          %>
+          <% if (_ioHoOfferto) { %>
+            <div style="background:#5c0f0f;border:1px solid #c03535;border-radius:8px;padding:12px 16px;margin-bottom:14px;font-size:.87rem;color:#b7e4c7;">
+              ✅ Hai già inviato le tue offerte per questa asta. Non è possibile modificarle.
+            </div>
+          <% } else { %>
+            <div style="display:flex;align-items:center;gap:7px;margin-bottom:10px;font-size:.75rem;color:var(--gray-400);">
+              <span style="font-size:1rem;">⠿</span>
+              <span>Trascina le righe per impostare la priorità &mdash; la riga in cima è la tua preferenza massima</span>
+            </div>
+          <% } %>
+
+          <div id="offer-sortable-list">
+            <% nominationsForOffers.forEach(function(nom, _nomIdx) { %>
               <%
-                const _playerOffers = offerte.filter(o => o.giocatoreId === nom.giocatoreId);
-                const _myOffer      = _playerOffers.find(o => o.userId === currentUser.id);
-                const _rc           = _ruoloStyle[nom.giocatore.ruolo] || { bg:'#f3f4f6', color:'#374151' };
-                const _valore       = nom.giocatore.valore != null ? Number(nom.giocatore.valore) : null;
+                var _myOffer = offerte.find(function(o) { return o.giocatoreId === nom.giocatoreId && o.userId === currentUser.id; });
+                var _rcOlr   = _ruoloStyle[nom.giocatore.ruolo] || { bg:'#f3f4f6', color:'#374151' };
+                var _valoreOlr = nom.giocatore.valore != null ? Number(nom.giocatore.valore) : null;
               %>
-              <div class="offer-player-card <%= _myOffer ? 'has-my-offer' : '' %>"
-                   id="opc-<%= nom.giocatoreId %>">
-                <!-- player info -->
-                <div>
-                  <div class="opc-name">
-                    <span class="ruolo-chip" style="background:<%= _rc.bg %>;color:<%= _rc.color %>;">
+              <div class="offer-list-row <%= _myOffer ? 'has-my-offer' : '' %>"
+                   data-giocatore-id="<%= nom.giocatoreId %>"
+                   data-nome="<%= nom.giocatore.nome.replace(/"/g,'&quot;') %>"
+                   data-valore="<%= _valoreOlr !== null ? _valoreOlr : 0 %>">
+                <% if (!_myOffer && !_ioHoOfferto) { %>
+                  <span class="olr-handle" title="Trascina per cambiare priorità">⠿</span>
+                  <span class="olr-rank"><%= _nomIdx + 1 %></span>
+                <% } %>
+                <div class="olr-info">
+                  <div class="olr-name">
+                    <span class="ruolo-chip" style="background:<%= _rcOlr.bg %>;color:<%= _rcOlr.color %>;">
                       <%= nom.giocatore.ruolo %>
                     </span>
                     <%= nom.giocatore.nome %>
+                    <% if (nom.userId === currentUser.id && !_myOffer) { %>
+                      <span style="background:#fef3c7;color:#92400e;font-size:.65rem;font-weight:700;border-radius:4px;padding:1px 5px;">tua nom.</span>
+                    <% } %>
                   </div>
-                  <div class="opc-meta">
+                  <div class="olr-meta">
                     <%= nom.giocatore.squadra || '—' %>
-                    <% if (_valore != null) { %>&nbsp;·&nbsp;<%= _valore.toLocaleString('it-IT',{minimumFractionDigits:1,maximumFractionDigits:1}) %> M<% } %>
+                    <% if (_valoreOlr != null) { %> &middot; <%= _valoreOlr.toLocaleString('it-IT',{minimumFractionDigits:1,maximumFractionDigits:1}) %> M<% } %>
+                    &middot; Nom: <strong><%= _presName(nom.user) %></strong>
                   </div>
-                  <div class="opc-nominator">Nominato da: <strong><%= _presName(nom.user) %></strong><% if (nom.userId === currentUser.id && !_myOffer) { %> <span style="display:inline-block;background:#fef3c7;color:#92400e;font-size:.65rem;font-weight:700;border-radius:4px;padding:1px 5px;margin-left:4px;">⚠️ tua nomination</span><% } %></div>
                 </div>
-
-                <!-- my offer (if exists) -->
                 <% if (_myOffer) { %>
-                  <div class="opc-my-offer">
-                    🔒 Offerta inviata<% if (_myOffer.encryptedPayload) { %> — cifrata<% } %><% if (_myOffer.priorita) { %> &nbsp;·&nbsp; <strong><%= _myOffer.priorita %>° scelta</strong><% } %>
+                  <div class="olr-locked">
+                    🔒 <%= Number(_myOffer.importo).toLocaleString('it-IT',{minimumFractionDigits:1,maximumFractionDigits:1}) %> M
+                    <% if (_myOffer.priorita) { %>&nbsp;&middot;&nbsp;<%= _myOffer.priorita %>°<% } %>
                   </div>
-                <% } %>
-
-                <!-- offer input -->
-                <% if (!_myOffer && !_ioHoOfferto) { %>
-                <div class="offer-input-row"
-                     data-giocatore-id="<%= nom.giocatoreId %>"
-                     data-nome="<%= nom.giocatore.nome.replace(/"/g,'&quot;') %>"
-                     data-valore="<%= _valore !== null ? _valore : 0 %>"
-                     <%= nom.userId === currentUser.id ? 'data-is-mine-nom="1"' : '' %>>
-                  <input type="number" min="0.1" step="0.1"
-                         placeholder="Importo (M)"
-                         style="width:100%;">
-                </div>
+                <% } else if (!_ioHoOfferto) { %>
+                  <div class="olr-input">
+                    <input type="number" min="0.1" step="0.1" placeholder="Importo (M)">
+                  </div>
                 <% } %>
               </div>
             <% }) %>
-          </div>
-
-          <!-- ── Pannello priorità drag&drop ─────────────────────────── -->
-          <div id="priority-sortable-panel">
-            <div class="psp-title">🏅 Ordina per priorità — trascina per cambiare l'ordine</div>
-            <div id="priority-sortable-list"></div>
           </div>
 
           <!-- ── Bottone conferma ─────────────────────────── -->
@@ -832,115 +800,41 @@
       setTimeout(function() { t.remove(); }, 4000);
     }
 
-    // ── Sincronizzazione priorità: impedisce la stessa posizione su più card ──
-    function _syncPrioritySelects() {
-      var allSelects = Array.from(document.querySelectorAll('.offer-input-row select'));
-      // Priorità già scelte
-      var chosen = {};
-      allSelects.forEach(function(sel) { if (sel.value) chosen[sel.value] = true; });
-      // Massima priorità assegnata → la prossima disponibile è maxChosen+1
-      var maxChosen = Object.keys(chosen).length > 0
-        ? Math.max.apply(null, Object.keys(chosen).map(Number)) : 0;
-    // ── SortableJS: pannello priorità drag&drop ─────────────────────────────
-    var _sortableInstance = null;
-
-    function _rebuildSortablePanel() {
-      var panel = document.getElementById('priority-sortable-panel');
-      var list  = document.getElementById('priority-sortable-list');
-
-      // Leggi tutti gli importi validi dalle card
-      var items = [];
-      document.querySelectorAll('.offer-input-row').forEach(function(row) {
-        var input  = row.querySelector('input[type=number]');
-        var importo = parseFloat(input ? input.value : '');
-        if (!isNaN(importo) && importo > 0) {
-          items.push({
-            giocatoreId: row.dataset.giocatoreId,
-            nome:        row.dataset.nome,
-            importo:     importo,
-          });
-        }
-      });
-
-      if (items.length === 0) {
-        panel.style.display = 'none';
-        return;
-      }
-      panel.style.display = 'block';
-
-      // Mantieni l'ordine già presente nel pannello, aggiungendo/rimuovendo solo le differenze
-      var existingIds = Array.from(list.querySelectorAll('.psp-item')).map(function(el) {
-        return el.dataset.giocatoreId;
-      });
-      var newIds = items.map(function(it) { return it.giocatoreId; });
-
-      // Rimuovi item non più validi
-      existingIds.forEach(function(id) {
-        if (newIds.indexOf(id) === -1) {
-          var el = list.querySelector('.psp-item[data-giocatore-id="' + id + '"]');
-          if (el) el.remove();
-        }
-      });
-
-      // Aggiungi nuovi item in fondo
-      items.forEach(function(it) {
-        if (existingIds.indexOf(it.giocatoreId) === -1) {
-          var el = document.createElement('div');
-          el.className = 'psp-item';
-          el.dataset.giocatoreId = it.giocatoreId;
-          el.innerHTML =
-            '<span class="psp-drag-handle">⠿</span>' +
-            '<span class="psp-rank"></span>' +
-            '<span class="psp-name">' + it.nome + '</span>' +
-            '<span class="psp-importo">' + it.importo.toLocaleString('it-IT',{minimumFractionDigits:1,maximumFractionDigits:1}) + ' M</span>';
-          list.appendChild(el);
-        } else {
-          // Aggiorna importo
-          var el = list.querySelector('.psp-item[data-giocatore-id="' + it.giocatoreId + '"]');
-          if (el) el.querySelector('.psp-importo').textContent = it.importo.toLocaleString('it-IT',{minimumFractionDigits:1,maximumFractionDigits:1}) + ' M';
-        }
-      });
-
-      _updateRanks();
-
-      // Inizializza SortableJS (una sola volta)
-      if (!_sortableInstance) {
-        _sortableInstance = Sortable.create(list, {
-          animation:  150,
-          handle:     '.psp-drag-handle',
-          ghostClass: 'sortable-ghost',
-          onEnd:      _updateRanks,
-        });
-      }
-    }
-
-    function _updateRanks() {
-      var items = document.querySelectorAll('#priority-sortable-list .psp-item');
-      items.forEach(function(el, idx) {
-        el.querySelector('.psp-rank').textContent = idx + 1;
+    // ── SortableJS: ordinamento priorità offerte ──────────────────────────────
+    function _updateOfferRanks() {
+      var idx = 1;
+      document.querySelectorAll('#offer-sortable-list .offer-list-row').forEach(function(row) {
+        var rankEl = row.querySelector('.olr-rank');
+        if (rankEl) { rankEl.textContent = idx; idx++; }
       });
     }
 
-    // Aggiorna pannello ad ogni modifica degli importi
-    document.querySelectorAll('.offer-input-row input[type=number]').forEach(function(inp) {
-      inp.addEventListener('input', _rebuildSortablePanel);
-    });
-    _rebuildSortablePanel(); // inizializzazione
+    // Inizializza drag&drop solo se ci sono handle (= offerte non ancora inviate)
+    if (document.querySelector('#offer-sortable-list .olr-handle')) {
+      Sortable.create(document.getElementById('offer-sortable-list'), {
+        animation:  150,
+        handle:     '.olr-handle',
+        ghostClass: 'sortable-ghost',
+        dragClass:  'sortable-drag',
+        onEnd:      _updateOfferRanks,
+      });
+    }
 
     // ── Conferma e cifra offerte ─────────────────────────────────────────────
     var _pendingOfferte = [];
 
     document.getElementById('btn-conferma-offerte').addEventListener('click', function() {
-      // Leggi l'ordine corrente dal pannello sortable → mappa giocatoreId → priorità
+      // Priorità = posizione nella lista sortable (1 = prima riga = massima priorità)
       var priorityMap = {};
-      document.querySelectorAll('#priority-sortable-list .psp-item').forEach(function(el, idx) {
-        priorityMap[el.dataset.giocatoreId] = idx + 1;
+      document.querySelectorAll('#offer-sortable-list .offer-list-row').forEach(function(row, idx) {
+        priorityMap[row.dataset.giocatoreId] = idx + 1;
       });
 
       _pendingOfferte = [];
       var validationErrors = [];
-      document.querySelectorAll('.offer-input-row').forEach(function(row) {
+      document.querySelectorAll('#offer-sortable-list .offer-list-row').forEach(function(row) {
         var input   = row.querySelector('input[type=number]');
+        if (!input) return; // riga con offerta già bloccata — salta
         var importo = parseFloat(input.value);
         var valore  = parseFloat(row.dataset.valore) || 0;
         var nome    = row.dataset.nome;
