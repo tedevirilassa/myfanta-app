@@ -3,18 +3,94 @@
 <head>
   <%- include('../partials/head', { title: 'Rose' }) %>
   <style>
-    .team-section {
-      margin-bottom: 8px;
+    /* ── Tiles grid ──────────────────────────────────────────────── */
+    .tiles-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+    @media (max-width: 900px) { .tiles-grid { grid-template-columns: repeat(3, 1fr); } }
+    @media (max-width: 560px) { .tiles-grid { grid-template-columns: repeat(2, 1fr); } }
+
+    .team-tile {
+      padding: 16px 18px;
+      border: 2px solid var(--gray-200);
+      border-radius: 10px;
+      cursor: pointer;
+      background: #f8fafc;
+      transition: all .15s;
+      user-select: none;
+    }
+    .team-tile:hover { background: #f0fdf4; border-color: var(--green-dark); }
+    .team-tile.active {
+      background: #dcfce7;
+      border-color: var(--green-dark);
+      box-shadow: 0 0 0 3px rgba(22,163,74,.15);
+    }
+    .tile-name  { font-size: .98rem; font-weight: 800; color: var(--green-dark); margin-bottom: 5px; }
+    .tile-pres  { font-size: .81rem; color: var(--gray-500); font-weight: 500; }
+    .tile-count { font-size: .72rem; color: var(--gray-400); margin-top: 4px; }
+
+    /* ── Detail panel ────────────────────────────────────────────── */
+    .team-detail-panel {
       border: 1.5px solid var(--gray-200);
       border-radius: 10px;
       overflow: hidden;
-      cursor: pointer;
-      transition: background .15s;
+      margin-bottom: 24px;
     }
-    .team-section:hover {
-      background: #f0fdf4 !important;
-      border-color: var(--green-dark);
+    .detail-panel-header {
+      display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+      padding: 14px 20px;
+      background: var(--gray-50);
+      border-bottom: 1px solid var(--gray-200);
     }
+    .detail-panel-title { font-size: 1.05rem; font-weight: 800; color: var(--green-dark); }
+    .detail-panel-meta  { font-size: .83rem; color: #fff; }
+    .btn-close-panel {
+      margin-left: auto; font-size: .78rem; padding: 4px 12px;
+      background: var(--gray-100); border: 1px solid var(--gray-300);
+      border-radius: 6px; cursor: pointer; font-weight: 600; color: var(--gray-600);
+    }
+    .btn-close-panel:hover { background: var(--gray-200); }
+
+    /* ── Rosa stats ──────────────────────────────────────────────── */
+    .rosa-stats-row { display: flex; gap: 12px; flex-wrap: wrap; padding: 16px 20px; }
+    .rosa-stat-card {
+      padding: 10px 16px; border-radius: 8px; font-size: .8rem;
+      background: #fef3c7; border: 1px solid #fde68a;
+    }
+    .rosa-stat-card strong { display: block; font-size: 1rem; color: #b45309; }
+    .rosa-stat-card.warn, .rosa-stat-card.ok { background: #fef3c7; border-color: #fde68a; }
+    .rosa-stat-card.warn strong, .rosa-stat-card.ok strong { color: #b45309; }
+
+    /* ── Player table ────────────────────────────────────────────── */
+    .rosa-detail-table { border-collapse: collapse; width: 100%; }
+    .rosa-detail-table th,
+    .rosa-detail-table td { padding: 8px 12px; font-size: .81rem; border-bottom: 1px solid var(--gray-200); }
+    .rosa-detail-table th { background: var(--gray-50); font-weight: 700; text-align: left; }
+    .rosa-detail-table tbody tr:hover { background: #f0fdf4; }
+
+    .ruolo-dot {
+      display: inline-block; width: 22px; height: 22px; line-height: 22px;
+      text-align: center; border-radius: 50%; font-weight: 800; font-size: .68rem; color: #fff;
+    }
+    .ruolo-P { background: #64748b; }
+    .ruolo-D { background: #2563eb; }
+    .ruolo-C { background: #16a34a; }
+    .ruolo-A { background: #dc2626; }
+
+    .badge-tipo { display: inline-block; padding: 2px 8px; border-radius: 12px; font-size: .72rem; font-weight: 700; }
+    .badge-Acquisto { background: #dcfce7; color: #166534; border: 1px solid #bbf7d0; }
+    .badge-Prestito { background: #dbeafe; color: #1e40af; border: 1px solid #bfdbfe; }
+    .badge-Cessione { background: #fef9c3; color: #854d0e; border: 1px solid #fde68a; }
+
+    .btn-taglia {
+      padding: 3px 10px; font-size: .72rem; font-weight: 700;
+      background: #fee2e2; color: #b91c1c; border: 1px solid #fca5a5;
+      border-radius: 6px; cursor: pointer; white-space: nowrap;
+    }
+    .btn-taglia:hover { background: #fca5a5; }
   </style>
 </head>
 <body>
@@ -30,19 +106,201 @@
     <% } %>
 
     <% if (roseData.length === 0) { %>
-      <p style="color:var(--gray-400); font-style:italic;">Nessun team con giocatori trovato.</p>
+      <p style="color:var(--gray-400);font-style:italic;">Nessun team con giocatori trovato.</p>
     <% } else { %>
+
+    <!-- Tiles grid -->
+    <div class="tiles-grid">
       <% roseData.forEach(function(team) { %>
-      <a href="/fanta/rose/<%= team.id %>" class="team-section" style="display:flex;align-items:center;gap:10px;text-decoration:none;padding:14px 20px;background:#f8fafc;">
-        <span style="font-size:.95rem;font-weight:800;color:var(--green-dark);">🏟 <%= team.nome %></span>
-        <% if (team.presidente) { %>
-          <span style="font-size:.78rem;font-weight:500;color:var(--gray-400);">(<%= team.presidente %>)</span>
-        <% } %>
-        <span style="margin-left:auto;font-size:.78rem;font-weight:600;color:var(--gray-400);"><%= team.totale %> giocatori</span>
-        <span style="font-size:.75rem;color:var(--green-dark);">📊 →</span>
-      </a>
+      <div class="team-tile" id="tile-<%= team.id %>" data-id="<%= team.id %>" onclick="_showDetail(<%= team.id %>)">
+        <div class="tile-name">🏟 <%= team.nome %></div>
+        <div class="tile-pres"><%= team.presidente %></div>
+        <div class="tile-count"><%= team.totale %> giocatori</div>
+      </div>
       <% }) %>
+    </div>
+
+    <!-- Detail panels -->
+    <%
+      var _maxP   = parseInt((params && params.rosa_min_portieri)        || 3,  10);
+      var _maxD   = parseInt((params && params.rosa_min_difensori)       || 8,  10);
+      var _maxC   = parseInt((params && params.rosa_min_centrocampisti)  || 8,  10);
+      var _maxA   = parseInt((params && params.rosa_min_attaccanti)      || 6,  10);
+      var _maxFR  = parseInt((params && params.rosa_max_fuorirosa)       || 5,  10);
+      var _maxU21 = parseInt((params && params.rosa_max_under21)         || 2,  10);
+    %>
+    <% roseData.forEach(function(team) { %>
+    <%
+      var _ir  = team.inRosa;
+      var _fr  = team.fuoriRosa;
+      var _u21 = team.u21;
+      var _all = _ir.concat(_fr, _u21);
+      var _totVal = _all.reduce(function(s, g) { return s + (g.valore || 0); }, 0);
+      var _cP  = _ir.filter(function(g) { return g.ruolo === 'P'; }).length;
+      var _cD  = _ir.filter(function(g) { return g.ruolo === 'D'; }).length;
+      var _cC  = _ir.filter(function(g) { return g.ruolo === 'C'; }).length;
+      var _cA  = _ir.filter(function(g) { return g.ruolo === 'A'; }).length;
+    %>
+    <div id="detail-<%= team.id %>" class="team-detail-panel" style="display:none;">
+
+      <div class="detail-panel-header">
+        <span class="detail-panel-title">🏟 <%= team.nome %></span>
+        <span class="detail-panel-meta">Presidente: <strong><%= team.presidente %></strong> · Stagione: <strong><%= stagione %></strong></span>
+        <button class="btn-close-panel" onclick="_closeDetail(event)">✕ Chiudi</button>
+      </div>
+
+      <div class="rosa-stats-row">
+        <div class="rosa-stat-card">Giocatori<strong><%= team.totale %></strong></div>
+        <div class="rosa-stat-card <%= _cP !== _maxP ? 'warn' : 'ok' %>">Portieri<strong><%= _cP %> / <%= _maxP %></strong></div>
+        <div class="rosa-stat-card <%= _cD !== _maxD ? 'warn' : 'ok' %>">Difensori<strong><%= _cD %> / <%= _maxD %></strong></div>
+        <div class="rosa-stat-card <%= _cC !== _maxC ? 'warn' : 'ok' %>">Centrocampisti<strong><%= _cC %> / <%= _maxC %></strong></div>
+        <div class="rosa-stat-card <%= _cA !== _maxA ? 'warn' : 'ok' %>">Attaccanti<strong><%= _cA %> / <%= _maxA %></strong></div>
+        <div class="rosa-stat-card <%= _fr.length > _maxFR ? 'warn' : '' %>">Fuori Rosa<strong><%= _fr.length %> / <%= _maxFR %></strong></div>
+        <div class="rosa-stat-card <%= _u21.length > _maxU21 ? 'warn' : '' %>">U21<strong><%= _u21.length %> / <%= _maxU21 %></strong></div>
+        <div class="rosa-stat-card">Valore Totale<strong><%= _totVal.toFixed(2) %> M</strong></div>
+        <div class="rosa-stat-card">Crediti<strong><%= team.crediti != null ? team.crediti.toFixed(2) + ' M' : '—' %></strong></div>
+      </div>
+
+      <% if (team.totale === 0) { %>
+        <p style="color:var(--gray-400);font-style:italic;padding:16px 20px;">Nessun giocatore con contratto valido.</p>
+      <% } else { %>
+      <div style="overflow-x:auto;">
+        <table class="rosa-detail-table">
+          <thead>
+            <tr>
+              <th>R</th><th>Giocatore</th><th>Squadra</th><th>Età</th>
+              <th>Valore</th><th>Scadenza</th><th>Anni Rim.</th><th>Formula</th>
+              <% if (team.isOwner) { %><th style="width:80px;"></th><% } %>
+            </tr>
+          </thead>
+          <tbody>
+
+            <!-- In Rosa -->
+            <% _ir.forEach(function(g) { %>
+            <tr>
+              <td><span class="ruolo-dot ruolo-<%= g.ruolo %>"><%= g.ruolo %></span></td>
+              <td><strong>
+                <% if (g.transfermarktId) { %>
+                  <a href="https://www.transfermarkt.it/a/profil/spieler/<%= g.transfermarktId %>" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:none;border-bottom:1px dotted var(--gray-400);" title="Vedi su Transfermarkt"><%= g.nome %></a>
+                <% } else { %><%= g.nome %><% } %>
+              </strong></td>
+              <td><%= g.squadra || '—' %></td>
+              <td style="text-align:center;"><%= g.eta || '—' %></td>
+              <td><%= g.valore ? g.valore.toFixed(2) : '—' %></td>
+              <td style="text-align:center;"><%= g.dataFine || '—' %></td>
+              <td style="text-align:center;<%= g.anniContratto <= 1 ? 'color:#dc2626;font-weight:700;' : '' %>"><%= g.anniContratto %></td>
+              <td><span class="badge-tipo badge-<%= g.tipo %>"><%= g.tipo %></span></td>
+              <% if (team.isOwner) { %>
+              <td style="text-align:center;">
+                <% if (g.tipo === 'Acquisto') { %>
+                <% var _pen = g.anniContratto > 1 ? ((g.anniContratto - 1) * g.stipendio) : 0; %>
+                <% var _msg = _pen > 0 ? 'Tagliare ' + g.nome + '? Penale: ' + _pen.toFixed(2) + ' M (' + (g.anniContratto - 1) + ' ann' + (g.anniContratto - 1 === 1 ? 'o' : 'i') + ' x ' + g.stipendio.toFixed(2) + ' M)' : 'Tagliare ' + g.nome + '? Ultimo anno: nessuna penale.'; %>
+                <form method="POST" action="/fanta/contratti/<%= g.contrattoId %>/taglia" style="margin:0;">
+                  <button type="submit" class="btn-taglia" onclick="return confirm(this.dataset.msg)" data-msg="<%= _msg %>">&#9986; Taglia</button>
+                </form>
+                <% } %>
+              </td>
+              <% } %>
+            </tr>
+            <% }) %>
+
+            <!-- Fuori Rosa -->
+            <% if (_fr.length > 0) { %>
+            <tr>
+              <td colspan="<%= team.isOwner ? 9 : 8 %>" style="background:#fef9c3;font-weight:800;font-size:.78rem;color:#854d0e;padding:8px 12px;border-top:2px solid #fde68a;">
+                Fuori Rosa (<%= _fr.length %>)
+              </td>
+            </tr>
+            <% _fr.forEach(function(g) { %>
+            <tr>
+              <td><span class="ruolo-dot ruolo-<%= g.ruolo %>"><%= g.ruolo %></span></td>
+              <td><strong>
+                <% if (g.transfermarktId) { %>
+                  <a href="https://www.transfermarkt.it/a/profil/spieler/<%= g.transfermarktId %>" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:none;border-bottom:1px dotted var(--gray-400);" title="Vedi su Transfermarkt"><%= g.nome %></a>
+                <% } else { %><%= g.nome %><% } %>
+              </strong></td>
+              <td><%= g.squadra || '—' %></td>
+              <td style="text-align:center;"><%= g.eta || '—' %></td>
+              <td><%= g.valore ? g.valore.toFixed(2) : '—' %></td>
+              <td style="text-align:center;"><%= g.dataFine || '—' %></td>
+              <td style="text-align:center;<%= g.anniContratto <= 1 ? 'color:#dc2626;font-weight:700;' : '' %>"><%= g.anniContratto %></td>
+              <td><span class="badge-tipo badge-<%= g.tipo %>"><%= g.tipo %></span></td>
+              <% if (team.isOwner) { %>
+              <td style="text-align:center;">
+                <% if (g.tipo === 'Acquisto') { %>
+                <% var _penF = g.anniContratto > 1 ? ((g.anniContratto - 1) * g.stipendio) : 0; %>
+                <% var _msgF = _penF > 0 ? 'Tagliare ' + g.nome + '? Penale: ' + _penF.toFixed(2) + ' M (' + (g.anniContratto - 1) + ' ann' + (g.anniContratto - 1 === 1 ? 'o' : 'i') + ' x ' + g.stipendio.toFixed(2) + ' M)' : 'Tagliare ' + g.nome + '? Ultimo anno: nessuna penale.'; %>
+                <form method="POST" action="/fanta/contratti/<%= g.contrattoId %>/taglia" style="margin:0;">
+                  <button type="submit" class="btn-taglia" onclick="return confirm(this.dataset.msg)" data-msg="<%= _msgF %>">&#9986; Taglia</button>
+                </form>
+                <% } %>
+              </td>
+              <% } %>
+            </tr>
+            <% }) %>
+            <% } %>
+
+            <!-- U21 -->
+            <% if (_u21.length > 0) { %>
+            <tr>
+              <td colspan="<%= team.isOwner ? 9 : 8 %>" style="background:#dbeafe;font-weight:800;font-size:.78rem;color:#1e40af;padding:8px 12px;border-top:2px solid #bfdbfe;">
+                U21 (<%= _u21.length %>)
+              </td>
+            </tr>
+            <% _u21.forEach(function(g) { %>
+            <tr>
+              <td><span class="ruolo-dot ruolo-<%= g.ruolo %>"><%= g.ruolo %></span></td>
+              <td><strong>
+                <% if (g.transfermarktId) { %>
+                  <a href="https://www.transfermarkt.it/a/profil/spieler/<%= g.transfermarktId %>" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:none;border-bottom:1px dotted var(--gray-400);" title="Vedi su Transfermarkt"><%= g.nome %></a>
+                <% } else { %><%= g.nome %><% } %>
+              </strong></td>
+              <td><%= g.squadra || '—' %></td>
+              <td style="text-align:center;"><%= g.eta || '—' %></td>
+              <td><%= g.valore ? g.valore.toFixed(2) : '—' %></td>
+              <td style="text-align:center;"><%= g.dataFine || '—' %></td>
+              <td style="text-align:center;<%= g.anniContratto <= 1 ? 'color:#dc2626;font-weight:700;' : '' %>"><%= g.anniContratto %></td>
+              <td><span class="badge-tipo badge-<%= g.tipo %>"><%= g.tipo %></span></td>
+              <% if (team.isOwner) { %>
+              <td style="text-align:center;">
+                <% if (g.tipo === 'Acquisto') { %>
+                <% var _penU = g.anniContratto > 1 ? ((g.anniContratto - 1) * g.stipendio) : 0; %>
+                <% var _msgU = _penU > 0 ? 'Tagliare ' + g.nome + '? Penale: ' + _penU.toFixed(2) + ' M (' + (g.anniContratto - 1) + ' ann' + (g.anniContratto - 1 === 1 ? 'o' : 'i') + ' x ' + g.stipendio.toFixed(2) + ' M)' : 'Tagliare ' + g.nome + '? Ultimo anno: nessuna penale.'; %>
+                <form method="POST" action="/fanta/contratti/<%= g.contrattoId %>/taglia" style="margin:0;">
+                  <button type="submit" class="btn-taglia" onclick="return confirm(this.dataset.msg)" data-msg="<%= _msgU %>">&#9986; Taglia</button>
+                </form>
+                <% } %>
+              </td>
+              <% } %>
+            </tr>
+            <% }) %>
+            <% } %>
+
+          </tbody>
+        </table>
+      </div>
+      <% } %>
+    </div>
+    <% }) %>
+
     <% } %>
   </div>
+
+  <script>
+    function _showDetail(teamId) {
+      document.querySelectorAll('.team-detail-panel').forEach(function(d) { d.style.display = 'none'; });
+      document.querySelectorAll('.team-tile').forEach(function(t) { t.classList.remove('active'); });
+      var panel = document.getElementById('detail-' + teamId);
+      var tile  = document.getElementById('tile-'   + teamId);
+      if (panel) panel.style.display = 'block';
+      if (tile)  tile.classList.add('active');
+      if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    function _closeDetail(e) {
+      if (e) e.stopPropagation();
+      document.querySelectorAll('.team-detail-panel').forEach(function(d) { d.style.display = 'none'; });
+      document.querySelectorAll('.team-tile').forEach(function(t) { t.classList.remove('active'); });
+    }
+  </script>
 </body>
 </html>

@@ -1535,6 +1535,11 @@ async function showRose(req, res) {
         rosaGiocatori: {
           select: { giocatoreId: true, categoria: true },
         },
+        situazioniFinanziarie: {
+          orderBy: { id: "desc" },
+          take: 1,
+          select: { crediti: true },
+        },
       },
     });
 
@@ -1544,15 +1549,24 @@ async function showRose(req, res) {
       const rosaMap = {};
       team.rosaGiocatori.forEach((r) => { rosaMap[r.giocatoreId] = r.categoria; });
 
-      const giocatori = team.contratti.map((c) => ({
-        id: c.giocatore.id,
-        nome: c.giocatore.nome,
-        ruolo: c.giocatore.ruolo,
-        squadra: c.giocatore.squadra,
-        eta: c.giocatore.eta,
-        valore: c.giocatore.valore ? +c.giocatore.valore : null,
-        categoria: rosaMap[c.giocatore.id] || "InRosa",
-      }));
+      const giocatori = team.contratti.map((c) => {
+        const anni = getRemainingContractYears(c.dataFine);
+        return {
+          id: c.giocatore.id,
+          contrattoId: c.id,
+          nome: c.giocatore.nome,
+          ruolo: c.giocatore.ruolo,
+          squadra: c.giocatore.squadra,
+          eta: c.giocatore.eta,
+          valore: c.giocatore.valore ? +c.giocatore.valore : null,
+          anniContratto: anni != null ? anni : c.durataContratto,
+          tipo: c.tipo,
+          dataFine: c.dataFine || null,
+          categoria: rosaMap[c.giocatore.id] || "InRosa",
+          stipendio: c.importoOperazione ? +c.importoOperazione : 0,
+          transfermarktId: c.giocatore.transfermarktId || null,
+        };
+      });
 
       const inRosa = giocatori
         .filter((g) => g.categoria === "InRosa")
@@ -1568,6 +1582,8 @@ async function showRose(req, res) {
         id: team.id,
         nome: team.nome,
         presidente: team.user?.nickname || team.user?.email || "—",
+        isOwner: team.user?.id === req.user?.id,
+        crediti: team.situazioniFinanziarie[0]?.crediti != null ? +team.situazioniFinanziarie[0].crediti : null,
         inRosa,
         fuoriRosa,
         u21,
@@ -1578,6 +1594,7 @@ async function showRose(req, res) {
     res.render("fanta/rose", {
       roseData,
       stagione,
+      params,
       currentUser: req.user,
       error: null,
     });
@@ -1586,6 +1603,7 @@ async function showRose(req, res) {
     res.render("fanta/rose", {
       roseData: [],
       stagione: "",
+      params: {},
       currentUser: req.user,
       error: "Errore nel caricamento: " + err.message,
     });
