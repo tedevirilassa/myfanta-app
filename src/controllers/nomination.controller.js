@@ -156,22 +156,6 @@ async function createNomination(req, res) {
       },
     });
 
-    // Notifica agli altri presidenti: debounce 45s — accumula tutte le nomination
-    // della stessa sessione in un'unica email+banner consolidata.
-    // Viene inviata dopo 45s di inattività, o subito se il presidente clicca "Invia".
-    try {
-      const { scheduleNominationNotif } = require('../services/nomination-notifier.service');
-      const nomTag = req.user.nickname || req.user.email.split('@')[0];
-      scheduleNominationNotif({
-        nominatorUserId: userId,
-        nominatorTag:    nomTag,
-        teamNome:        fantaTeam.nome,
-        auctionDate,
-        giocatoreNome:   nomination.giocatore.nome,
-        giocatoreRuolo:  nomination.giocatore.ruolo,
-      });
-    } catch { /* non blocca */ }
-
     return res.status(201).json({ ok: true, nomination });
 
   } catch (err) {
