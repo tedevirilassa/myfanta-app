@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <%- include('../partials/head', { title: 'Plusvalenze' }) %>
+  <style>
+    .pl-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; margin-bottom: 32px; }
+    .pl-card { background: #fff; border-radius: 12px; padding: 20px 22px; box-shadow: 0 2px 12px rgba(92,15,15,.07); border-top: 4px solid var(--green-mid); }
+    .pl-card.total { border-top-color: #6366f1; }
+    .pl-card-title { font-size: .72rem; text-transform: uppercase; letter-spacing: .7px; color: var(--gray-400); font-weight: 700; margin-bottom: 14px; }
+    .pl-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: .85rem; }
+    .pl-row .label { color: var(--gray-400); }
+    .pl-row .val { font-weight: 700; }
+    .pl-netto { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--gray-200); display: flex; justify-content: space-between; align-items: center; }
+    .pl-netto .label { font-size: .78rem; font-weight: 700; color: var(--gray-500); }
+    .pl-netto .val { font-size: 1.25rem; font-weight: 900; }
+    .pos { color: #16a34a; }
+    .neg { color: #dc2626; }
+    .neu { color: var(--gray-400); }
+
+    .pl-badge { border-radius: 10px; padding: 3px 12px; font-size: .72rem; font-weight: 700; white-space: nowrap; }
+    .pl-badge.pos { background: #dcfce7; color: #166534; }
+    .pl-badge.neg { background: #fee2e2; color: #991b1b; }
+    .pl-badge.neu { background: #f1f5f9; color: #475569; }
+
+    .pl-section { margin-bottom: 28px; }
+    .pl-section-title { font-size: .78rem; font-weight: 800; text-transform: uppercase; letter-spacing: .6px; color: var(--white); margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
+    .pl-table-wrap { background: #fff; border-radius: 10px; box-shadow: 0 2px 10px rgba(92,15,15,.07); overflow-x: auto; }
+    .pl-table { width: 100%; border-collapse: collapse; font-size: .8rem; }
+    .pl-table th { padding: 8px 12px; text-align: left; font-size: .68rem; text-transform: uppercase; letter-spacing: .5px; color: var(--gray-400); background: var(--gray-100); font-weight: 700; border-bottom: 2px solid var(--gray-200); white-space: nowrap; }
+    .pl-table td { padding: 8px 12px; border-top: 1px solid var(--gray-200); vertical-align: middle; }
+    .pl-table tr:hover td { background: var(--gray-100); }
+
+    .tipo-vendita  { display:inline-block; background:#d1fae5; color:#065f46; border-radius:999px; padding:2px 9px; font-size:.65rem; font-weight:900; text-transform:uppercase; letter-spacing:.4px; }
+    .tipo-acquisto { display:inline-block; background:#dbeafe; color:#1d4ed8; border-radius:999px; padding:2px 9px; font-size:.65rem; font-weight:900; text-transform:uppercase; letter-spacing:.4px; }
+    .tipo-svincolo { display:inline-block; background:#fef9c3; color:#92400e; border-radius:999px; padding:2px 9px; font-size:.65rem; font-weight:900; text-transform:uppercase; letter-spacing:.4px; }
+
+    .empty-note { color: var(--gray-400); font-size: .82rem; padding: 14px 12px; font-style: italic; }
+  </style>
+</head>
+<body>
+<%- include('../partials/nav') %>
+<main>
+  <div class="page-header">
+    <h1 class="page-title">📈 Plusvalenze — <%= team.nome %></h1>
+    <p style="font-size:.82rem;color:var(--gray-400);margin-top:4px;">
+      Riepilogo entrate e uscite di mercato. <strong>Entrate</strong>: vendite P2P + rimborsi svincolo.
+      <strong>Uscite</strong>: acquisti P2P + acquisti asta.
+    </p>
+  </div>
+
+  <% if (typeof error !== 'undefined' && error) { %>
+  <div class="alert alert-error" style="margin-bottom:20px;"><%= error %></div>
+  <% } %>
+
+  <%
+    function nettoClass(n) { return n > 0 ? 'pos' : n < 0 ? 'neg' : 'neu'; }
+    function nettoStr(n)   { return (n > 0 ? '+' : '') + n.toFixed(2) + ' M€'; }
+    function badgeClass(n) { return n > 0 ? 'pos' : n < 0 ? 'neg' : 'neu'; }
+    function badgeLabel(n) { return n > 0 ? '↑ plusvalenza' : n < 0 ? '↓ minusvalenza' : '= pareggio'; }
+    function fmtDate(d) {
+      if (!d) return '—';
+      const dd = new Date(d);
+      return dd.toLocaleDateString('it-IT', { day:'2-digit', month:'2-digit', year:'numeric' });
+    }
+  %>
+
+  <%# ── Riepilogo card ── %>
+  <div class="pl-grid">
+
+    <%# Card Mercato Privato %>
+    <div class="pl-card">
+      <div class="pl-card-title">🔄 Mercato Privato (P2P)</div>
+      <div class="pl-row">
+        <span class="label">Vendite (entrate)</span>
+        <span class="val pos">+<%= p2p.entrate.toFixed(2) %> M€</span>
+      </div>
+      <div class="pl-row">
+        <span class="label">Acquisti (uscite)</span>
+        <span class="val neg">-<%= p2p.uscite.toFixed(2) %> M€</span>
+      </div>
+      <div class="pl-netto">
+        <span class="label">Netto P2P</span>
+        <span class="val <%= nettoClass(p2p.netto) %>"><%= nettoStr(p2p.netto) %></span>
+      </div>
+    </div>
+
+    <%# Card Svincoli %>
+    <div class="pl-card">
+      <div class="pl-card-title">🔓 Svincoli (rimborsi)</div>
+      <div class="pl-row">
+        <span class="label">Rimborsi ricevuti</span>
+        <span class="val pos">+<%= svincoli.entrate.toFixed(2) %> M€</span>
+      </div>
+      <div class="pl-netto">
+        <span class="label">Netto svincoli</span>
+        <span class="val <%= nettoClass(svincoli.netto) %>"><%= nettoStr(svincoli.netto) %></span>
+      </div>
+    </div>
+
+    <%# Card Totale %>
+    <div class="pl-card total">
+      <div class="pl-card-title">📊 Totale complessivo</div>
+      <div class="pl-row">
+        <span class="label">Entrate totali</span>
+        <span class="val pos">+<%= totale.entrate.toFixed(2) %> M€</span>
+      </div>
+      <div class="pl-row">
+        <span class="label">Uscite totali</span>
+        <span class="val neg">-<%= totale.uscite.toFixed(2) %> M€</span>
+      </div>
+      <div class="pl-netto">
+        <span class="label">Netto globale</span>
+        <span class="val <%= nettoClass(totale.netto) %>"><%= nettoStr(totale.netto) %></span>
+      </div>
+      <div style="margin-top:12px;text-align:center;">
+        <span class="pl-badge <%= badgeClass(totale.netto) %>"><%= badgeLabel(totale.netto) %></span>
+      </div>
+    </div>
+
+  </div>
+
+  <%# ── Dettaglio Mercato Privato ── %>
+  <div class="pl-section">
+    <div class="pl-section-title">🔄 Dettaglio operazioni — Mercato Privato</div>
+    <div class="pl-table-wrap">
+      <% if (p2p.dettagli.length === 0) { %>
+        <div class="empty-note">Nessuna operazione di mercato privato registrata.</div>
+      <% } else { %>
+      <table class="pl-table">
+        <thead><tr>
+          <th>Data</th>
+          <th>Tipo</th>
+          <th>Giocatore</th>
+          <th style="text-align:right;">Importo (M€)</th>
+        </tr></thead>
+        <tbody>
+          <% p2p.dettagli.forEach(function(d) { %>
+          <tr>
+            <td style="color:var(--gray-400);font-size:.75rem;white-space:nowrap;"><%= fmtDate(d.data) %></td>
+            <td><span class="tipo-<%= d.tipo %>"><%= d.tipo === 'vendita' ? 'Vendita' : 'Acquisto' %></span></td>
+            <td style="font-weight:600;"><%= (d.ctx && d.ctx.giocatoreNome) ? d.ctx.giocatoreNome : '—' %></td>
+            <td style="text-align:right;font-weight:700;<%= d.tipo === 'vendita' ? 'color:#16a34a' : 'color:#dc2626' %>">
+              <%= d.tipo === 'vendita' ? '+' : '-' %><%= d.imp.toFixed(2) %>
+            </td>
+          </tr>
+          <% }); %>
+        </tbody>
+      </table>
+      <% } %>
+    </div>
+  </div>
+
+  <%# ── Dettaglio Svincoli ── %>
+  <div class="pl-section">
+    <div class="pl-section-title">🔓 Dettaglio operazioni — Svincoli</div>
+    <div class="pl-table-wrap">
+      <% if (svincoli.dettagli.length === 0) { %>
+        <div class="empty-note">Nessuno svincolo registrato.</div>
+      <% } else { %>
+      <table class="pl-table">
+        <thead><tr>
+          <th>Data</th>
+          <th>Tipo</th>
+          <th>Giocatore</th>
+          <th style="text-align:right;">Rimborso (M€)</th>
+        </tr></thead>
+        <tbody>
+          <% svincoli.dettagli.forEach(function(d) { %>
+          <tr>
+            <td style="color:var(--gray-400);font-size:.75rem;white-space:nowrap;"><%= fmtDate(d.data) %></td>
+            <td><span class="tipo-svincolo">Svincolo</span></td>
+            <td style="font-weight:600;"><%= (d.ctx && d.ctx.giocatoreNome) ? d.ctx.giocatoreNome : '—' %></td>
+            <td style="text-align:right;font-weight:700;color:#16a34a;">+<%= d.imp.toFixed(2) %></td>
+          </tr>
+          <% }); %>
+        </tbody>
+      </table>
+      <% } %>
+    </div>
+  </div>
+
+</main>
+</body>
+</html>

@@ -1439,7 +1439,70 @@ async function showStoricoAste(req, res) {
   }
 }
 
-module.exports = { showClassifica, showRiepilogo, showPresidente, showFinanze, showDiario, showLog, showGiocatori, showListaGiocatori, showRose, showRosaDettaglio, showRegolamento, showDashboard, showRinnoviCheck, showMovimenti, showStoricoAste };
+// ── GET /fanta/plusvalenze ─────────────────────────────────────────────────────
+async function showPlusvalenze(req, res) {
+  try {
+    const team = await prisma.fantaTeam.findFirst({
+      where: { userId: req.user.id },
+      select: { id: true, nome: true },
+    });
+    if (!team) return res.redirect('/fanta/classifica');
+
+    const CAUSALI_P2P_ENTRATE = new Set(['TRASFERIMENTO_P2P_VENDITA']);
+    const CAUSALI_P2P_USCITE  = new Set(['TRASFERIMENTO_P2P_ACQUISTO']);
+    const CAUSALI_SVINCOLO    = new Set(['SVINCOLO_RIMBORSO', 'SVINCOLO_RIMBORSO_CLAUSOLA']);
+    const CAUSALI_COSTO       = new Set(['ACQUISTO_ASTA']);
+
+    const movimenti = await prisma.movimentoFinanziario.findMany({
+      where: { fantaTeamId: team.id },
+      select: { causale: true, importo: true, contesto: true, createdAt: true },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    let p2pEntrate = 0, p2pUscite = 0, svincoliEntrate = 0, costoAcquisti = 0;
+    const dettagliP2P = [], dettagliSvincoli = [];
+
+    for (const m of movimenti) {
+      const imp = Number(m.importo);
+      let ctx = {};
+      try { ctx = m.contesto ? JSON.parse(m.contesto) : {}; } catch { /* ignore */ }
+      if (CAUSALI_P2P_ENTRATE.has(m.causale))  { p2pEntrate     += imp;           dettagliP2P.push({ tipo: 'vendita',  imp, ctx, data: m.createdAt }); }
+      if (CAUSALI_P2P_USCITE.has(m.causale))   { p2pUscite      += Math.abs(imp); dettagliP2P.push({ tipo: 'acquisto', imp: Math.abs(imp), ctx, data: m.createdAt }); }
+      if (CAUSALI_SVINCOLO.has(m.causale))     { svincoliEntrate += imp;           dettagliSvincoli.push({ imp, ctx, data: m.createdAt }); }
+      if (CAUSALI_COSTO.has(m.causale))        { costoAcquisti  += Math.abs(imp); }
+    }
+
+    const r = (n) => Math.round(n * 100) / 100;
+    res.render('fanta/plusvalenze', {
+      currentUser: req.user,
+      team,
+      p2p: {
+        entrate: r(p2pEntrate), uscite: r(p2pUscite),
+        netto: r(p2pEntrate - p2pUscite), dettagli: dettagliP2P,
+      },
+      svincoli: {
+        entrate: r(svincoliEntrate), netto: r(svincoliEntrate), dettagli: dettagliSvincoli,
+      },
+      totale: {
+        entrate: r(p2pEntrate + svincoliEntrate),
+        uscite:  r(p2pUscite + costoAcquisti),
+        netto:   r(p2pEntrate + svincoliEntrate - p2pUscite - costoAcquisti),
+      },
+    });
+  } catch (err) {
+    console.error('showPlusvalenze error:', err.message);
+    res.status(500).render('fanta/plusvalenze', {
+      currentUser: req.user,
+      team: req.user?.fantaTeam || { nome: '—' },
+      p2p: { entrate: 0, uscite: 0, netto: 0, dettagli: [] },
+      svincoli: { entrate: 0, netto: 0, dettagli: [] },
+      totale: { entrate: 0, uscite: 0, netto: 0 },
+      error: 'Errore nel caricamento: ' + err.message,
+    });
+  }
+}
+
+module.exports = { showClassifica, showRiepilogo, showPresidente, showFinanze, showDiario, showLog, showGiocatori, showListaGiocatori, showRose, showRosaDettaglio, showRegolamento, showDashboard, showRinnoviCheck, showMovimenti, showStoricoAste, showPlusvalenze };
 
 // ── GET /fanta/rose ───────────────────────────────────────────────────────────
 async function showRose(req, res) {

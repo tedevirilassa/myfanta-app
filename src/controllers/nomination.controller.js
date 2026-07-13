@@ -38,6 +38,16 @@ async function createNomination(req, res) {
   const gId         = parseInt(giocatoreId, 10);
   const auctionDate = getNextAstaDay(new Date(), astaGiorno);
 
+  // Check se l'utente ha già inviato il riepilogo nomination per questa asta
+  const lockKey   = `nom_inviata_${userId}_${auctionDate.toISOString().split('T')[0]}`;
+  const lockParam = await prisma.parametro.findUnique({ where: { chiave: lockKey } }).catch(() => null);
+  if (lockParam?.valore === '1') {
+    return res.status(409).json({
+      error:   'NOMINATIONS_LOCKED',
+      message: 'Hai già inviato il riepilogo nomination per questa asta. Non è possibile aggiungere ulteriori nomination.',
+    });
+  }
+
   try {
     let nomination;
 
