@@ -28,6 +28,7 @@ router.get("/storico-aste",      ctrl.showStoricoAste);
 router.get("/rinnovi",                  rinnoviCtrl.showMieProposte);
 router.get("/rinnovi/check",            ctrl.showRinnoviCheck);
 router.get("/movimenti",                ctrl.showMovimenti);
+router.get("/plusvalenze",              ctrl.showPlusvalenze);
 router.get("/rinnovi/pubblico",         rinnoviCtrl.showRinnoviPubblico);
 router.post("/rinnovi/proposte",        rinnoviCtrl.createProposta);
 router.post("/rinnovi/proposte/:id/delete", rinnoviCtrl.deleteProposta);
