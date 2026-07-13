@@ -68,6 +68,14 @@ async function createNomination(req, res) {
         throw Object.assign(new Error('PLAYER_ALREADY_NOMINATED'), { status: 409, code: 'PLAYER_ALREADY_NOMINATED' });
       }
 
+      // 1b. Check lock nomination inviata dentro la tx (SELECT FOR UPDATE — protegge da TOCTOU)
+      const lockRows = await tx.$queryRaw`
+        SELECT valore FROM parametri WHERE chiave = ${lockKey} FOR UPDATE
+      `;
+      if (lockRows[0]?.valore === '1') {
+        throw Object.assign(new Error('NOMINATIONS_LOCKED'), { status: 409, code: 'NOMINATIONS_LOCKED' });
+      }
+
       // 2. Check player has no active fanta contract (not already owned by a team)
       const activeContratto = await tx.contratto.findFirst({
         where: { giocatoreId: gId, valido: true },
@@ -79,7 +87,7 @@ async function createNomination(req, res) {
       // 2b. Check prelazione: se il giocatore ha una prelazione PENDING attiva,
       //     solo il presidente titolare può nominarlo.
       const { getPrelazioneAttiva, esercitaPrelazione } = require('../services/riscatto-rientro.service');
-      const prelazione = await getPrelazioneAttiva(gId);
+      const prelazione = await getPrelazioneAttiva(gId, tx);
       if (prelazione) {
         if (prelazione.userId !== userId) {
           throw Object.assign(
@@ -87,8 +95,8 @@ async function createNomination(req, res) {
             { status: 409, code: 'PRELAZIONE_ATTIVA', prelazioneScadenza: prelazione.scadenzaAt }
           );
         }
-        // Il titolare sta esercitando la prelazione: la marca come ESERCITATA
-        await esercitaPrelazione(prelazione.id);
+        // Il titolare sta esercitando la prelazione: la marca come ESERCITATA (dentro la tx)
+        await esercitaPrelazione(prelazione.id, tx);
       }
 
       // 3. Check user's nomination count for this auction (max, only PENDING)
@@ -607,6 +615,14 @@ async function ritiraNomination(req, res) {
   let nomination = null;
   try {
     await prisma.$transaction(async (tx) => {
+      // Check lock dentro la tx con SELECT FOR UPDATE (protegge da TOCTOU)
+      const lockRows = await tx.$queryRaw`
+        SELECT valore FROM parametri WHERE chiave = ${lockKey} FOR UPDATE
+      `;
+      if (lockRows[0]?.valore === '1') {
+        throw Object.assign(new Error('Hai già inviato la lista definitiva. Non puoi più modificare le nomination per questa asta.'), { status: 409, code: 'NOMINATIONS_LOCKED' });
+      }
+
       nomination = await tx.nomination.findUnique({ where: { id: nomId } });
       if (!nomination) throw Object.assign(new Error('Nomination non trovata.'), { status: 404 });
       if (nomination.userId !== userId) throw Object.assign(new Error('Non puoi ritirare nomination di altri presidenti.'), { status: 403 });
@@ -648,6 +664,21 @@ async function inviaRiepilogoNominations(req, res) {
     return res.status(400).json({ error: 'NO_NOMINATIONS', message: 'Nessuna nomination da inviare.' });
   }
 
+  // Crea il lock PRIMA di inviare l'email: se due richieste arrivano
+  // simultaneamente, la seconda ottiene un errore P2002 (unique) e non invia.
+  const lockKey = `nom_inviata_${userId}_${auctionDate.toISOString().split('T')[0]}`;
+  try {
+    await prisma.parametro.create({
+      data: { chiave: lockKey, valore: '1', descrizione: `Nomination inviate utente ${userId} asta ${auctionDate.toISOString().split('T')[0]}` },
+    });
+  } catch (e) {
+    if (e.code === 'P2002') {
+      return res.status(409).json({ error: 'ALREADY_SENT', message: 'Riepilogo già inviato per questa asta.' });
+    }
+    return res.status(500).json({ error: 'ERROR', message: e.message });
+  }
+  parametriService.invalidateCache();
+
   try {
     const { flushNominationNotif } = require('../services/nomination-notifier.service');
     const nomTag = req.user.nickname || req.user.email.split('@')[0];
@@ -659,15 +690,6 @@ async function inviaRiepilogoNominations(req, res) {
       nominations:     mieNoms.map(n => ({ nome: n.giocatore.nome, ruolo: n.giocatore.ruolo })),
     });
   } catch { /* non blocca */ }
-
-  // Salva il lock server-side: impedisce ritratte successive
-  const lockKey = `nom_inviata_${userId}_${auctionDate.toISOString().split('T')[0]}`;
-  await prisma.parametro.upsert({
-    where:  { chiave: lockKey },
-    update: { valore: '1' },
-    create: { chiave: lockKey, valore: '1', descrizione: `Nomination inviate utente ${userId} asta ${auctionDate.toISOString().split('T')[0]}` },
-  }).catch(() => {});
-  parametriService.invalidateCache();
 
   return res.json({ ok: true, count: mieNoms.length });
 }

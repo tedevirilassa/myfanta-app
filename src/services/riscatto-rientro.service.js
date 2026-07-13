@@ -147,16 +147,16 @@ async function checkRientriAndNotify(rientrati) {
  * @param {number} giocatoreId
  * @returns {Promise<object|null>}
  */
-async function getPrelazioneAttiva(giocatoreId) {
+async function getPrelazioneAttiva(giocatoreId, client = prisma) {
   const ora = new Date();
 
   // Auto-decade le prelazioni PENDING scadute per questo giocatore
-  await prisma.prelazione.updateMany({
+  await client.prelazione.updateMany({
     where: { giocatoreId, stato: 'PENDING', scadenzaAt: { lt: ora } },
     data:  { stato: 'DECADUTA' },
   });
 
-  return prisma.prelazione.findFirst({
+  return client.prelazione.findFirst({
     where: { giocatoreId, stato: 'PENDING', scadenzaAt: { gte: ora } },
   });
 }
@@ -165,9 +165,10 @@ async function getPrelazioneAttiva(giocatoreId) {
  * Marca una prelazione come ESERCITATA (chiamato quando il titolare nomina
  * il giocatore durante il periodo di prelazione).
  * @param {number} prelazioneId
+ * @param {object} [client] - client Prisma (tx o globale)
  */
-async function esercitaPrelazione(prelazioneId) {
-  return prisma.prelazione.update({
+async function esercitaPrelazione(prelazioneId, client = prisma) {
+  return client.prelazione.update({
     where: { id: prelazioneId },
     data:  { stato: 'ESERCITATA' },
   });

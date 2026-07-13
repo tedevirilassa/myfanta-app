@@ -395,14 +395,16 @@ async function applyAssegna(req, res) {
       if (!sf) { errors.push(`SF mancante per team ${offer.teamNome}`); continue; }
 
       const prezzoAcquisto = offer.importo;
-      // Usa l'ultima quotazione TM dalla tabella quotazioni (fonte più affidabile
-      // di giocatore.valore, che potrebbe essere stato impostato manualmente).
-      const valTM          = await ultimaQuotazioneTx(tx, gId, giocatore.valore);
-      const stipendio      = Math.round(valTM * stipendioPct * 100) / 100;
-      const cTot           = Math.round((prezzoAcquisto + stipendio) * 100) / 100;
+      let stipendio, cTot;
 
       try {
         await prisma.$transaction(async (tx) => {
+          // Usa l'ultima quotazione TM dalla tabella quotazioni (fonte più affidabile
+          // di giocatore.valore, che potrebbe essere stato impostato manualmente).
+          const valTM = await ultimaQuotazioneTx(tx, gId, giocatore.valore);
+          stipendio   = Math.round(valTM * stipendioPct * 100) / 100;
+          cTot        = Math.round((prezzoAcquisto + stipendio) * 100) / 100;
+
           // 1. Scala subito la SF (fondi prenotati)
           const creditiPre    = Number(sf.crediti);
           const patrimonioPre = Number(sf.patrimonio);
@@ -415,10 +417,6 @@ async function applyAssegna(req, res) {
             where: { id: sf.id },
             data:  { crediti: creditiPost, patrimonio: patrimonioPost, stipendi: stipendiPost },
           });
-          // aggiorna sfMap per iterazioni successive
-          sf.crediti    = creditiPost;
-          sf.patrimonio = patrimonioPost;
-          sf.stipendi   = stipendiPost;
 
           // 2. Crea la proposta contratto
           await tx.propostaContrattoAsta.create({
@@ -471,6 +469,13 @@ async function applyAssegna(req, res) {
           });
         });
 
+        // Aggiorna sfMap solo dopo il commit confermato (BUG-F: evita doppia detrazione in caso di rollback)
+        const creditiPre2    = Number(sf.crediti);
+        const patrimonioPre2 = Number(sf.patrimonio);
+        const stipendiPre2   = Number(sf.stipendi);
+        sf.crediti    = Math.round((creditiPre2    - cTot)      * 100) / 100;
+        sf.patrimonio = Math.round((patrimonioPre2 - cTot)      * 100) / 100;
+        sf.stipendi   = Math.round((stipendiPre2   + stipendio) * 100) / 100;
         applicati++;
       } catch (err) {
         errors.push(`${giocatore.nome}: ${err.message}`);
@@ -648,13 +653,11 @@ async function annullaProposte(req, res) {
 
     for (const proposta of proposte) {
       try {
-        // Trova SF del team (per rimborso)
-        const sf = await prisma.situazioneFinanziaria.findFirst({
-          where: { fantaTeamId: proposta.fantaTeamId },
-        });
-
         await prisma.$transaction(async (tx) => {
-          // 1. Rimborsa SF se esiste
+          // 1. Rimborsa SF se esiste — letta dentro la tx per evitare race condition
+          const sf = await tx.situazioneFinanziaria.findFirst({
+            where: { fantaTeamId: proposta.fantaTeamId },
+          });
           if (sf) {
             const cTot         = Number(proposta.costoTotale);
             const stipendio    = Number(proposta.stipendio);

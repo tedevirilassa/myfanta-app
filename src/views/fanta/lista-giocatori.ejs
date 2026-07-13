@@ -508,12 +508,16 @@
                 <td>
                   <% if (g.active && g.availability === 'available' && g.contratti.length === 0) { %>
                     <%
-                      const _nominaDisabled = !windowOpen || (typeof mieNominations !== 'undefined' && mieNominations.length >= maxNominationsPerAsta);
+                      const _nominaDisabled = !windowOpen
+                        || (typeof nominationsInviate !== 'undefined' && nominationsInviate)
+                        || (typeof mieNominations !== 'undefined' && mieNominations.length >= maxNominationsPerAsta);
                       const _nominaTitle = !windowOpen
                         ? 'Finestra nomination chiusa'
-                        : (typeof mieNominations !== 'undefined' && mieNominations.length >= maxNominationsPerAsta)
-                          ? `Hai già ${maxNominationsPerAsta} nomination per questa asta`
-                          : 'Nomina questo giocatore per l\'asta';
+                        : (typeof nominationsInviate !== 'undefined' && nominationsInviate)
+                          ? 'Hai già inviato la lista definitiva per questa asta'
+                          : (typeof mieNominations !== 'undefined' && mieNominations.length >= maxNominationsPerAsta)
+                            ? `Hai già ${maxNominationsPerAsta} nomination per questa asta`
+                            : 'Nomina questo giocatore per l\'asta';
                       const _valore = g.valore !== null ? Number(g.valore) : 0;
                     %>
                     <button
@@ -741,8 +745,15 @@
       <% }) %>
     </ul>
     <div class="nom-drawer-footer">
-      <button class="btn-invia-nom" id="btn-invia-nominations">
-        ✅ Invia Nominations
+      <button class="btn-invia-nom" id="btn-invia-nominations"
+        <% if (typeof nominationsInviate !== 'undefined' && nominationsInviate) { %>
+          disabled title="Nomination già inviate per questa asta"
+        <% } %>>
+        <% if (typeof nominationsInviate !== 'undefined' && nominationsInviate) { %>
+          🔒 Nomination inviate
+        <% } else { %>
+          ✅ Invia Nominations
+        <% } %>
       </button>
     </div>
   </div>
@@ -767,16 +778,18 @@
     var _nomMax   = <%= typeof maxNominationsPerAsta !== 'undefined' ? maxNominationsPerAsta : 2 %>;
     var _auctionKey = '<%= typeof nextMonday !== "undefined" && nextMonday ? new Date(nextMonday).toISOString().split("T")[0] : "" %>';
     var _ssKey = 'nom_inviato_' + _auctionKey;
+    var _nominationsInviate = <%= (typeof nominationsInviate !== 'undefined' && nominationsInviate) ? 'true' : 'false' %>;
 
     // ── Drawer helpers ────────────────────────────────────────────
     var _drawer    = document.getElementById('nom-drawer');
     var _drawerList = document.getElementById('nom-drawer-list');
 
-    // Se le nomination per questa asta sono già state inviate in questa sessione,
-    // nascondi subito il drawer al caricamento della pagina e blocca i pulsanti.
-    if (_drawer && _auctionKey && sessionStorage.getItem(_ssKey) === '1') {
+    // Blocca nomination se già inviate (lato server o sessione corrente).
+    // Il flag server-side è la fonte di verità: persiste anche in nuove tab/browser.
+    if (_drawer && (_nominationsInviate || (_auctionKey && sessionStorage.getItem(_ssKey) === '1'))) {
       _drawer.classList.add('hidden');
       _lockNominations();
+      if (_nominationsInviate && _auctionKey) sessionStorage.setItem(_ssKey, '1');
     }
 
     // Pulsante × per chiudere manualmente

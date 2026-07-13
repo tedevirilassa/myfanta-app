@@ -110,6 +110,40 @@ Transazione ACID singola (`prisma.$transaction`) in `fine-stagione.controller.js
 
 Rollback completo se uno step fallisce. Non annullabile da UI dopo successo (vive solo nei log).
 
+### Sistema asta e nomination
+
+Flusso in 5 fasi: nomination → offerte cifrate → rivelazione → assegnazione admin → accettazione proposta.
+
+**Garanzie transazionali per operazione:**
+
+| Operazione | Transazione Prisma | Note |
+|---|---|---|
+| `createNomination` | Sì (timeout 10s) | SELECT FOR UPDATE su giocatore + lock nomination nella stessa tx |
+| `annullaNomination` (admin) | Sì (timeout 10s) | Nomination + availability + offerte in cascade |
+| `ritiraNomination` (presidente) | Sì (timeout 10s) | SELECT FOR UPDATE sul lock nomination dentro la tx |
+| `inviaRiepilogoNominations` | No (operazione non reversibile) | Lock creato con `parametro.create` (unique) *prima* dell'email — doppio invio impossibile |
+| `applyAssegna` | Sì (una tx per giocatore) | SF letta e mutata dentro la tx; sfMap aggiornata *dopo* il commit |
+| `annullaProposte` | Sì (una tx per proposta) | SF letta dentro la tx |
+
+**Pattern per passare `tx` ai service:**
+
+```js
+// Servizi che operano sia in tx che standalone usano client opzionale:
+async function getPrelazioneAttiva(giocatoreId, client = prisma) { ... }
+async function esercitaPrelazione(prelazioneId, client = prisma) { ... }
+// Nel controller, dentro prisma.$transaction(async (tx) => { ... }):
+const prelazione = await getPrelazioneAttiva(gId, tx);
+await esercitaPrelazione(prelazione.id, tx);
+```
+
+**Lock nomination (`nom_inviata_{userId}_{YYYY-MM-DD}`):**
+- Creato con `parametro.create` (non `upsert`) in `inviaRiepilogoNominations` — la violazione unique (P2002) restituisce 409 senza inviare l'email.
+- Verificato con `SELECT ... FOR UPDATE` dentro la transazione di `createNomination` e `ritiraNomination` (check fuori-tx rimane solo come early-return UX ottimistico).
+- Cancellato mai: la chiave serve come record permanente per l'asta.
+
+**Caso speciale — Prelazione:**
+`getPrelazioneAttiva` e `esercitaPrelazione` sono chiamate dentro la transazione principale di `createNomination`, passando il client `tx`. Se la nomination fallisce (rollback), la prelazione non transisce in `ESERCITATA`.
+
 ### Sincronizzazione dati esterni
 - **Transfermarkt scraping** (`transfermarkt.service.js`): per ogni squadra Serie A, Playwright headless naviga `https://www.transfermarkt.it/<slug>/startseite/verein/<id>`. `cleanName()` rimuove accenti/trattini/apostrofi + mapping speciale per `Ø/ı/ł/æ`. Match per nome normalizzato (no più `transfermarktId`).
 - **Google Sheets** (`sheets.service.js`): legge un foglio pubblico riepilogo. Override in `fanta.controller.showRiepilogo` per `quotaRinnovi` con calcolo live tramite `calcQuotaRinnoviLive()`.
