@@ -568,6 +568,14 @@ async function showListaGiocatori(req, res) {
       if (numG < 15) maxNominationsPerAsta = Math.max(maxPerAsta, 3);
     }
 
+    // Verifica lato server se l'utente ha già inviato il riepilogo nomination per questa asta
+    const lockKey = req.user.id && nextMonday
+      ? `nom_inviata_${req.user.id}_${nextMonday.toISOString().split('T')[0]}`
+      : null;
+    const nominationsInviate = lockKey
+      ? !!(await prisma.parametro.findUnique({ where: { chiave: lockKey }, select: { valore: true } }).catch(() => null))?.valore
+      : false;
+
     // User's credits for budget check feedback
     const sf = req.user.fantaTeam
       ? await prisma.situazioneFinanziaria.findFirst({
@@ -626,6 +634,7 @@ async function showListaGiocatori(req, res) {
       windowOpen,
       mieNominations,
       maxNominationsPerAsta,
+      nominationsInviate,
       userCrediti,
     });
   } catch (err) {
@@ -636,7 +645,7 @@ async function showListaGiocatori(req, res) {
       gSaved: false, gDeleted: false, gError: null,
       error: err.message,
       dateDisponibili: [], dataFiltro: null, valoriStorici: null,
-      nextMonday: null, windowOpen: false, mieNominations: [], maxNominationsPerAsta: 2, userCrediti: 0,
+      nextMonday: null, windowOpen: false, mieNominations: [], maxNominationsPerAsta: 2, nominationsInviate: false, userCrediti: 0,
     });
   }
 }
