@@ -138,7 +138,25 @@
           <div class="value"><%= stats.crediti !== null ? stats.crediti.toFixed(2) : 'N/D' %></div>
           <div class="sub">stagione <%= stagione %></div>
         </div>
+
+        <div class="stat-card <%= stats.trasferimentiDifferiti > 0 ? 'stat-warn' : '' %>">
+          <div class="label">Trasferimenti differiti</div>
+          <div class="value"><%= stats.trasferimentiDifferiti %></div>
+          <div class="sub"><a href="/mercato/inbox" style="color:inherit;">in attesa di decorrenza</a></div>
+        </div>
       </div>
+
+      <% if (typeof proposteAstaPending !== 'undefined' && proposteAstaPending && proposteAstaPending.length > 0) { %>
+        <div style="background:#fef3c7; border:1.5px solid #f59e0b; border-radius:10px; padding:14px 18px; margin-bottom:18px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+          <div>
+            <strong style="color:#92400e;">🎟 <%= proposteAstaPending.length %> acquist<%= proposteAstaPending.length === 1 ? 'o' : 'i' %> dall'asta in attesa di conferma</strong>
+            <div style="font-size:.8rem; color:#92400e; margin-top:3px;">
+              <% proposteAstaPending.forEach(function(p, i) { %><%= i > 0 ? ', ' : '' %><%= p.giocatore.nome %><% }); %>
+            </div>
+          </div>
+          <a href="/fanta/proposte-asta" style="background:#f59e0b; color:#fff; border-radius:7px; padding:7px 14px; font-size:.82rem; font-weight:700; text-decoration:none; white-space:nowrap;">Vai alle proposte →</a>
+        </div>
+      <% } %>
 
       <% if (stats.totaleGiocatori > 0) { %>
         <div class="conteggi-bar">

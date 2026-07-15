@@ -1702,7 +1702,7 @@ async function showDashboard(req, res) {
     const annoInizio = now.getMonth() + 1 >= meseInizio ? now.getFullYear() : now.getFullYear() - 1;
     const stagione = `${annoInizio}-${annoInizio + 1}`;
 
-    const [contratti, sf, rosaAssegnazioni] = await Promise.all([
+    const [contratti, sf, rosaAssegnazioni, proposteAstaPending, trasferimentiDifferiti] = await Promise.all([
       prisma.contratto.findMany({
         where:   { fantaTeamId: user.fantaTeam.id, valido: true },
         include: {
@@ -1724,6 +1724,20 @@ async function showDashboard(req, res) {
         where:  { fantaTeamId: user.fantaTeam.id },
         select: { giocatoreId: true, categoria: true },
       }),
+      prisma.propostaContrattoAsta.findMany({
+        where:   { fantaTeamId: user.fantaTeam.id, status: 'PENDING' },
+        include: { giocatore: { select: { nome: true, ruolo: true } } },
+        orderBy: { createdAt: 'asc' },
+      }),
+      prisma.trattativaMercato.count({
+        where: {
+          stato: "COMPLETED_DEFERRED",
+          OR: [
+            { fantaTeamMittenteId: user.fantaTeam.id },
+            { fantaTeamRiceventeId: user.fantaTeam.id },
+          ],
+        },
+      }).then(n => { console.log(`[dashboard] trasferimentiDifferiti count=${n} teamId=${user.fantaTeam.id}`); return n; }),
     ]);
 
     // mappa giocatoreId → categoria (default InRosa)
@@ -1769,6 +1783,7 @@ async function showDashboard(req, res) {
       currentUser: user,
       fantaTeam:   user.fantaTeam,
       stagione,
+      proposteAstaPending,
       stats: {
         totaleGiocatori: acquistiVisti.size,
         inScadenzaCount,
@@ -1778,12 +1793,13 @@ async function showDashboard(req, res) {
         countU21:       gruppi.U21.length,
         totaleStipendi:  Math.round(totaleStipendi * 100) / 100,
         crediti:         sf ? +sf.crediti : null,
+        trasferimentiDifferiti,
       },
     });
   } catch (err) {
     console.error("showDashboard error:", err.message);
     res.render("dashboard", {
-      currentUser: user, fantaTeam: user.fantaTeam || null, stagione: null, stats: null,
+      currentUser: user, fantaTeam: user.fantaTeam || null, stagione: null, stats: null, proposteAstaPending: [],
     });
   }
 }

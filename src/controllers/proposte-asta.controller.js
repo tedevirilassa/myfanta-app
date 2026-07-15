@@ -154,12 +154,11 @@ async function showProposte(req, res) {
     if (proposte.some(p => p.status === 'PENDING') && req.user.fantaTeam) {
       const ftId = req.user.fantaTeam.id;
       const rosaRecords = await prisma.rosaGiocatore.findMany({ where: { fantaTeamId: ftId } });
-      const contratti   = await prisma.contratto.findMany({ where: { fantaTeamId: ftId, valido: true } });
       const inRosa     = rosaRecords.filter(r => r.categoria === 'InRosa').length;
       const fuoriRosa  = rosaRecords.filter(r => r.categoria === 'FuoriRosa').length;
       const u21        = rosaRecords.filter(r => r.categoria === 'U21').length;
       rosaInfo = {
-        totale:    contratti.length,
+        totale:    inRosa,
         maxTotale: parseInt(params.rosa_max_giocatori || '25', 10),
         inRosa,
         fuoriRosa,
@@ -201,7 +200,7 @@ async function confermaProposta(req, res) {
 
     const proposta = await prisma.propostaContrattoAsta.findUnique({
       where:   { id },
-      include: { giocatore: { select: { id: true, nome: true, ruolo: true, valore: true } } },
+      include: { giocatore: { select: { id: true, nome: true, ruolo: true, valore: true, eta: true } } },
     });
 
     if (!proposta)                       return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent('Proposta non trovata.'));
@@ -223,11 +222,14 @@ async function confermaProposta(req, res) {
     const { fantaTeamId, giocatoreId } = proposta;
 
     // Verifica capienza rosa
-    const rosaRecords = await prisma.rosaGiocatore.findMany({ where: { fantaTeamId } });
-    const contratti   = await prisma.contratto.findMany({ where: { fantaTeamId, valido: true } });
-    const totale      = contratti.length;
+    const rosaRecords = await prisma.rosaGiocatore.findMany({
+      where:   { fantaTeamId },
+      include: { giocatore: { select: { ruolo: true } } },
+    });
     const fuoriRosa   = rosaRecords.filter(r => r.categoria === 'FuoriRosa').length;
     const u21         = rosaRecords.filter(r => r.categoria === 'U21').length;
+    const inRosa      = rosaRecords.filter(r => r.categoria === 'InRosa').length;
+    const totale      = inRosa;
 
     if (totale >= maxTotale) {
       return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent(`Rosa piena (${totale}/${maxTotale}). Impossibile accettare.`));
@@ -237,6 +239,31 @@ async function confermaProposta(req, res) {
     }
     if (categoria === 'U21' && u21 >= maxU21) {
       return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent(`Slot U21 pieni (${u21}/${maxU21}).`));
+    }
+
+    const ROLE_MAX   = { P: 3, D: 8, C: 8, A: 6 };
+    const ROLE_LABEL = { P: 'Portieri', D: 'Difensori', C: 'Centrocampisti', A: 'Attaccanti' };
+
+    if (categoria === 'InRosa') {
+      const ruolo       = proposta.giocatore.ruolo;
+      const maxPerRuolo = ROLE_MAX[ruolo];
+      if (maxPerRuolo !== undefined) {
+        const countRuolo = rosaRecords.filter(r => r.categoria === 'InRosa' && r.giocatore.ruolo === ruolo).length;
+        if (countRuolo >= maxPerRuolo) {
+          return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent(
+            `Slot ${ROLE_LABEL[ruolo] || ruolo} esauriti (${countRuolo}/${maxPerRuolo}).`
+          ));
+        }
+      }
+    }
+
+    if (categoria === 'U21') {
+      const eta = proposta.giocatore.eta;
+      if (eta == null || eta > 21) {
+        return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent(
+          `Il giocatore non è eleggibile per lo slot U21 (età: ${eta ?? '—'}).`
+        ));
+      }
     }
 
     const valoreG      = proposta.giocatore.valore ? Number(proposta.giocatore.valore) : null;
