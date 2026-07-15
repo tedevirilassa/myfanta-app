@@ -120,6 +120,18 @@
         <div class="stat-value"><%= scaduteProposte.length + scadutePrelazioni.length %></div>
         <div class="stat-label">Elementi scaduti</div>
       </div>
+      <%
+        const offerteClass = isOfferOpen && presidentiCheHannoOfferto < totalePresidenti ? 'warn-card' : '';
+        const offerteDateStr = auctionDateOfferte
+          ? auctionDateOfferte.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' })
+          : null;
+      %>
+      <div class="stat-card <%= offerteClass %>">
+        <div class="stat-value"><%= presidentiCheHannoOfferto %>/<%= totalePresidenti %></div>
+        <div class="stat-label">
+          Presidenti hanno offerto<% if (!isOfferOpen && offerteDateStr) { %> (asta <%= offerteDateStr %>)<% } else if (isOfferOpen) { %> — finestra aperta<% } %>
+        </div>
+      </div>
     </div>
 
     <%# ══ 1. Proposte contratto ══ %>

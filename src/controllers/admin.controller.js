@@ -6,7 +6,7 @@ const { cleanNickname } = require("../lib/sanitize");
 const parametriService = require("../services/parametri.service");
 const { sendNotifEmail } = require("../services/email.service");
 const { createNotificaBanner } = require("../services/notifiche.service");
-const { isNominationWindowOpen } = require("../utils/nomination");
+const { isNominationWindowOpen, isOfferWindowOpen, getAuctionDayForOffers } = require("../utils/nomination");
 const { syncQuotazioni: runSyncQuotazioni } = require("../services/sync-quotazioni.service");
 const { scrapeSerieA, SERIE_A_TEAMS, scrapeSquadFromBrowser, createBrowser, slugifyRuolo } = require("../services/transfermarkt.service");
 const { spawn } = require("child_process");
@@ -1588,6 +1588,42 @@ async function showAdminDashboard(req, res) {
       }).sort((a, b) => b.delta - a.delta);
     }
 
+    // ── Offerte asta: partecipazione presidenti (solo conteggio, senza dettagli) ─
+    const { astaGiorno, oraChiusura } = await parametriService.getCalendarioNomination();
+    const isOfferOpen = isOfferWindowOpen(new Date(), astaGiorno, oraChiusura);
+
+    // Prendi sempre l'ultima auctionDate dal DB: se la finestra è aperta è quella
+    // corrente (Danilo e gli altri stanno offrendo adesso), altrimenti è l'ultima.
+    // Se la finestra è aperta ma nessuno ha ancora offerto, il DB non ha righe per
+    // la data corrente → mostriamo 0/N che è corretto.
+    let auctionDateOfferte = null;
+    if (isOfferOpen) {
+      auctionDateOfferte = getAuctionDayForOffers(new Date(), astaGiorno, oraChiusura);
+    }
+    // Fallback: ultima asta in DB (usato quando la finestra è chiusa)
+    if (!auctionDateOfferte) {
+      const lastOffer = await prisma.offertaAsta.findFirst({
+        orderBy: { auctionDate: 'desc' },
+        select:  { auctionDate: true },
+      });
+      auctionDateOfferte = lastOffer?.auctionDate ?? null;
+    }
+
+    let presidentiCheHannoOfferto = 0;
+    if (auctionDateOfferte) {
+      // groupBy userId: una riga per presidente, senza esporre per chi ha offerto
+      const perPresidente = await prisma.offertaAsta.groupBy({
+        by:   ['userId'],
+        where: { auctionDate: auctionDateOfferte },
+      });
+      presidentiCheHannoOfferto = perPresidente.length;
+    }
+
+    // Stesso pattern di allTeams già usato sopra (query da FantaTeam, non da User)
+    const totalePresidenti = await prisma.fantaTeam.count({
+      where: { user: { isActive: true, role: { not: 'ADMIN' } } },
+    });
+
     res.render('admin/dashboard', {
       currentUser: req.user,
       pending,
@@ -1601,6 +1637,10 @@ async function showAdminDashboard(req, res) {
       plRanking,
       rivalutazioni,
       rivalutazioniMeta,
+      presidentiCheHannoOfferto,
+      totalePresidenti,
+      auctionDateOfferte,
+      isOfferOpen,
     });
   } catch (err) {
     console.error('showAdminDashboard error:', err.message);
@@ -1613,6 +1653,10 @@ async function showAdminDashboard(req, res) {
       plRanking: [],
       rivalutazioni: [],
       rivalutazioniMeta: null,
+      presidentiCheHannoOfferto: 0,
+      totalePresidenti: 0,
+      auctionDateOfferte: null,
+      isOfferOpen: false,
     });
   }
 }

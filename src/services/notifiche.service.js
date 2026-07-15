@@ -315,17 +315,31 @@ async function getNotifiche(user) {
       };
     })());
 
-    // 15. Rosa sotto il minimo di giocatori
+    // 15. Rosa sotto il minimo di giocatori (con snooze 7 giorni al click)
     tasks.push((async () => {
       const minGiocatori = parseInt(params.rosa_min_giocatori || '25', 10);
       const totale = await prisma.contratto.count({ where: { fantaTeamId: teamId, valido: true } });
       if (totale >= minGiocatori) return { key: 'rosa_sotto_min', label: '', count: 0, href: '/fanta/rose/' + teamId };
+
+      // Controlla se l'utente ha già visto/snoozato questa notifica negli ultimi 7 giorni
+      const snoozeParam = await prisma.parametro.findUnique({
+        where:  { chiave: `notif_rosa_min_${userId}` },
+        select: { valore: true },
+      }).catch(() => null);
+      if (snoozeParam?.valore) {
+        const snoozedAt = new Date(snoozeParam.valore);
+        if (Date.now() - snoozedAt.getTime() < 7 * 24 * 60 * 60 * 1000) {
+          return { key: 'rosa_sotto_min', label: '', count: 0, href: '/fanta/rose/' + teamId };
+        }
+      }
+
       const mancanti = minGiocatori - totale;
       return {
         key:   'rosa_sotto_min',
         label: `⚠️ Rosa incompleta: mancano ${mancanti} giocator${mancanti === 1 ? 'e' : 'i'} al minimo (${totale}/${minGiocatori})`,
         count: mancanti,
-        href:  '/fanta/rose/' + teamId,
+        // Passa per il route di snooze che aggiorna il timestamp e poi redirige
+        href:  `/notifiche/snooze/rosa_sotto_min?to=${encodeURIComponent('/fanta/rose/' + teamId)}`,
       };
     })());
 
