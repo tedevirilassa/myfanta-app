@@ -1,24 +1,56 @@
 'use strict';
 // src/routes/notifiche.js
-// GET /notifiche/:id/leggi → marca la notifica come letta e reindirizza
 
 const express = require('express');
 const router  = express.Router();
 const prisma  = require('../lib/prisma');
 const { requireAuth } = require('../middleware/auth.middleware');
 
+// Chiavi di notifiche dinamiche che supportano lo snooze di 7 giorni.
+// La chiave corrisponde al `key` restituito da getNotifiche e al nome del
+// parametro salvato come `notif_<chiave>_<userId>`.
+const FALLBACK_SNOOZE = {
+  rosa_sotto_min: '/fanta/my-team',
+};
+
+// GET /notifiche/snooze/:chiave
+// Registra che l'utente ha letto la notifica dinamica (snooze 7 giorni),
+// poi redirige alla destinazione originale della notifica.
+router.get('/snooze/:chiave', requireAuth, async (req, res) => {
+  const { chiave } = req.params;
+  const userId = req.user.id;
+
+  // Accetta solo redirect relativi per evitare open-redirect
+  const toRaw   = req.query.to || '';
+  const redirect = (toRaw.startsWith('/') && !toRaw.startsWith('//'))
+    ? toRaw
+    : (FALLBACK_SNOOZE[chiave] || '/fanta/my-team');
+
+  if (Object.prototype.hasOwnProperty.call(FALLBACK_SNOOZE, chiave)) {
+    const paramChiave = `notif_${chiave}_${userId}`;
+    await prisma.parametro.upsert({
+      where:  { chiave: paramChiave },
+      update: { valore: new Date().toISOString() },
+      create: { chiave: paramChiave, valore: new Date().toISOString() },
+    }).catch(() => {});
+  }
+
+  res.redirect(redirect);
+});
+
+// GET /notifiche/:id/leggi
+// Marca una notifica banner persistente come letta e redirige alla sua destinazione.
 router.get('/:id/leggi', requireAuth, async (req, res) => {
   const id     = parseInt(req.params.id, 10);
   const userId = req.user.id;
 
   if (!isNaN(id)) {
     await prisma.notificaBanner.updateMany({
-      where: { id, userId }, // updateMany per sicurezza: solo se appartiene all'utente
+      where: { id, userId },
       data:  { letta: true },
-    }).catch(() => {}); // ignora errori (es. notifica già letta o non trovata)
+    }).catch(() => {});
   }
 
-  // Redirect all'href memorizzata o fallback
   const notifica = await prisma.notificaBanner.findUnique({
     where:  { id },
     select: { href: true },

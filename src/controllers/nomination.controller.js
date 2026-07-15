@@ -459,6 +459,7 @@ async function showMieNominations(req, res) {
 
     res.render('fanta/nominations', {
       currentUser: req.user,
+      isImpersonating: !!req.impersonator,
       nominations,
       nextMonday,
       windowOpen,
@@ -490,6 +491,7 @@ async function showMieNominations(req, res) {
   } catch (err) {
     res.render('fanta/nominations', {
       currentUser:          req.user,
+      isImpersonating:      !!req.impersonator,
       nominations:          [],
       nextMonday:           getNextAstaDay(new Date(), 1),
       windowOpen:           false,
