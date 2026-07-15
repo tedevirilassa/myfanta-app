@@ -31,7 +31,7 @@
     }
     .section-title {
       font-size: .7rem; font-weight: 800; text-transform: uppercase;
-      letter-spacing: 1px; color: var(--gray-400);
+      letter-spacing: 1px; color: #fff;
       margin: 32px 0 12px;
       display: flex; align-items: center; gap: 8px;
     }
@@ -152,13 +152,17 @@
         <table class="dash-table">
           <thead><tr>
             <th>Giocatore</th><th>R</th><th>Squadra</th>
-            <th>Offerta</th><th>Stipendio</th><th>Asta</th><th>Scadenza</th>
+            <th>Offerta</th><th>Stipendio</th><th>Asta</th>
+            <th>Anni (default)</th><th>Posizione (default)</th>
+            <th>Scadenza</th>
           </tr></thead>
           <tbody>
             <% data.proposte.forEach(function(p) {
               const scad = new Date(p.scadenzaAt);
               const isUrgente = scad < now;
               const scadStr = scad.toLocaleDateString('it-IT', { day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' });
+              const catLabel = p.categoria === 'InRosa' ? 'In Rosa' : p.categoria === 'U21' ? 'U21' : 'Fuori Rosa';
+              const catColor = p.categoria === 'InRosa' ? '#16a34a' : p.categoria === 'U21' ? '#7c3aed' : '#d97706';
             %>
             <tr>
               <td><strong><%= p.giocatore.nome %></strong></td>
@@ -167,6 +171,8 @@
               <td><%= Number(p.offerta).toFixed(2) %> M€</td>
               <td><%= Number(p.stipendio).toFixed(2) %> M€</td>
               <td class="date-cell"><%= p.auctionDate.toLocaleDateString('it-IT') %></td>
+              <td style="font-weight:700;color:var(--gray-500);"><%= p.durataContratto %> anno<%= p.durataContratto !== 1 ? 'i' : '' %></td>
+              <td><span style="background:#fef3c7;color:<%= catColor %>;border-radius:8px;padding:2px 8px;font-size:.72rem;font-weight:700;"><%= catLabel %></span></td>
               <td><span class="date-cell <%= isUrgente ? 'urgente' : '' %>"><%= isUrgente ? '⚠️ ' : '' %><%= scadStr %></span></td>
             </tr>
             <% }); %>

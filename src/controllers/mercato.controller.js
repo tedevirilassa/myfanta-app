@@ -254,15 +254,23 @@ async function creaOfferta(req, res) {
   }
 
   // Verifica slot rosa acquirente per la categoria proposta
-  const rosaAcquirente   = await prisma.rosaGiocatore.findMany({
-    where:  { fantaTeamId: myTeam.id },
-    select: { categoria: true },
-  });
-  const maxTotale    = parseInt(_params.rosa_max_giocatori || "30", 10);
+  const [rosaAcquirente, targetGiocatore] = await Promise.all([
+    prisma.rosaGiocatore.findMany({
+      where:  { fantaTeamId: myTeam.id },
+      select: { categoria: true, giocatore: { select: { ruolo: true } } },
+    }),
+    prisma.giocatore.findUnique({
+      where:  { id: giocatoreId },
+      select: { ruolo: true, eta: true },
+    }),
+  ]);
+  const maxTotale    = parseInt(_params.rosa_max_giocatori || "25", 10);
   const maxFuoriRosa = parseInt(_params.rosa_max_fuorirosa || "5",  10);
   const maxU21       = parseInt(_params.rosa_max_under21   || "2",  10);
-  if (rosaAcquirente.length >= maxTotale) {
-    return res.status(400).json({ error: `Rosa piena: ${rosaAcquirente.length}/${maxTotale} giocatori. Libera uno slot prima di fare nuove offerte.` });
+
+  const inRosaCount = rosaAcquirente.filter(r => r.categoria === "InRosa").length;
+  if (categoriaProposta === "InRosa" && inRosaCount >= maxTotale) {
+    return res.status(400).json({ error: `Rosa piena: ${inRosaCount}/${maxTotale} giocatori in rosa. Libera uno slot prima di fare nuove offerte.` });
   }
   if (categoriaProposta === "FuoriRosa") {
     const slotFuori = rosaAcquirente.filter(r => r.categoria === "FuoriRosa").length;
@@ -274,6 +282,27 @@ async function creaOfferta(req, res) {
     const slotU21 = rosaAcquirente.filter(r => r.categoria === "U21").length;
     if (slotU21 >= maxU21) {
       return res.status(400).json({ error: `Slot U21 esauriti: ${slotU21}/${maxU21}.` });
+    }
+  }
+
+  const ROLE_MAX   = { P: 3, D: 8, C: 8, A: 6 };
+  const ROLE_LABEL = { P: 'Portieri', D: 'Difensori', C: 'Centrocampisti', A: 'Attaccanti' };
+
+  if (categoriaProposta === "InRosa" && targetGiocatore) {
+    const ruolo       = targetGiocatore.ruolo;
+    const maxPerRuolo = ROLE_MAX[ruolo];
+    if (maxPerRuolo !== undefined) {
+      const countRuolo = rosaAcquirente.filter(r => r.categoria === "InRosa" && r.giocatore?.ruolo === ruolo).length;
+      if (countRuolo >= maxPerRuolo) {
+        return res.status(400).json({ error: `Slot ${ROLE_LABEL[ruolo] || ruolo} esauriti (${countRuolo}/${maxPerRuolo}).` });
+      }
+    }
+  }
+
+  if (categoriaProposta === "U21" && targetGiocatore) {
+    const eta = targetGiocatore.eta;
+    if (eta == null || eta > 21) {
+      return res.status(400).json({ error: `Il giocatore non è eleggibile per lo slot U21 (età: ${eta ?? '—'}).` });
     }
   }
 

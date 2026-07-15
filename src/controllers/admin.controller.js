@@ -1643,7 +1643,7 @@ async function showAdminDashboard(req, res) {
       isOfferOpen,
     });
   } catch (err) {
-    console.error('showAdminDashboard error:', err.message);
+    console.error('showAdminDashboard error:', err.message, err.stack);
     res.render('admin/dashboard', {
       currentUser: req.user,
       pending: [], pendingPerTeam: {},
