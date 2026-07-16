@@ -601,6 +601,7 @@
             <%
               const _gNoms = _byAuction[auctionKey];
               const _isNext = auctionKey === _nextKey;
+              if (!_isNext && _gNoms.every(n => n.status !== 'PENDING')) return;
               const _byPres = {};
               _gNoms.forEach(function(n) {
                 if (!_byPres[n.userId]) _byPres[n.userId] = { user: n.user, noms: [] };
