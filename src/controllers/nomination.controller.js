@@ -405,10 +405,10 @@ async function showMieNominations(req, res) {
     }
 
     // astaCompleted: true dopo che l'admin ha cliccato "Assegna giocatori"
-    // (tutte le nomination per l'ultima asta hanno status COMPLETED)
+    // (nessuna nomination per l'ultima asta è ancora PENDING)
     const astaCompleted = revealAuctionDate != null
       && nominationsForReveal.length > 0
-      && nominationsForReveal.every(n => n.status === 'COMPLETED' || n.status === 'ACCEPTED');
+      && nominationsForReveal.every(n => n.status !== 'PENDING');
 
     // ── Proposte contratto asta PENDING per l'utente corrente ────────────────
     let proposteAstaPending = [];
