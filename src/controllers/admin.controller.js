@@ -21,7 +21,7 @@ async function listUsers(req, res) {
     prisma.user.findMany({ orderBy: { createdAt: "asc" }, include: { fantaTeam: true } }),
     prisma.fantaTeam.findMany({ orderBy: { nome: "asc" } }),
     prisma.giocatore.findMany({
-      where: { OR: [{ squadra: null }, { squadra: "" }, { eta: null }, { valore: null }] },
+      where: { active: true, OR: [{ squadra: null }, { squadra: "" }, { eta: null }, { valore: null }] },
       orderBy: { nome: "asc" },
     }),
   ]);
