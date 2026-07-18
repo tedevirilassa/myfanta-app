@@ -589,34 +589,26 @@ async function ritiraNomination(req, res) {
     return res.status(400).json({ error: 'INVALID_INPUT', message: 'ID non valido.' });
   }
 
-  const { astaGiorno, oraChiusura } = await parametriService.getCalendarioNomination();
-  if (!isNominationWindowOpen(new Date(), astaGiorno, oraChiusura)) {
-    return res.status(409).json({ error: 'WINDOW_CLOSED', message: 'Finestra nomination chiusa: non puoi più ritirare nomination.' });
-  }
-
-  // Controlla il lock server-side: se l'utente ha già inviato le nomination per questa asta, blocca.
-  const auctionDate = getNextAstaDay(new Date(), astaGiorno);
-  const lockKey = `nom_inviata_${userId}_${auctionDate.toISOString().split('T')[0]}`;
-  const lockParam = await prisma.parametro.findUnique({ where: { chiave: lockKey } }).catch(() => null);
-  if (lockParam?.valore === '1') {
-    return res.status(409).json({ error: 'NOMINATIONS_LOCKED', message: 'Hai già inviato la lista definitiva. Non puoi più modificare le nomination per questa asta.' });
-  }
-
   let nomination = null;
   try {
     await prisma.$transaction(async (tx) => {
-      // Check lock dentro la tx con SELECT FOR UPDATE (protegge da TOCTOU)
+      nomination = await tx.nomination.findUnique({ where: { id: nomId } });
+      if (!nomination) throw Object.assign(new Error('Nomination non trovata.'), { status: 404 });
+      if (nomination.userId !== userId) throw Object.assign(new Error('Non puoi ritirare nomination di altri presidenti.'), { status: 403 });
+      if (nomination.status !== 'PENDING') throw Object.assign(new Error('Nomination non modificabile.'), { status: 409 });
+
+      // Controlla il lock usando l'auctionDate della nomination stessa (non getNextAstaDay,
+      // che cambierebbe dopo il lunedì sera puntando già all'asta successiva).
+      const nomAuctionDate = nomination.auctionDate instanceof Date
+        ? nomination.auctionDate
+        : new Date(nomination.auctionDate);
+      const lockKey = `nom_inviata_${userId}_${nomAuctionDate.toISOString().split('T')[0]}`;
       const lockRows = await tx.$queryRaw`
         SELECT valore FROM parametri WHERE chiave = ${lockKey} FOR UPDATE
       `;
       if (lockRows[0]?.valore === '1') {
         throw Object.assign(new Error('Hai già inviato la lista definitiva. Non puoi più modificare le nomination per questa asta.'), { status: 409, code: 'NOMINATIONS_LOCKED' });
       }
-
-      nomination = await tx.nomination.findUnique({ where: { id: nomId } });
-      if (!nomination) throw Object.assign(new Error('Nomination non trovata.'), { status: 404 });
-      if (nomination.userId !== userId) throw Object.assign(new Error('Non puoi ritirare nomination di altri presidenti.'), { status: 403 });
-      if (nomination.status !== 'PENDING') throw Object.assign(new Error('Nomination non modificabile.'), { status: 409 });
 
       await tx.nomination.update({ where: { id: nomId }, data: { status: 'CANCELLED' } });
       await tx.giocatore.update({ where: { id: nomination.giocatoreId }, data: { availability: 'available' } });
