@@ -60,6 +60,20 @@
     .btn-invia-nom:disabled { opacity: .5; cursor: not-allowed; }
     .nom-drawer-empty { font-size: .8rem; color: var(--gray-400); text-align: center; padding: 12px 0; font-style: italic; }
 
+    @media (max-width: 640px) {
+      #nom-drawer {
+        top: 0; right: 0; bottom: auto;
+        width: min(280px, 88vw);
+        border-top: none;
+        border-left: 1px solid var(--gray-200);
+        border-bottom: 3px solid var(--green-mid);
+        border-radius: 0 0 0 12px;
+        box-shadow: -4px 4px 24px rgba(92,15,15,.14);
+        max-height: 340px;
+      }
+      #nom-drawer.hidden { transform: translateX(110%); }
+    }
+
     /* ── layout filtri ─────────────────────────────────────── */
     .filters-card {
       background: var(--white);
@@ -792,13 +806,30 @@
       if (_nominationsInviate && _auctionKey) sessionStorage.setItem(_ssKey, '1');
     }
 
-    // Pulsante × per chiudere manualmente
+    // Pulsante × per chiudere manualmente (solo nasconde, non rimuove nomination)
+    var _drawerManuallyClosed = false;
     var _btnChiudi = document.getElementById('btn-chiudi-drawer');
     if (_btnChiudi) {
       _btnChiudi.addEventListener('click', function() {
-        if (_drawer) _drawer.classList.add('hidden');
+        if (_drawer) {
+          _drawerManuallyClosed = true;
+          _drawer.classList.add('hidden');
+        }
       });
     }
+
+    // Su mobile: riapre il drawer dopo che l'utente scrolla di nuovo
+    var _scrollReopenTimer = null;
+    window.addEventListener('scroll', function() {
+      if (!_drawerManuallyClosed || _nomCount === 0 || !_drawer) return;
+      if (!window.matchMedia('(max-width: 640px)').matches) return;
+      clearTimeout(_scrollReopenTimer);
+      _scrollReopenTimer = setTimeout(function() {
+        _drawerManuallyClosed = false;
+        _drawer.classList.remove('hidden');
+      }, 200);
+    }, { passive: true });
+
     var _drawerCountVal = document.getElementById('nom-count-val');
 
     function _drawerAddItem(nomId, nome, ruolo) {
