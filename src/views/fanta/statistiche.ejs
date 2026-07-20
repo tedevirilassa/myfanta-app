@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <%- include('../partials/head', { title: 'Statistiche' }) %>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+  <style>
+    .stats-grid-2col {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(440px, 1fr));
+      gap: 1.5rem;
+      margin-bottom: 24px;
+    }
+    .chart-card {
+      background: var(--white);
+      border-radius: 10px;
+      padding: 24px 24px 20px;
+      box-shadow: 0 4px 24px rgba(0,0,0,.28);
+      border-top: 4px solid var(--green-mid);
+    }
+    .chart-card h2 {
+      font-size: .95rem;
+      font-weight: 800;
+      color: var(--green-dark);
+      margin-bottom: 18px;
+      text-transform: uppercase;
+      letter-spacing: .6px;
+    }
+    .chart-placeholder {
+      text-align: center;
+      padding: 48px 20px;
+      color: var(--gray-400);
+      font-size: .88rem;
+    }
+    .sv { font-size: 1.5rem; font-weight: 900; color: var(--green-dark); }
+    .sl { font-size: .7rem; text-transform: uppercase; letter-spacing: .5px; color: var(--gray-400); margin-top: 3px; }
+    .delta-pos { color: #15803d; font-weight: 800; }
+    .delta-neg { color: #b91c1c; font-weight: 800; }
+
+    @media (max-width: 900px) {
+      .stats-grid-2col { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 480px) {
+      .chart-card { padding: 16px 12px 14px; }
+      .chart-card h2 { font-size: .82rem; }
+    }
+  </style>
+</head>
+<body>
+<%- include('../partials/nav') %>
+
+<div class="container">
+
+  <div class="page-header">
+    <h1>📊 Statistiche</h1>
+    <span class="badge badge-active">Stagione <%= stagione %></span>
+  </div>
+
+  <% if (typeof error !== 'undefined' && error) { %>
+  <div class="alert alert-error"><%= error %></div>
+  <% } %>
+
+  <%/* ── KPI Globali ─────────────────────────────────────────────── */%>
+  <div class="stat-grid" style="margin-bottom:24px;">
+    <div class="card card-sm">
+      <div class="sv"><%= totPatrimonio.toLocaleString('it-IT') %> cr</div>
+      <div class="sl">Patrimonio totale lega</div>
+    </div>
+    <div class="card card-sm">
+      <div class="sv"><%= avgCrediti.toLocaleString('it-IT') %> cr</div>
+      <div class="sl">Crediti medi per team</div>
+    </div>
+    <div class="card card-sm">
+      <div class="sv"><%= totStipendi.toLocaleString('it-IT') %> cr</div>
+      <div class="sl">Monte stipendi lega</div>
+    </div>
+    <div class="card card-sm">
+      <div class="sv"><%= numSnapshot %></div>
+      <div class="sl">Snapshot registrati</div>
+    </div>
+  </div>
+
+  <%/* ── Evoluzione Patrimonio (line chart) ─────────────────────── */%>
+  <div class="chart-card" style="margin-bottom:24px;">
+    <h2>Evoluzione Patrimonio nel Tempo</h2>
+    <% if (numSnapshot < 2) { %>
+    <div class="chart-placeholder">
+      Servono almeno 2 snapshot per visualizzare il trend del patrimonio.
+      <% if (numSnapshot === 1) { %><br><small>(1 snapshot disponibile)</small><% } %>
+    </div>
+    <% } else { %>
+    <canvas id="chartEvoluzione" height="90"></canvas>
+    <% } %>
+  </div>
+
+  <%/* ── Classifica + Stipendi ───────────────────────────────────── */%>
+  <div class="stats-grid-2col">
+    <div class="chart-card">
+      <h2>Classifica Patrimonio Attuale</h2>
+      <canvas id="chartClassifica" height="250"></canvas>
+    </div>
+    <div class="chart-card">
+      <h2>Monte Stipendi per Team</h2>
+      <canvas id="chartStipendi" height="250"></canvas>
+    </div>
+  </div>
+
+  <%/* ── Distribuzione Spese + Delta Snapshot ───────────────────── */%>
+  <div class="stats-grid-2col">
+    <div class="chart-card">
+      <h2>Distribuzione Spese per Tipo</h2>
+      <% const _cd = JSON.parse(chartJson); %>
+      <% if (!_cd.distribuzione || _cd.distribuzione.labels.length === 0) { %>
+      <div class="chart-placeholder">Nessun movimento di uscita registrato per la stagione corrente.</div>
+      <% } else { %>
+      <canvas id="chartDistribuzione" height="270"></canvas>
+      <% } %>
+    </div>
+
+    <div class="chart-card">
+      <h2>Delta Patrimonio — Primo ↔ Ultimo Snapshot</h2>
+      <% if (deltaSnapshot.length === 0) { %>
+      <div class="chart-placeholder">Servono almeno 2 snapshot per calcolare le variazioni di patrimonio.</div>
+      <% } else { %>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Presidente</th>
+              <th style="text-align:right;">Inizio</th>
+              <th style="text-align:right;">Fine</th>
+              <th style="text-align:right;">Δ Patrimonio</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% deltaSnapshot.forEach(function(row) { %>
+            <tr>
+              <td><strong><%= row.nomePresidente %></strong></td>
+              <td style="text-align:right; color:var(--gray-400);"><%= row.patrimonioInizio.toLocaleString('it-IT') %> cr</td>
+              <td style="text-align:right;"><%= row.patrimonioFine.toLocaleString('it-IT') %> cr</td>
+              <td style="text-align:right;" class="<%= row.delta >= 0 ? 'delta-pos' : 'delta-neg' %>">
+                <%= row.delta >= 0 ? '+' : '' %><%= row.delta.toLocaleString('it-IT') %> cr
+              </td>
+            </tr>
+            <% }); %>
+          </tbody>
+        </table>
+      </div>
+      <% } %>
+    </div>
+  </div>
+
+  <%/* ── Età Media & Giocatori Tesserati ────────────────────────── */%>
+  <div class="chart-card" style="margin-bottom:40px;">
+    <h2>Età Media & Giocatori Tesserati</h2>
+    <canvas id="chartEtaGiocatori" height="80"></canvas>
+  </div>
+
+</div>
+
+<script>
+(function () {
+  const _cd = <%- chartJson %>;
+
+  const COLORS = [
+    '#c03535','#2563eb','#059669','#d97706','#7c3aed',
+    '#db2777','#0891b2','#65a30d','#9f1239','#0369a1',
+    '#92400e','#374151','#be123c','#0e7490','#4d7c0f',
+  ];
+  const DONUT_COLORS = [
+    'rgba(192,53,53,.85)','rgba(37,99,235,.85)','rgba(5,150,105,.85)',
+    'rgba(217,119,6,.85)','rgba(124,58,237,.85)','rgba(219,39,119,.85)',
+    'rgba(8,145,178,.85)','rgba(101,163,13,.85)',
+  ];
+
+  const FONT = { family: 'Rajdhani', size: 12 };
+  const FONT_SM = { family: 'Rajdhani', size: 11 };
+
+  // ── Chart 1: Evoluzione Patrimonio ─────────────────────────────────
+  const ctxEv = document.getElementById('chartEvoluzione');
+  if (ctxEv && _cd.evoluzione && _cd.evoluzione.labels.length >= 2) {
+    new Chart(ctxEv, {
+      type: 'line',
+      data: {
+        labels: _cd.evoluzione.labels,
+        datasets: _cd.evoluzione.datasets.map(function (ds, i) {
+          return {
+            label: ds.label,
+            data: ds.data,
+            borderColor: COLORS[i % COLORS.length],
+            backgroundColor: COLORS[i % COLORS.length] + '18',
+            tension: 0.3,
+            fill: false,
+            spanGaps: true,
+            pointRadius: 5,
+            pointHoverRadius: 8,
+            borderWidth: 2.5,
+          };
+        }),
+      },
+      options: {
+        responsive: true,
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: { labels: { font: FONT } },
+          tooltip: {
+            callbacks: {
+              label: function (ctx) { return ctx.dataset.label + ': ' + ctx.parsed.y.toLocaleString('it-IT') + ' cr'; },
+            },
+          },
+        },
+        scales: {
+          x: { ticks: { font: FONT_SM } },
+          y: {
+            beginAtZero: false,
+            ticks: { font: FONT_SM, callback: function (v) { return v.toLocaleString('it-IT') + ' cr'; } },
+            grid: { color: 'rgba(0,0,0,.05)' },
+          },
+        },
+      },
+    });
+  }
+
+  // ── Chart 2: Classifica Patrimonio (stacked horizontal bar) ─────────
+  const ctxCl = document.getElementById('chartClassifica');
+  if (ctxCl && _cd.classifica && _cd.classifica.nomi.length > 0) {
+    new Chart(ctxCl, {
+      type: 'bar',
+      data: {
+        labels: _cd.classifica.nomi,
+        datasets: [
+          {
+            label: 'Valore Rosa',
+            data: _cd.classifica.rosa,
+            backgroundColor: 'rgba(192,53,53,.75)',
+          },
+          {
+            label: 'Crediti',
+            data: _cd.classifica.crediti,
+            backgroundColor: 'rgba(100,160,230,.80)',
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        indexAxis: 'y',
+        plugins: {
+          legend: { labels: { font: FONT } },
+          tooltip: {
+            callbacks: {
+              label: function (ctx) { return ctx.dataset.label + ': ' + ctx.parsed.x.toLocaleString('it-IT') + ' cr'; },
+            },
+          },
+        },
+        scales: {
+          x: { stacked: true, ticks: { font: FONT_SM, callback: function (v) { return v.toLocaleString('it-IT') + ' cr'; } } },
+          y: { stacked: true, ticks: { font: FONT_SM } },
+        },
+      },
+    });
+  }
+
+  // ── Chart 3: Monte Stipendi ─────────────────────────────────────────
+  const ctxSt = document.getElementById('chartStipendi');
+  if (ctxSt && _cd.classifica && _cd.classifica.nomi.length > 0) {
+    var soglia = 80;
+    new Chart(ctxSt, {
+      type: 'bar',
+      data: {
+        labels: _cd.classifica.nomi,
+        datasets: [{
+          label: 'Stipendi',
+          data: _cd.classifica.stipendi,
+          backgroundColor: _cd.classifica.stipendi.map(function (v) {
+            return v > soglia ? 'rgba(234,88,12,.80)' : 'rgba(34,197,94,.72)';
+          }),
+          borderRadius: 3,
+        }],
+      },
+      options: {
+        responsive: true,
+        indexAxis: 'y',
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              label: function (ctx) { return 'Stipendi: ' + ctx.parsed.x.toLocaleString('it-IT') + ' cr'; },
+            },
+          },
+        },
+        scales: {
+          x: { beginAtZero: true, ticks: { font: FONT_SM, callback: function (v) { return v.toLocaleString('it-IT') + ' cr'; } } },
+          y: { ticks: { font: FONT_SM } },
+        },
+      },
+    });
+  }
+
+  // ── Chart 4: Distribuzione Spese (Donut) ────────────────────────────
+  const ctxDist = document.getElementById('chartDistribuzione');
+  if (ctxDist && _cd.distribuzione && _cd.distribuzione.labels.length > 0) {
+    new Chart(ctxDist, {
+      type: 'doughnut',
+      data: {
+        labels: _cd.distribuzione.labels,
+        datasets: [{
+          data: _cd.distribuzione.data,
+          backgroundColor: DONUT_COLORS.slice(0, _cd.distribuzione.labels.length),
+          borderWidth: 2,
+          borderColor: '#fff',
+        }],
+      },
+      options: {
+        responsive: true,
+        plugins: {
+          legend: { position: 'bottom', labels: { font: FONT, padding: 14 } },
+          tooltip: {
+            callbacks: {
+              label: function (ctx) {
+                var tot = ctx.dataset.data.reduce(function (a, b) { return a + b; }, 0);
+                var pct = tot > 0 ? ((ctx.parsed / tot) * 100).toFixed(1) : '0';
+                return ctx.label + ': ' + ctx.parsed.toLocaleString('it-IT') + ' cr (' + pct + '%)';
+              },
+            },
+          },
+        },
+      },
+    });
+  }
+
+  // ── Chart 5: Età Media & Giocatori Tesserati ────────────────────────
+  const ctxEG = document.getElementById('chartEtaGiocatori');
+  if (ctxEG && _cd.classifica && _cd.classifica.nomi.length > 0) {
+    new Chart(ctxEG, {
+      type: 'bar',
+      data: {
+        labels: _cd.classifica.nomi,
+        datasets: [
+          {
+            label: 'Età Media',
+            data: _cd.classifica.etaMedia,
+            backgroundColor: 'rgba(244,196,48,.82)',
+            borderRadius: 3,
+            yAxisID: 'yEta',
+          },
+          {
+            label: 'Giocatori Tesserati',
+            data: _cd.classifica.giocatori,
+            backgroundColor: 'rgba(192,53,53,.60)',
+            borderRadius: 3,
+            yAxisID: 'yGioc',
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: { labels: { font: FONT } },
+        },
+        scales: {
+          x: { ticks: { font: FONT_SM } },
+          yEta: {
+            type: 'linear', position: 'left',
+            beginAtZero: false, min: 18, max: 38,
+            ticks: { font: FONT_SM, callback: function (v) { return v + ' anni'; } },
+            grid: { color: 'rgba(0,0,0,.04)' },
+          },
+          yGioc: {
+            type: 'linear', position: 'right',
+            beginAtZero: true,
+            ticks: { font: FONT_SM, callback: function (v) { return v + ' g'; } },
+            grid: { drawOnChartArea: false },
+          },
+        },
+      },
+    });
+  }
+})();
+</script>
+</body>
+</html>

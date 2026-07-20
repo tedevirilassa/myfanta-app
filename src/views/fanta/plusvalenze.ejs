@@ -1,184 +1,435 @@
 <!DOCTYPE html>
 <html lang="it">
 <head>
-  <%- include('../partials/head', { title: 'Plusvalenze' }) %>
+  <%- include('../partials/head', { title: 'Cruscotto Finanziario' }) %>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
   <style>
-    .pl-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; margin-bottom: 32px; }
-    .pl-card { background: #fff; border-radius: 12px; padding: 20px 22px; box-shadow: 0 2px 12px rgba(92,15,15,.07); border-top: 4px solid var(--green-mid); }
-    .pl-card.total { border-top-color: #6366f1; }
-    .pl-card-title { font-size: .72rem; text-transform: uppercase; letter-spacing: .7px; color: var(--gray-400); font-weight: 700; margin-bottom: 14px; }
-    .pl-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: .85rem; }
-    .pl-row .label { color: var(--gray-400); }
-    .pl-row .val { font-weight: 700; }
-    .pl-netto { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--gray-200); display: flex; justify-content: space-between; align-items: center; }
-    .pl-netto .label { font-size: .78rem; font-weight: 700; color: var(--gray-500); }
-    .pl-netto .val { font-size: 1.25rem; font-weight: 900; }
-    .pos { color: #16a34a; }
-    .neg { color: #dc2626; }
-    .neu { color: var(--gray-400); }
+    .stats-grid-2col {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(440px, 1fr));
+      gap: 1.5rem;
+      margin-bottom: 24px;
+    }
+    .chart-card {
+      background: var(--white);
+      border-radius: 10px;
+      padding: 24px 24px 20px;
+      box-shadow: 0 4px 24px rgba(0,0,0,.28);
+      border-top: 4px solid var(--green-mid);
+    }
+    .chart-card h2, .section-title { font-size: .95rem; font-weight: 800; color: var(--green-dark); margin-bottom: 18px; text-transform: uppercase; letter-spacing: .6px; }
+    .chart-placeholder { text-align: center; padding: 48px 20px; color: var(--gray-400); font-size: .88rem; }
+    .sv { font-size: 1.5rem; font-weight: 900; color: var(--green-dark); }
+    .sl { font-size: .7rem; text-transform: uppercase; letter-spacing: .5px; color: var(--gray-400); margin-top: 3px; }
+    .sl-sub { font-size: .72rem; color: var(--gray-400); margin-top: 1px; }
+    .delta-pos { color: #15803d; font-weight: 700; }
+    .delta-neg { color: #b91c1c; font-weight: 700; }
+    .delta-zero { color: var(--gray-400); }
 
-    .pl-badge { border-radius: 10px; padding: 3px 12px; font-size: .72rem; font-weight: 700; white-space: nowrap; }
-    .pl-badge.pos { background: #dcfce7; color: #166534; }
-    .pl-badge.neg { background: #fee2e2; color: #991b1b; }
-    .pl-badge.neu { background: #f1f5f9; color: #475569; }
+    /* Fair Value tabella */
+    .fv-table th, .fv-table td { font-size: .82rem; }
+    .fv-table th { background: var(--green-dark); color: rgba(255,255,255,.85); }
+    .fv-footer { background: #f0fdf4; font-weight: 800; }
+    .fv-footer td { border-top: 2px solid var(--green-mid); padding: 12px 14px; font-size: .85rem; }
+    .ruolo-P { background: #dbeafe; color: #1d4ed8; padding: 2px 8px; border-radius: 99px; font-size: .68rem; font-weight: 800; }
+    .ruolo-D { background: #dcfce7; color: #166534; padding: 2px 8px; border-radius: 99px; font-size: .68rem; font-weight: 800; }
+    .ruolo-C { background: #fef9c3; color: #854d0e; padding: 2px 8px; border-radius: 99px; font-size: .68rem; font-weight: 800; }
+    .ruolo-A { background: #fee2e2; color: #991b1b; padding: 2px 8px; border-radius: 99px; font-size: .68rem; font-weight: 800; }
 
-    .pl-section { margin-bottom: 28px; }
-    .pl-section-title { font-size: .78rem; font-weight: 800; text-transform: uppercase; letter-spacing: .6px; color: var(--white); margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
-    .pl-table-wrap { background: #fff; border-radius: 10px; box-shadow: 0 2px 10px rgba(92,15,15,.07); overflow-x: auto; }
-    .pl-table { width: 100%; border-collapse: collapse; font-size: .8rem; }
-    .pl-table th { padding: 8px 12px; text-align: left; font-size: .68rem; text-transform: uppercase; letter-spacing: .5px; color: var(--gray-400); background: var(--gray-100); font-weight: 700; border-bottom: 2px solid var(--gray-200); white-space: nowrap; }
-    .pl-table td { padding: 8px 12px; border-top: 1px solid var(--gray-200); vertical-align: middle; }
-    .pl-table tr:hover td { background: var(--gray-100); }
+    /* P/M realizzate */
+    .pm-pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: .7rem; font-weight: 700; }
+    .pm-pill-vendita  { background: #d1fae5; color: #065f46; }
+    .pm-pill-acquisto { background: #dbeafe; color: #1d4ed8; }
+    .pm-pill-svincolo { background: #fdecea; color: var(--red); }
 
-    .tipo-vendita  { display:inline-block; background:#d1fae5; color:#065f46; border-radius:999px; padding:2px 9px; font-size:.65rem; font-weight:900; text-transform:uppercase; letter-spacing:.4px; }
-    .tipo-acquisto { display:inline-block; background:#dbeafe; color:#1d4ed8; border-radius:999px; padding:2px 9px; font-size:.65rem; font-weight:900; text-transform:uppercase; letter-spacing:.4px; }
-    .tipo-svincolo { display:inline-block; background:#fef9c3; color:#92400e; border-radius:999px; padding:2px 9px; font-size:.65rem; font-weight:900; text-transform:uppercase; letter-spacing:.4px; }
+    /* Conto economico saldo bar */
+    .saldo-bar { height: 8px; border-radius: 4px; }
 
-    .empty-note { color: var(--gray-400); font-size: .82rem; padding: 14px 12px; font-style: italic; }
+    @media (max-width: 900px) { .stats-grid-2col { grid-template-columns: 1fr; } }
+    @media (max-width: 480px)  { .chart-card { padding: 16px 12px 14px; } .chart-card h2 { font-size: .82rem; } }
   </style>
 </head>
 <body>
 <%- include('../partials/nav') %>
-<main>
+
+<div class="container">
+
   <div class="page-header">
-    <h1 class="page-title">📈 Plusvalenze — <%= team.nome %></h1>
-    <p style="font-size:.82rem;color:var(--gray-400);margin-top:4px;">
-      Riepilogo entrate e uscite di mercato. <strong>Entrate</strong>: vendite P2P + rimborsi svincolo.
-      <strong>Uscite</strong>: acquisti P2P + acquisti asta.
-    </p>
+    <h1>📊 Cruscotto Finanziario — <%= team.nome %></h1>
+    <span class="badge badge-active">Stagione <%= stagione %></span>
   </div>
 
   <% if (typeof error !== 'undefined' && error) { %>
-  <div class="alert alert-error" style="margin-bottom:20px;"><%= error %></div>
+  <div class="alert alert-error"><%= error %></div>
   <% } %>
 
-  <%
-    function nettoClass(n) { return n > 0 ? 'pos' : n < 0 ? 'neg' : 'neu'; }
-    function nettoStr(n)   { return (n > 0 ? '+' : '') + n.toFixed(2) + ' M€'; }
-    function badgeClass(n) { return n > 0 ? 'pos' : n < 0 ? 'neg' : 'neu'; }
-    function badgeLabel(n) { return n > 0 ? '↑ plusvalenza' : n < 0 ? '↓ minusvalenza' : '= pareggio'; }
-    function fmtDate(d) {
-      if (!d) return '—';
-      const dd = new Date(d);
-      return dd.toLocaleDateString('it-IT', { day:'2-digit', month:'2-digit', year:'numeric' });
-    }
-  %>
+  <%/* ── 1. KPI Header ──────────────────────────────────────────── */%>
+  <div class="stat-grid" style="margin-bottom:24px;">
+    <div class="card card-sm">
+      <div class="sv"><%= sf.patrimonio.toLocaleString('it-IT') %> cr</div>
+      <div class="sl">Patrimonio totale</div>
+      <div class="sl-sub">Rosa + Crediti</div>
+    </div>
+    <div class="card card-sm">
+      <div class="sv"><%= sf.crediti.toLocaleString('it-IT') %> cr</div>
+      <div class="sl">Crediti disponibili</div>
+      <% const creditiPct = sf.patrimonio > 0 ? Math.round(sf.crediti / sf.patrimonio * 100) : 0; %>
+      <div class="sl-sub"><%= creditiPct %>% del patrimonio</div>
+    </div>
+    <div class="card card-sm">
+      <div class="sv"><%= sf.stipendi.toLocaleString('it-IT') %> cr</div>
+      <div class="sl">Monte stipendi</div>
+      <% const stipPct = sf.patrimonio > 0 ? Math.round(sf.stipendi / sf.patrimonio * 100) : 0; %>
+      <div class="sl-sub"><%= stipPct %>% del patrimonio</div>
+    </div>
+    <div class="card card-sm">
+      <div class="sv <%= pmNetto >= 0 ? 'delta-pos' : 'delta-neg' %>"><%= pmNetto >= 0 ? '+' : '' %><%= pmNetto.toLocaleString('it-IT') %> cr</div>
+      <div class="sl">P/M Realizzata netta</div>
+      <div class="sl-sub">Storico P2P + Svincoli</div>
+    </div>
+  </div>
 
-  <%# ── Riepilogo card ── %>
-  <div class="pl-grid">
+  <%/* ── 2. Fair Value della Rosa ───────────────────────────────── */%>
+  <div class="card" style="padding:28px 28px 20px; margin-bottom:24px; overflow-x:auto;">
+    <h2 class="section-title">Fair Value della Rosa</h2>
+    <p style="font-size:.8rem; color:var(--gray-400); margin-bottom:16px; margin-top:-10px;">
+      Confronto tra il prezzo cartellino pagato all'acquisto e il valore TM attuale di ogni giocatore.
+    </p>
+    <% if (fairValue.length === 0) { %>
+    <div class="chart-placeholder">Nessun giocatore in rosa con contratto valido.</div>
+    <% } else { %>
+    <table class="fv-table">
+      <thead>
+        <tr>
+          <th>R.</th>
+          <th>Giocatore</th>
+          <th>Squadra</th>
+          <th style="text-align:right;">Pagato</th>
+          <th style="text-align:right;">Valore ora</th>
+          <th style="text-align:right;">Δ Valore</th>
+          <th style="text-align:right;">Δ %</th>
+          <th style="text-align:right;">Stipendio</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% fairValue.forEach(function(f) { %>
+        <tr>
+          <td><span class="ruolo-<%= f.giocatore.ruolo %>"><%= f.giocatore.ruolo %></span></td>
+          <td><strong><%= f.giocatore.nome %></strong></td>
+          <td style="color:var(--gray-400); font-size:.78rem;"><%= f.giocatore.squadra || '—' %></td>
+          <td style="text-align:right;"><%- f.prezzoAcquisto !== null ? f.prezzoAcquisto.toLocaleString('it-IT') + ' cr' : '<span style="color:var(--gray-300);">—</span>' %></td>
+          <td style="text-align:right;"><%- f.valoreOra > 0 ? f.valoreOra.toLocaleString('it-IT') + ' cr' : '<span style="color:var(--gray-300);">—</span>' %></td>
+          <% if (f.delta !== null) { %>
+          <td style="text-align:right;" class="<%= f.delta > 0 ? 'delta-pos' : (f.delta < 0 ? 'delta-neg' : 'delta-zero') %>">
+            <%= f.delta >= 0 ? '+' : '' %><%= f.delta.toLocaleString('it-IT') %> cr
+          </td>
+          <td style="text-align:right;" class="<%= f.deltaPct > 0 ? 'delta-pos' : (f.deltaPct < 0 ? 'delta-neg' : 'delta-zero') %>">
+            <%= f.deltaPct >= 0 ? '+' : '' %><%= f.deltaPct.toLocaleString('it-IT') %>%
+          </td>
+          <% } else { %>
+          <td style="text-align:right; color:var(--gray-300);">—</td>
+          <td style="text-align:right; color:var(--gray-300);">—</td>
+          <% } %>
+          <td style="text-align:right; color:var(--gray-400);"><%= f.importoOperazione > 0 ? f.importoOperazione.toLocaleString('it-IT') + ' cr' : '—' %></td>
+        </tr>
+        <% }); %>
+      </tbody>
+      <% if (fairValueTotale.totalePagato > 0) { %>
+      <tfoot>
+        <tr class="fv-footer">
+          <td colspan="3" style="font-weight:800;">Totale rosa (con cartellino)</td>
+          <td style="text-align:right;"><%= fairValueTotale.totalePagato.toLocaleString('it-IT') %> cr</td>
+          <td style="text-align:right;"><%= fairValueTotale.totaleValoreOra.toLocaleString('it-IT') %> cr</td>
+          <td style="text-align:right;" class="<%= fairValueTotale.delta >= 0 ? 'delta-pos' : 'delta-neg' %>">
+            <%= fairValueTotale.delta >= 0 ? '+' : '' %><%= fairValueTotale.delta.toLocaleString('it-IT') %> cr
+          </td>
+          <td colspan="2"></td>
+        </tr>
+      </tfoot>
+      <% } %>
+    </table>
+    <% } %>
+  </div>
 
-    <%# Card Mercato Privato %>
-    <div class="pl-card">
-      <div class="pl-card-title">🔄 Mercato Privato (P2P)</div>
-      <div class="pl-row">
-        <span class="label">Vendite (entrate)</span>
-        <span class="val pos">+<%= p2p.entrate.toFixed(2) %> M€</span>
-      </div>
-      <div class="pl-row">
-        <span class="label">Acquisti (uscite)</span>
-        <span class="val neg">-<%= p2p.uscite.toFixed(2) %> M€</span>
-      </div>
-      <div class="pl-netto">
-        <span class="label">Netto P2P</span>
-        <span class="val <%= nettoClass(p2p.netto) %>"><%= nettoStr(p2p.netto) %></span>
-      </div>
+  <%/* ── 3+4: Salary Efficiency + Conto Economico ──────────────── */%>
+  <div class="stats-grid-2col">
+
+    <div class="chart-card">
+      <h2>Salary Efficiency</h2>
+      <p style="font-size:.75rem; color:var(--gray-400); margin-top:-12px; margin-bottom:16px;">Stipendio per ogni milione di euro di valore TM (cr/M€)</p>
+      <% if (salaryEff.length === 0) { %>
+      <div class="chart-placeholder">Dati insufficienti per calcolare l'efficienza salariale.</div>
+      <% } else { %>
+      <canvas id="chartSalary" height="<%- Math.min(Math.max(salaryEff.length * 28, 180), 420) %>"></canvas>
+      <% } %>
     </div>
 
-    <%# Card Svincoli %>
-    <div class="pl-card">
-      <div class="pl-card-title">🔓 Svincoli (rimborsi)</div>
-      <div class="pl-row">
-        <span class="label">Rimborsi ricevuti</span>
-        <span class="val pos">+<%= svincoli.entrate.toFixed(2) %> M€</span>
-      </div>
-      <div class="pl-netto">
-        <span class="label">Netto svincoli</span>
-        <span class="val <%= nettoClass(svincoli.netto) %>"><%= nettoStr(svincoli.netto) %></span>
-      </div>
-    </div>
-
-    <%# Card Totale %>
-    <div class="pl-card total">
-      <div class="pl-card-title">📊 Totale complessivo</div>
-      <div class="pl-row">
-        <span class="label">Entrate totali</span>
-        <span class="val pos">+<%= totale.entrate.toFixed(2) %> M€</span>
-      </div>
-      <div class="pl-row">
-        <span class="label">Uscite totali</span>
-        <span class="val neg">-<%= totale.uscite.toFixed(2) %> M€</span>
-      </div>
-      <div class="pl-netto">
-        <span class="label">Netto globale</span>
-        <span class="val <%= nettoClass(totale.netto) %>"><%= nettoStr(totale.netto) %></span>
-      </div>
-      <div style="margin-top:12px;text-align:center;">
-        <span class="pl-badge <%= badgeClass(totale.netto) %>"><%= badgeLabel(totale.netto) %></span>
-      </div>
+    <div class="chart-card">
+      <h2>Conto Economico Stagione</h2>
+      <p style="font-size:.75rem; color:var(--gray-400); margin-top:-12px; margin-bottom:16px;">
+        Entrate e uscite per categoria dalla stagione corrente.
+        Saldo:
+        <strong class="<%= contoEco.saldo >= 0 ? 'delta-pos' : 'delta-neg' %>">
+          <%= contoEco.saldo >= 0 ? '+' : '' %><%= contoEco.saldo.toLocaleString('it-IT') %> cr
+        </strong>
+      </p>
+      <% if (contoEco.categorie.length === 0) { %>
+      <div class="chart-placeholder">Nessun movimento registrato per la stagione corrente.</div>
+      <% } else { %>
+      <canvas id="chartContoEco" height="<%- Math.min(Math.max(contoEco.categorie.length * 48, 200), 380) %>"></canvas>
+      <% } %>
     </div>
 
   </div>
 
-  <%# ── Dettaglio Mercato Privato ── %>
-  <div class="pl-section">
-    <div class="pl-section-title">🔄 Dettaglio operazioni — Mercato Privato</div>
-    <div class="pl-table-wrap">
-      <% if (p2p.dettagli.length === 0) { %>
-        <div class="empty-note">Nessuna operazione di mercato privato registrata.</div>
-      <% } else { %>
-      <table class="pl-table">
-        <thead><tr>
+  <%/* ── 5. Trend Patrimonio ────────────────────────────────────── */%>
+  <div class="chart-card" style="margin-bottom:24px;">
+    <h2>Trend Patrimonio</h2>
+    <% if (trendPatrimonio.length < 2) { %>
+    <div class="chart-placeholder">
+      Servono almeno 2 snapshot per visualizzare il trend.
+      <% if (trendPatrimonio.length === 1) { %><br><small>(1 punto disponibile — "Ora")</small><% } %>
+    </div>
+    <% } else { %>
+    <canvas id="chartTrend" height="90"></canvas>
+    <% } %>
+  </div>
+
+  <%/* ── 6. Plus/Minusvalenze Realizzate ────────────────────────── */%>
+  <div class="card" style="margin-bottom:40px; overflow-x:auto;">
+    <h2 class="section-title" style="padding:24px 28px 0;">Plus/Minusvalenze Realizzate</h2>
+    <p style="font-size:.8rem; color:var(--gray-400); padding:0 28px 16px; margin:0;">
+      Operazioni di mercato chiuse (vendite P2P e rimborsi svincoli) con netto storico.
+    </p>
+
+    <% const tuttiDettagli = [
+      ...p2p.dettagli.map(d => ({ ...d, sez: 'p2p' })),
+      ...svincoli.dettagli.map(d => ({ tipo: 'svincolo', ...d, sez: 'svincolo' }))
+    ].sort((a, b) => new Date(b.data) - new Date(a.data)); %>
+
+    <% if (tuttiDettagli.length === 0) { %>
+    <div class="chart-placeholder">Nessuna operazione di mercato registrata.</div>
+    <% } else { %>
+    <table style="min-width:100%;">
+      <thead>
+        <tr>
           <th>Data</th>
           <th>Tipo</th>
           <th>Giocatore</th>
-          <th style="text-align:right;">Importo (M€)</th>
-        </tr></thead>
-        <tbody>
-          <% p2p.dettagli.forEach(function(d) { %>
-          <tr>
-            <td style="color:var(--gray-400);font-size:.75rem;white-space:nowrap;"><%= fmtDate(d.data) %></td>
-            <td><span class="tipo-<%= d.tipo %>"><%= d.tipo === 'vendita' ? 'Vendita' : 'Acquisto' %></span></td>
-            <td style="font-weight:600;"><%= (d.ctx && d.ctx.giocatoreNome) ? d.ctx.giocatoreNome : '—' %></td>
-            <td style="text-align:right;font-weight:700;<%= d.tipo === 'vendita' ? 'color:#16a34a' : 'color:#dc2626' %>">
-              <%= d.tipo === 'vendita' ? '+' : '-' %><%= d.imp.toFixed(2) %>
-            </td>
-          </tr>
-          <% }); %>
-        </tbody>
-      </table>
-      <% } %>
-    </div>
+          <th style="text-align:right;">Importo</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% tuttiDettagli.forEach(function(d) { %>
+        <tr>
+          <td style="color:var(--gray-400); font-size:.78rem; white-space:nowrap;">
+            <%= new Date(d.data).toLocaleDateString('it-IT', { day:'2-digit', month:'short', year:'numeric' }) %>
+          </td>
+          <td>
+            <% if (d.tipo === 'vendita')  { %><span class="pm-pill pm-pill-vendita">Vendita P2P</span><% } %>
+            <% if (d.tipo === 'acquisto') { %><span class="pm-pill pm-pill-acquisto">Acquisto P2P</span><% } %>
+            <% if (d.tipo === 'svincolo') { %><span class="pm-pill pm-pill-svincolo">Svincolo</span><% } %>
+          </td>
+          <td><strong><%= d.ctx && d.ctx.giocatoreNome ? d.ctx.giocatoreNome : '—' %></strong></td>
+          <td style="text-align:right;" class="<%= d.imp >= 0 ? 'delta-pos' : 'delta-neg' %>">
+            <strong><%= d.imp >= 0 ? '+' : '-' %><%= Math.abs(d.imp).toLocaleString('it-IT') %> cr</strong>
+          </td>
+        </tr>
+        <% }); %>
+      </tbody>
+      <tfoot>
+        <tr style="background:#f8fdf9; border-top:2px solid var(--green-mid);">
+          <td colspan="2" style="padding:12px 14px; font-size:.8rem; color:var(--gray-400);">
+            P2P: <strong class="<%= p2p.netto >= 0 ? 'delta-pos' : 'delta-neg' %>"><%= p2p.netto >= 0 ? '+' : '' %><%= p2p.netto.toLocaleString('it-IT') %> cr</strong>
+            &nbsp;|&nbsp;
+            Svincoli: <strong class="<%= svincoli.netto >= 0 ? 'delta-pos' : 'delta-neg' %>">+<%= svincoli.entrate.toLocaleString('it-IT') %> cr</strong>
+          </td>
+          <td style="padding:12px 14px; font-weight:800; font-size:.88rem;">Netto complessivo</td>
+          <td style="text-align:right; padding:12px 14px; font-size:1.1rem; font-weight:900;" class="<%= pmNetto >= 0 ? 'delta-pos' : 'delta-neg' %>">
+            <%= pmNetto >= 0 ? '+' : '' %><%= pmNetto.toLocaleString('it-IT') %> cr
+          </td>
+        </tr>
+      </tfoot>
+    </table>
+    <% } %>
   </div>
 
-  <%# ── Dettaglio Svincoli ── %>
-  <div class="pl-section">
-    <div class="pl-section-title">🔓 Dettaglio operazioni — Svincoli</div>
-    <div class="pl-table-wrap">
-      <% if (svincoli.dettagli.length === 0) { %>
-        <div class="empty-note">Nessuno svincolo registrato.</div>
-      <% } else { %>
-      <table class="pl-table">
-        <thead><tr>
-          <th>Data</th>
-          <th>Tipo</th>
-          <th>Giocatore</th>
-          <th style="text-align:right;">Rimborso (M€)</th>
-        </tr></thead>
-        <tbody>
-          <% svincoli.dettagli.forEach(function(d) { %>
-          <tr>
-            <td style="color:var(--gray-400);font-size:.75rem;white-space:nowrap;"><%= fmtDate(d.data) %></td>
-            <td><span class="tipo-svincolo">Svincolo</span></td>
-            <td style="font-weight:600;"><%= (d.ctx && d.ctx.giocatoreNome) ? d.ctx.giocatoreNome : '—' %></td>
-            <td style="text-align:right;font-weight:700;color:#16a34a;">+<%= d.imp.toFixed(2) %></td>
-          </tr>
-          <% }); %>
-        </tbody>
-      </table>
-      <% } %>
-    </div>
-  </div>
+</div>
 
-</main>
+<script>
+(function () {
+  const _cd = <%- chartJson %>;
+
+  const FONT    = { family: 'Rajdhani', size: 12 };
+  const FONT_SM = { family: 'Rajdhani', size: 11 };
+
+  // ── Chart 1: Salary Efficiency (horizontal bar) ───────────────────────────
+  const ctxSal = document.getElementById('chartSalary');
+  if (ctxSal && _cd.salaryEff && _cd.salaryEff.labels.length > 0) {
+    var avg = _cd.salaryEff.avg;
+    new Chart(ctxSal, {
+      type: 'bar',
+      data: {
+        labels: _cd.salaryEff.labels,
+        datasets: [{
+          label: 'Stip/Valore (cr/M€)',
+          data: _cd.salaryEff.data,
+          backgroundColor: _cd.salaryEff.data.map(function (v) {
+            return v > avg ? 'rgba(234,88,12,.80)' : 'rgba(34,197,94,.72)';
+          }),
+          borderRadius: 3,
+        }],
+      },
+      options: {
+        responsive: true,
+        indexAxis: 'y',
+        plugins: {
+          legend: { display: false },
+          annotation: {},
+          tooltip: {
+            callbacks: {
+              label: function (ctx) {
+                return ctx.parsed.x.toFixed(2) + ' cr/M€' + (ctx.parsed.x > avg ? ' ⚠ sopra media' : ' ✓ sotto media');
+              },
+              afterLabel: function () { return 'Media squadra: ' + avg.toFixed(2) + ' cr/M€'; },
+            },
+          },
+        },
+        scales: {
+          x: {
+            beginAtZero: true,
+            ticks: { font: FONT_SM, callback: function (v) { return v.toFixed(1); } },
+            grid: { color: 'rgba(0,0,0,.04)' },
+          },
+          y: { ticks: { font: FONT_SM } },
+        },
+      },
+      plugins: [{
+        id: 'avgLine',
+        afterDraw: function (chart) {
+          var ctx2 = chart.ctx;
+          var xScale = chart.scales.x;
+          var yScale = chart.scales.y;
+          var xPixel = xScale.getPixelForValue(avg);
+          ctx2.save();
+          ctx2.beginPath();
+          ctx2.moveTo(xPixel, yScale.top);
+          ctx2.lineTo(xPixel, yScale.bottom);
+          ctx2.strokeStyle = 'rgba(192,53,53,.7)';
+          ctx2.lineWidth = 1.5;
+          ctx2.setLineDash([5, 4]);
+          ctx2.stroke();
+          ctx2.font = '700 10px Rajdhani';
+          ctx2.fillStyle = 'rgba(192,53,53,.9)';
+          ctx2.fillText('Media: ' + avg.toFixed(2), xPixel + 4, yScale.top + 12);
+          ctx2.restore();
+        },
+      }],
+    });
+  }
+
+  // ── Chart 2: Conto Economico (grouped bar) ────────────────────────────────
+  const ctxCE = document.getElementById('chartContoEco');
+  if (ctxCE && _cd.contoEco && _cd.contoEco.labels.length > 0) {
+    new Chart(ctxCE, {
+      type: 'bar',
+      data: {
+        labels: _cd.contoEco.labels,
+        datasets: [
+          {
+            label: 'Entrate',
+            data: _cd.contoEco.entrate,
+            backgroundColor: 'rgba(34,197,94,.72)',
+            borderRadius: 3,
+          },
+          {
+            label: 'Uscite',
+            data: _cd.contoEco.uscite,
+            backgroundColor: 'rgba(192,53,53,.75)',
+            borderRadius: 3,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        plugins: {
+          legend: { labels: { font: FONT } },
+          tooltip: {
+            callbacks: {
+              label: function (ctx) { return ctx.dataset.label + ': ' + ctx.parsed.y.toLocaleString('it-IT') + ' cr'; },
+            },
+          },
+        },
+        scales: {
+          x: { ticks: { font: FONT_SM } },
+          y: { beginAtZero: true, ticks: { font: FONT_SM, callback: function (v) { return v.toLocaleString('it-IT') + ' cr'; } } },
+        },
+      },
+    });
+  }
+
+  // ── Chart 3: Trend Patrimonio (stacked area) ──────────────────────────────
+  const ctxTr = document.getElementById('chartTrend');
+  if (ctxTr && _cd.trend && _cd.trend.labels.length >= 2) {
+    new Chart(ctxTr, {
+      type: 'line',
+      data: {
+        labels: _cd.trend.labels,
+        datasets: [
+          {
+            label: 'Valore Rosa',
+            data: _cd.trend.valoreRose,
+            backgroundColor: 'rgba(192,53,53,.25)',
+            borderColor: 'rgba(192,53,53,.85)',
+            borderWidth: 2,
+            fill: 'origin',
+            tension: 0.3,
+            pointRadius: 5,
+            pointHoverRadius: 8,
+            spanGaps: true,
+          },
+          {
+            label: 'Crediti',
+            data: _cd.trend.crediti,
+            backgroundColor: 'rgba(100,160,230,.30)',
+            borderColor: 'rgba(37,99,235,.80)',
+            borderWidth: 2,
+            fill: '-1',
+            tension: 0.3,
+            pointRadius: 5,
+            pointHoverRadius: 8,
+            spanGaps: true,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: { labels: { font: FONT } },
+          tooltip: {
+            callbacks: {
+              afterBody: function (items) {
+                var sum = items.reduce(function (s, i) { return s + i.parsed.y; }, 0);
+                return ['', 'Patrimonio totale: ' + sum.toLocaleString('it-IT') + ' cr'];
+              },
+              label: function (ctx) { return ctx.dataset.label + ': ' + ctx.parsed.y.toLocaleString('it-IT') + ' cr'; },
+            },
+          },
+        },
+        scales: {
+          x: { ticks: { font: FONT_SM } },
+          y: {
+            beginAtZero: false,
+            stacked: false,
+            ticks: { font: FONT_SM, callback: function (v) { return v.toLocaleString('it-IT') + ' cr'; } },
+            grid: { color: 'rgba(0,0,0,.05)' },
+          },
+        },
+      },
+    });
+  }
+})();
+</script>
 </body>
 </html>

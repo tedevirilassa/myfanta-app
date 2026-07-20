@@ -4,6 +4,7 @@ const prisma  = require("../lib/prisma");
 const parametriService = require("../services/parametri.service");
 const { getRemainingContractYears } = require("../utils/contractUtils");
 const { getNextAstaDay, isNominationWindowOpen } = require("../utils/nomination");
+const snapshotSvc = require("../services/snapshot-finanze.service");
 
 async function showClassifica(req, res) {
   try {
@@ -1448,8 +1449,23 @@ async function showStoricoAste(req, res) {
   }
 }
 
-// ── GET /fanta/plusvalenze ─────────────────────────────────────────────────────
+// ── GET /fanta/plusvalenze  (Cruscotto Finanziario) ───────────────────────────
 async function showPlusvalenze(req, res) {
+  const r2 = (n) => Math.round(n * 100) / 100;
+  const _errView = (team, err) => ({
+    title: 'Cruscotto Finanziario', currentUser: req.user,
+    team: team || { nome: '—' }, stagione: '',
+    sf: { crediti: 0, valoreRose: 0, patrimonio: 0, stipendi: 0 },
+    fairValue: [], fairValueTotale: { totalePagato: 0, totaleValoreOra: 0, delta: 0 },
+    salaryEff: [], avgCoefficienti: 0,
+    contoEco: { categorie: [], totalEntrate: 0, totalUscite: 0, saldo: 0 },
+    trendPatrimonio: [],
+    p2p: { entrate: 0, uscite: 0, netto: 0, dettagli: [] },
+    svincoli: { entrate: 0, netto: 0, dettagli: [] },
+    pmNetto: 0, chartJson: '{}',
+    error: 'Errore nel caricamento: ' + err.message,
+  });
+
   try {
     const team = await prisma.fantaTeam.findFirst({
       where: { userId: req.user.id },
@@ -1457,61 +1473,395 @@ async function showPlusvalenze(req, res) {
     });
     if (!team) return res.redirect('/fanta/classifica');
 
-    const CAUSALI_P2P_ENTRATE = new Set(['TRASFERIMENTO_P2P_VENDITA']);
-    const CAUSALI_P2P_USCITE  = new Set(['TRASFERIMENTO_P2P_ACQUISTO']);
-    const CAUSALI_SVINCOLO    = new Set(['SVINCOLO_RIMBORSO', 'SVINCOLO_RIMBORSO_CLAUSOLA']);
-    const CAUSALI_COSTO       = new Set(['ACQUISTO_ASTA']);
+    // Stagione e finestra temporale
+    const now   = new Date();
+    const year  = now.getFullYear();
+    const month = now.getMonth() + 1;
+    const stagione = month >= 7
+      ? `${year}/${String(year + 1).slice(2)}`
+      : `${year - 1}/${String(year).slice(2)}`;
+    const [annoInizio] = stagione.split('/');
+    const inizioStagione = new Date(`${annoInizio}-07-01T00:00:00Z`);
 
-    const movimenti = await prisma.movimentoFinanziario.findMany({
-      where: { fantaTeamId: team.id },
-      select: { causale: true, importo: true, contesto: true, createdAt: true },
-      orderBy: { createdAt: 'desc' },
+    // Query parallele
+    const [sfRecord, contrattiValidi, movimentiTutti, movimentiStagioneRaw, snapshotsDesc] = await Promise.all([
+      prisma.situazioneFinanziaria.findFirst({
+        where: { fantaTeamId: team.id },
+        select: { id: true, crediti: true },
+      }),
+      prisma.contratto.findMany({
+        where: { fantaTeamId: team.id, valido: true, tipo: 'Acquisto' },
+        select: {
+          prezzoAcquisto: true, importoOperazione: true,
+          giocatore: { select: { id: true, nome: true, ruolo: true, squadra: true, valore: true } },
+        },
+        orderBy: { giocatore: { nome: 'asc' } },
+      }),
+      prisma.movimentoFinanziario.findMany({
+        where: { fantaTeamId: team.id },
+        select: { causale: true, importo: true, contesto: true, createdAt: true },
+        orderBy: { createdAt: 'desc' },
+      }),
+      prisma.movimentoFinanziario.groupBy({
+        by: ['causale'],
+        _sum: { importo: true },
+        where: { fantaTeamId: team.id, createdAt: { gte: inizioStagione } },
+      }),
+      snapshotSvc.listSnapshots(stagione),
+    ]);
+
+    // ── Valori live da contratti (deduplicazione per giocatore) ──────────────
+    const seenLive = new Set();
+    let valoreRose = 0, stipendi = 0;
+    for (const c of contrattiValidi) {
+      if (seenLive.has(c.giocatore.id)) continue;
+      seenLive.add(c.giocatore.id);
+      valoreRose += c.giocatore.valore ? +c.giocatore.valore : 0;
+      stipendi   += c.importoOperazione ? +c.importoOperazione : 0;
+    }
+    const crediti   = sfRecord ? +sfRecord.crediti : 0;
+    valoreRose      = r2(valoreRose);
+    stipendi        = r2(stipendi);
+    const patrimonio = r2(valoreRose + crediti);
+    const sf = { crediti, valoreRose, patrimonio, stipendi };
+
+    // ── Fair Value della Rosa ────────────────────────────────────────────────
+    const seenFV  = new Set();
+    const fairValue = [];
+    for (const c of contrattiValidi) {
+      if (seenFV.has(c.giocatore.id)) continue;
+      seenFV.add(c.giocatore.id);
+      const valoreOra  = c.giocatore.valore ? +c.giocatore.valore : 0;
+      const prezzoAcq  = c.prezzoAcquisto  ? +c.prezzoAcquisto  : null;
+      const delta      = prezzoAcq !== null ? r2(valoreOra - prezzoAcq) : null;
+      const deltaPct   = (prezzoAcq !== null && prezzoAcq > 0)
+        ? r2(((valoreOra - prezzoAcq) / prezzoAcq) * 100)
+        : null;
+      fairValue.push({
+        giocatore: c.giocatore,
+        prezzoAcquisto: prezzoAcq,
+        importoOperazione: c.importoOperazione ? +c.importoOperazione : 0,
+        valoreOra,
+        delta,
+        deltaPct,
+      });
+    }
+    fairValue.sort((a, b) => {
+      if (a.delta === null && b.delta === null) return 0;
+      if (a.delta === null) return 1;
+      if (b.delta === null) return -1;
+      return b.delta - a.delta;
     });
+    const fvConDelta = fairValue.filter(f => f.delta !== null);
+    const fairValueTotale = {
+      totalePagato:    r2(fvConDelta.reduce((s, f) => s + f.prezzoAcquisto, 0)),
+      totaleValoreOra: r2(fvConDelta.reduce((s, f) => s + f.valoreOra, 0)),
+      delta:           r2(fvConDelta.reduce((s, f) => s + f.delta, 0)),
+    };
 
-    let p2pEntrate = 0, p2pUscite = 0, svincoliEntrate = 0, costoAcquisti = 0;
+    // ── Salary Efficiency ────────────────────────────────────────────────────
+    const salaryEff = [];
+    const seenSE = new Set();
+    for (const c of contrattiValidi) {
+      if (seenSE.has(c.giocatore.id)) continue;
+      seenSE.add(c.giocatore.id);
+      const stip = c.importoOperazione ? +c.importoOperazione : 0;
+      const val  = c.giocatore.valore ? +c.giocatore.valore : 0;
+      if (stip > 0 && val > 0) {
+        salaryEff.push({
+          nome: c.giocatore.nome,
+          ruolo: c.giocatore.ruolo,
+          stipendio: stip,
+          valore: val,
+          coefficiente: r2(stip / val * 100),
+        });
+      }
+    }
+    salaryEff.sort((a, b) => b.coefficiente - a.coefficiente);
+    const avgCoefficienti = salaryEff.length
+      ? r2(salaryEff.reduce((s, e) => s + e.coefficiente, 0) / salaryEff.length)
+      : 0;
+
+    // ── Conto Economico Stagione ─────────────────────────────────────────────
+    const causaleLabel = {
+      ACQUISTO_ASTA:                   'Acquisti Asta',
+      TRASFERIMENTO_P2P_ACQUISTO:      'Acquisti P2P',
+      ATTIVAZIONE_DIFFERITO:           'Acquisti P2P',
+      PAGAMENTO_STIPENDIO_RINNOVO:     'Stipendi',
+      PAGAMENTO_STIPENDIO_P2P:         'Stipendi',
+      PAGAMENTO_STIPENDIO_PLURIENNALE: 'Stipendi',
+      STORNO_STIPENDIO_P2P:            'Stipendi',
+      STORNO_STIPENDIO_INATTIVO:       'Stipendi',
+      PENALE_TAGLIO:                   'Penali',
+      TRASFERIMENTO_P2P_VENDITA:       'Vendite P2P',
+      SVINCOLO_RIMBORSO:               'Svincoli',
+      SVINCOLO_RIMBORSO_CLAUSOLA:      'Svincoli',
+      PREMIO_CLASSIFICA:               'Premi',
+      AGGIUSTAMENTO_MANUALE:           'Aggiustamenti',
+    };
+    const contoEcoMap = {};
+    for (const row of movimentiStagioneRaw) {
+      const label = causaleLabel[row.causale] || 'Altro';
+      const imp   = Number(row._sum.importo);
+      if (!contoEcoMap[label]) contoEcoMap[label] = { entrate: 0, uscite: 0 };
+      if (imp >= 0) contoEcoMap[label].entrate += imp;
+      else          contoEcoMap[label].uscite  += Math.abs(imp);
+    }
+    const ORDINE_CONTO = ['Acquisti Asta', 'Acquisti P2P', 'Stipendi', 'Penali', 'Vendite P2P', 'Svincoli', 'Premi', 'Aggiustamenti', 'Altro'];
+    const categorie = ORDINE_CONTO
+      .filter(l => contoEcoMap[l])
+      .map(l => ({ label: l, entrate: r2(contoEcoMap[l].entrate), uscite: r2(contoEcoMap[l].uscite) }));
+    const totalEntrate = r2(categorie.reduce((s, c) => s + c.entrate, 0));
+    const totalUscite  = r2(categorie.reduce((s, c) => s + c.uscite, 0));
+    const contoEco = { categorie, totalEntrate, totalUscite, saldo: r2(totalEntrate - totalUscite) };
+
+    // ── Trend Patrimonio (snapshot + punto "Ora") ────────────────────────────
+    const snapshots = [...snapshotsDesc].reverse();
+    const sfId = sfRecord?.id;
+    const trendPatrimonio = snapshots
+      .map(s => {
+        const riga = s.righe.find(r => r.fantaTeamId === team.id || (sfId && r.sfId === sfId));
+        if (!riga) return null;
+        const d = new Date(s.createdAt);
+        const dateStr = d.toLocaleDateString('it-IT', { day: '2-digit', month: 'short', year: '2-digit' });
+        return {
+          label: s.label ? `${s.label} (${dateStr})` : (s.trigger !== 'manuale' ? `${s.trigger} (${dateStr})` : dateStr),
+          patrimonio: r2(Number(riga.patrimonio)),
+          crediti:    r2(Number(riga.crediti)),
+          valoreRose: r2(Number(riga.valoreRose)),
+        };
+      })
+      .filter(Boolean);
+    trendPatrimonio.push({ label: 'Ora', patrimonio, crediti, valoreRose });
+
+    // ── P/M Realizzate (storico) ─────────────────────────────────────────────
+    let p2pEntrate = 0, p2pUscite = 0, svincoliEntrate = 0;
     const dettagliP2P = [], dettagliSvincoli = [];
-
-    for (const m of movimenti) {
+    for (const m of movimentiTutti) {
       const imp = Number(m.importo);
       let ctx = {};
       try { ctx = m.contesto ? JSON.parse(m.contesto) : {}; } catch { /* ignore */ }
-      if (CAUSALI_P2P_ENTRATE.has(m.causale))  { p2pEntrate     += imp;           dettagliP2P.push({ tipo: 'vendita',  imp, ctx, data: m.createdAt }); }
-      if (CAUSALI_P2P_USCITE.has(m.causale))   { p2pUscite      += Math.abs(imp); dettagliP2P.push({ tipo: 'acquisto', imp: Math.abs(imp), ctx, data: m.createdAt }); }
-      if (CAUSALI_SVINCOLO.has(m.causale))     { svincoliEntrate += imp;           dettagliSvincoli.push({ imp, ctx, data: m.createdAt }); }
-      if (CAUSALI_COSTO.has(m.causale))        { costoAcquisti  += Math.abs(imp); }
+      if (m.causale === 'TRASFERIMENTO_P2P_VENDITA')  { p2pEntrate     += imp;           dettagliP2P.push({ tipo: 'vendita',  imp,             ctx, data: m.createdAt }); }
+      if (m.causale === 'TRASFERIMENTO_P2P_ACQUISTO') { p2pUscite      += Math.abs(imp); dettagliP2P.push({ tipo: 'acquisto', imp: Math.abs(imp), ctx, data: m.createdAt }); }
+      if (m.causale === 'SVINCOLO_RIMBORSO' || m.causale === 'SVINCOLO_RIMBORSO_CLAUSOLA') {
+        svincoliEntrate += imp;
+        dettagliSvincoli.push({ imp, ctx, data: m.createdAt });
+      }
     }
+    const pmNetto = r2(p2pEntrate - p2pUscite + svincoliEntrate);
 
-    const r = (n) => Math.round(n * 100) / 100;
+    // ── Chart JSON ───────────────────────────────────────────────────────────
+    const chartDataObj = {
+      salaryEff: {
+        labels: salaryEff.map(e => e.nome),
+        data:   salaryEff.map(e => e.coefficiente),
+        avg:    avgCoefficienti,
+      },
+      contoEco: {
+        labels:  categorie.map(c => c.label),
+        entrate: categorie.map(c => c.entrate),
+        uscite:  categorie.map(c => c.uscite),
+      },
+      trend: {
+        labels:     trendPatrimonio.map(t => t.label),
+        patrimonio: trendPatrimonio.map(t => t.patrimonio),
+        crediti:    trendPatrimonio.map(t => t.crediti),
+        valoreRose: trendPatrimonio.map(t => t.valoreRose),
+      },
+    };
+    const chartJson = JSON.stringify(chartDataObj).replace(/<\//g, '<\\/');
+
     res.render('fanta/plusvalenze', {
-      currentUser: req.user,
-      team,
-      p2p: {
-        entrate: r(p2pEntrate), uscite: r(p2pUscite),
-        netto: r(p2pEntrate - p2pUscite), dettagli: dettagliP2P,
-      },
-      svincoli: {
-        entrate: r(svincoliEntrate), netto: r(svincoliEntrate), dettagli: dettagliSvincoli,
-      },
-      totale: {
-        entrate: r(p2pEntrate + svincoliEntrate),
-        uscite:  r(p2pUscite + costoAcquisti),
-        netto:   r(p2pEntrate + svincoliEntrate - p2pUscite - costoAcquisti),
-      },
+      title: 'Cruscotto Finanziario',
+      currentUser: req.user, team, stagione, sf,
+      fairValue, fairValueTotale,
+      salaryEff, avgCoefficienti,
+      contoEco,
+      trendPatrimonio,
+      p2p: { entrate: r2(p2pEntrate), uscite: r2(p2pUscite), netto: r2(p2pEntrate - p2pUscite), dettagli: dettagliP2P },
+      svincoli: { entrate: r2(svincoliEntrate), netto: r2(svincoliEntrate), dettagli: dettagliSvincoli },
+      pmNetto, chartJson,
+      error: null,
     });
   } catch (err) {
     console.error('showPlusvalenze error:', err.message);
-    res.status(500).render('fanta/plusvalenze', {
+    res.status(500).render('fanta/plusvalenze', _errView(null, err));
+  }
+}
+
+// ── Statistiche ──────────────────────────────────────────────────────────────
+
+async function showStatistiche(req, res) {
+  try {
+    // Stagione corrente (es. "2025/26")
+    const now   = new Date();
+    const year  = now.getFullYear();
+    const month = now.getMonth() + 1;
+    const stagione = month >= 7
+      ? `${year}/${String(year + 1).slice(2)}`
+      : `${year - 1}/${String(year).slice(2)}`;
+
+    // Snapshot storici ordinati cronologicamente (listSnapshots → DESC, inverto)
+    const snapshotsDesc = await snapshotSvc.listSnapshots(stagione);
+    const snapshots = [...snapshotsDesc].reverse();
+
+    // Situazione live — stesso pattern di showClassifica
+    const rawRecords = await prisma.situazioneFinanziaria.findMany({
+      orderBy: { patrimonio: "desc" },
+      include: {
+        fantaTeam: {
+          include: {
+            contratti: {
+              where: { valido: true },
+              select: {
+                id: true, tipo: true, importoOperazione: true,
+                giocatore: { select: { id: true, valore: true, eta: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    const classifica = rawRecords.map((p) => {
+      const contratti = p.fantaTeam?.contratti ?? [];
+      const seen = new Set();
+      let valoreRose = 0, stipendi = 0, montePrestiti = 0, etaSomma = 0, etaCount = 0;
+      for (const c of contratti) {
+        if (seen.has(c.giocatore.id)) continue;
+        seen.add(c.giocatore.id);
+        if (c.tipo === "Acquisto") {
+          valoreRose += c.giocatore.valore ? +c.giocatore.valore : 0;
+          stipendi   += c.importoOperazione ? +c.importoOperazione : 0;
+        } else if (c.tipo === "Prestito") {
+          montePrestiti += c.importoOperazione ? +c.importoOperazione : 0;
+        }
+        if (c.giocatore.eta != null) { etaSomma += c.giocatore.eta; etaCount++; }
+      }
+      const crediti    = +p.crediti;
+      valoreRose       = Math.round(valoreRose * 100) / 100;
+      stipendi         = Math.round(stipendi * 100) / 100;
+      montePrestiti    = Math.round(montePrestiti * 100) / 100;
+      const patrimonio = Math.round((valoreRose + crediti) * 100) / 100;
+      const giocatoriTesserati = seen.size;
+      const etaMedia = etaCount > 0 ? Math.round((etaSomma / etaCount) * 100) / 100 : 0;
+      return { nomePresidente: p.nomePresidente, valoreRose, crediti, patrimonio, giocatoriTesserati, etaMedia, stipendi, montePrestiti };
+    }).sort((a, b) => b.patrimonio - a.patrimonio);
+
+    // Movimenti raggruppati per causale (solo uscite della stagione corrente)
+    const [annoInizio] = stagione.split('/');
+    const inizioStagione = new Date(`${annoInizio}-07-01T00:00:00Z`);
+
+    const movRaw = await prisma.movimentoFinanziario.groupBy({
+      by: ['causale'],
+      _sum: { importo: true },
+      where: { importo: { lt: 0 }, createdAt: { gte: inizioStagione } },
+    });
+
+    const macroLabel = {
+      ACQUISTO_ASTA:                   'Acquisti Asta',
+      TRASFERIMENTO_P2P_ACQUISTO:      'Mercato P2P',
+      PAGAMENTO_STIPENDIO_RINNOVO:     'Stipendi',
+      PAGAMENTO_STIPENDIO_P2P:         'Stipendi',
+      PAGAMENTO_STIPENDIO_PLURIENNALE: 'Stipendi',
+      PENALE_TAGLIO:                   'Penali',
+      PREMIO_CLASSIFICA:               'Premi',
+      AGGIUSTAMENTO_MANUALE:           'Aggiustamenti',
+    };
+    const movPerCausale = {};
+    for (const row of movRaw) {
+      const label  = macroLabel[row.causale] || 'Altro';
+      const valore = Math.abs(Number(row._sum.importo));
+      movPerCausale[label] = (movPerCausale[label] || 0) + valore;
+    }
+    // Arrotonda i totali per macro-categoria
+    for (const k of Object.keys(movPerCausale)) {
+      movPerCausale[k] = Math.round(movPerCausale[k] * 100) / 100;
+    }
+
+    // KPI globali
+    const totPatrimonio = Math.round(classifica.reduce((s, t) => s + t.patrimonio, 0) * 100) / 100;
+    const totStipendi   = Math.round(classifica.reduce((s, t) => s + t.stipendi,   0) * 100) / 100;
+    const avgCrediti    = classifica.length
+      ? Math.round(classifica.reduce((s, t) => s + t.crediti, 0) / classifica.length * 100) / 100
+      : 0;
+
+    // Delta primo ↔ ultimo snapshot
+    let deltaSnapshot = [];
+    if (snapshots.length >= 2) {
+      const primo  = snapshots[0];
+      const ultimo = snapshots[snapshots.length - 1];
+      const primoMap  = Object.fromEntries(primo.righe.map(r => [r.nomePresidente, Number(r.patrimonio)]));
+      const ultimoMap = Object.fromEntries(ultimo.righe.map(r => [r.nomePresidente, Number(r.patrimonio)]));
+      const nomi = [...new Set([...Object.keys(primoMap), ...Object.keys(ultimoMap)])];
+      deltaSnapshot = nomi.map(nome => ({
+        nomePresidente:   nome,
+        patrimonioInizio: Math.round((primoMap[nome]  ?? 0) * 100) / 100,
+        patrimonioFine:   Math.round((ultimoMap[nome] ?? 0) * 100) / 100,
+        delta: Math.round(((ultimoMap[nome] ?? 0) - (primoMap[nome] ?? 0)) * 100) / 100,
+      })).sort((a, b) => b.delta - a.delta);
+    }
+
+    // Dati per i grafici (valori Decimal già convertiti in number)
+    const allNomi = [...new Set(snapshots.flatMap(s => s.righe.map(r => r.nomePresidente)))];
+    const chartDataObj = {
+      evoluzione: {
+        labels: snapshots.map(s => {
+          const d = new Date(s.createdAt);
+          const dateStr = d.toLocaleDateString('it-IT', { day: '2-digit', month: 'short', year: '2-digit' });
+          return s.label ? `${s.label} (${dateStr})` : (s.trigger !== 'manuale' ? `${s.trigger} (${dateStr})` : dateStr);
+        }),
+        datasets: allNomi.map(nome => ({
+          label: nome,
+          data: snapshots.map(snap => {
+            const riga = snap.righe.find(row => row.nomePresidente === nome);
+            return riga ? Math.round(Number(riga.patrimonio) * 100) / 100 : null;
+          }),
+        })),
+      },
+      classifica: {
+        nomi:      classifica.map(t => t.nomePresidente),
+        rosa:      classifica.map(t => t.valoreRose),
+        crediti:   classifica.map(t => t.crediti),
+        stipendi:  classifica.map(t => t.stipendi),
+        etaMedia:  classifica.map(t => t.etaMedia),
+        giocatori: classifica.map(t => t.giocatoriTesserati),
+      },
+      distribuzione: {
+        labels: Object.keys(movPerCausale),
+        data:   Object.values(movPerCausale),
+      },
+    };
+    // JSON sicuro per inclusione inline in <script> (evita </script> injection)
+    const chartJson = JSON.stringify(chartDataObj).replace(/<\//g, '<\\/');
+
+    res.render("fanta/statistiche", {
+      title: "Statistiche",
       currentUser: req.user,
-      team: req.user?.fantaTeam || { nome: '—' },
-      p2p: { entrate: 0, uscite: 0, netto: 0, dettagli: [] },
-      svincoli: { entrate: 0, netto: 0, dettagli: [] },
-      totale: { entrate: 0, uscite: 0, netto: 0 },
-      error: 'Errore nel caricamento: ' + err.message,
+      stagione,
+      numSnapshot: snapshots.length,
+      totPatrimonio,
+      totStipendi,
+      avgCrediti,
+      deltaSnapshot,
+      chartJson,
+      error: null,
+    });
+  } catch (err) {
+    console.error("showStatistiche error:", err.message);
+    res.status(500).render("fanta/statistiche", {
+      title: "Statistiche",
+      currentUser: req.user,
+      stagione: "",
+      numSnapshot: 0,
+      totPatrimonio: 0, totStipendi: 0, avgCrediti: 0,
+      deltaSnapshot: [], chartJson: "{}",
+      error: "Errore nel caricamento: " + err.message,
     });
   }
 }
 
-module.exports = { showClassifica, showRiepilogo, showPresidente, showFinanze, showDiario, showLog, showGiocatori, showListaGiocatori, showRose, showRosaDettaglio, showRegolamento, showDashboard, showRinnoviCheck, showMovimenti, showStoricoAste, showPlusvalenze };
+module.exports = { showClassifica, showRiepilogo, showPresidente, showFinanze, showDiario, showLog, showGiocatori, showListaGiocatori, showRose, showRosaDettaglio, showRegolamento, showDashboard, showRinnoviCheck, showMovimenti, showStoricoAste, showPlusvalenze, showStatistiche };
 
 // ── GET /fanta/rose ───────────────────────────────────────────────────────────
 async function showRose(req, res) {
