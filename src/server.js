@@ -29,6 +29,10 @@ const server = app.listen(PORT, () => {
   // Dump offline: xlsx giornaliero alle 00:01.
   const { scheduleOfflineDump } = require('./jobs/offline-dump.job');
   scheduleOfflineDump();
+
+  // Riepilogo mercato P2P: email + banner ogni lunedì alle 08:00.
+  const { scheduleRiepilogoMercatoP2P } = require('./jobs/riepilogo-mercato-p2p.job');
+  scheduleRiepilogoMercatoP2P();
 });
 
 server.on("close", () => console.log(`⚠️  [pid=${process.pid}] server CLOSED`));
