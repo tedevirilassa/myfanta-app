@@ -1,0 +1,662 @@
+<%
+// Helper: genera HTML per un player item
+function playerItem(g) {
+  const dotClass = 'dot-' + g.ruolo;
+  const metaParts = [];
+  if (g.squadra) metaParts.push(g.squadra);
+  if (g.eta)     metaParts.push(g.eta + ' anni');
+  const meta = metaParts.join(' · ');
+  return `<div class="player-item"
+    data-id="${g.id}"
+    data-ruolo="${g.ruolo}"
+    data-eta="${g.eta || 0}">
+    <span class="player-role-dot ${dotClass}">${g.ruolo}</span>
+    <span class="player-name" title="${g.nome}">${g.nome}</span>
+    ${meta ? `<span class="player-meta">${meta}</span>` : ''}
+  </div>`;
+}
+%>
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <%- include('../partials/head', { title: 'Riordina Rose' }) %>
+  <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.3/Sortable.min.js"></script>
+  <style>
+    /* ── Layout 3 colonne ─────────────────────────────────── */
+    .rmod-grid {
+      display: grid;
+      grid-template-columns: 1fr 260px 200px;
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 1100px) {
+      .rmod-grid { grid-template-columns: 1fr 1fr; }
+    }
+    @media (max-width: 700px) {
+      .rmod-grid { grid-template-columns: 1fr; }
+    }
+
+    /* ── Colonne ──────────────────────────────────────────── */
+    .rmod-col {
+      background: var(--white);
+      border-radius: 12px;
+      border: 1.5px solid var(--gray-200);
+      overflow: hidden;
+    }
+    .rmod-col-header {
+      padding: 12px 16px;
+      font-weight: 800;
+      font-size: .9rem;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .rmod-col-header .counter {
+      margin-left: auto;
+      font-size: .75rem;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 20px;
+      background: rgba(255,255,255,.4);
+    }
+    .col-inrosa .rmod-col-header { background: #dcfce7; color: #166534; }
+    .col-fuorirosa .rmod-col-header { background: #fef9c3; color: #854d0e; }
+    .col-u21 .rmod-col-header { background: #dbeafe; color: #1e40af; }
+
+    /* ── Sub-sezioni InRosa ───────────────────────────────── */
+    .role-section {
+      border-bottom: 1px solid var(--gray-100);
+    }
+    .role-section:last-child { border-bottom: none; }
+    .role-section-header {
+      padding: 8px 12px;
+      font-size: .75rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: .5px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .role-section-header .role-counter {
+      margin-left: auto;
+      font-size: .72rem;
+      font-weight: 700;
+    }
+    .rs-P { background: #f0fdf4; color: #166534; }
+    .rs-P .role-counter { color: #166534; }
+    .rs-D { background: #eff6ff; color: #1e40af; }
+    .rs-D .role-counter { color: #1e40af; }
+    .rs-C { background: #fdf4ff; color: #7e22ce; }
+    .rs-C .role-counter { color: #7e22ce; }
+    .rs-A { background: #fff7ed; color: #9a3412; }
+    .rs-A .role-counter { color: #9a3412; }
+
+    /* ── Liste sortable ───────────────────────────────────── */
+    .sortable-list {
+      min-height: 48px;
+      padding: 4px 8px;
+    }
+    .col-fuorirosa .sortable-list,
+    .col-u21 .sortable-list {
+      min-height: 120px;
+      padding: 8px;
+    }
+
+    /* ── Player item ──────────────────────────────────────── */
+    .player-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      margin: 3px 0;
+      background: #fff;
+      border: 1.5px solid var(--gray-200);
+      border-radius: 8px;
+      cursor: grab;
+      font-size: .8rem;
+      user-select: none;
+      transition: box-shadow .12s, background .12s;
+    }
+    .player-item:hover { background: #f8fafc; box-shadow: 0 2px 8px rgba(0,0,0,.08); }
+    .player-item:active { cursor: grabbing; }
+    .sortable-ghost { opacity: .4; background: #e0f2fe !important; border-color: #7dd3fc !important; }
+    .sortable-chosen { box-shadow: 0 4px 16px rgba(0,0,0,.15) !important; }
+
+    .player-role-dot {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: .62rem;
+      font-weight: 800;
+      flex-shrink: 0;
+    }
+    .dot-P { background: #dcfce7; color: #166534; }
+    .dot-D { background: #dbeafe; color: #1e40af; }
+    .dot-C { background: #f3e8ff; color: #7e22ce; }
+    .dot-A { background: #ffedd5; color: #9a3412; }
+
+    .player-name { font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .player-meta { font-size: .7rem; color: var(--gray-400); white-space: nowrap; }
+
+    /* ── Placeholder lista vuota ──────────────────────────── */
+    .list-empty-hint {
+      text-align: center;
+      color: var(--gray-300);
+      font-size: .75rem;
+      padding: 10px 4px;
+      pointer-events: none;
+    }
+
+    /* ── Toolbar ──────────────────────────────────────────── */
+    .rmod-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+    .rmod-toolbar .btn-save {
+      padding: 9px 22px;
+      background: var(--green-dark);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-weight: 700;
+      font-size: .9rem;
+      cursor: pointer;
+      transition: opacity .15s;
+    }
+    .rmod-toolbar .btn-save:disabled { opacity: .5; cursor: not-allowed; }
+    .rmod-toolbar .btn-cancel {
+      padding: 9px 16px;
+      background: var(--gray-100);
+      color: var(--gray-600);
+      border: 1.5px solid var(--gray-200);
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: .9rem;
+      cursor: pointer;
+      text-decoration: none;
+    }
+
+    /* ── Toast ────────────────────────────────────────────── */
+    #rmod-toast {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      padding: 12px 20px;
+      border-radius: 10px;
+      font-size: .9rem;
+      font-weight: 600;
+      box-shadow: 0 4px 20px rgba(0,0,0,.15);
+      z-index: 9999;
+      display: none;
+      max-width: 360px;
+    }
+    #rmod-toast.toast-success { background: #dcfce7; color: #166534; border: 1.5px solid #bbf7d0; }
+    #rmod-toast.toast-error   { background: #fee2e2; color: #991b1b; border: 1.5px solid #fca5a5; }
+
+    /* ── Periodo attivo / disattivo ──────────────────────── */
+    .periodo-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 12px;
+      border-radius: 20px;
+      font-size: .78rem;
+      font-weight: 700;
+    }
+    .periodo-badge.attivo { background: #dcfce7; color: #166534; border: 1px solid #bbf7d0; }
+    .periodo-badge.inattivo { background: #f3f4f6; color: var(--gray-500); border: 1px solid var(--gray-200); }
+
+    /* ── Selettore squadra ───────────────────────────────── */
+    .team-selector {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 20px;
+      flex-wrap: wrap;
+    }
+    .team-selector select {
+      padding: 8px 14px;
+      border: 1.5px solid var(--gray-200);
+      border-radius: 8px;
+      font-size: .9rem;
+      background: #fafdfa;
+    }
+    .team-selector button {
+      padding: 8px 18px;
+      background: var(--green-mid);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-weight: 700;
+      font-size: .9rem;
+      cursor: pointer;
+    }
+
+    /* ── Legenda ────────────────────────────────────────── */
+    .rmod-legenda {
+      display: flex;
+      gap: 12px;
+      font-size: .75rem;
+      color: var(--gray-500);
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+    .rmod-legenda span { display: flex; align-items: center; gap: 4px; }
+
+    /* ── Overflow warning ─────────────────────────────── */
+    .role-section-header.overflow .role-counter { color: #dc2626; }
+  </style>
+</head>
+<body>
+  <%- include('../partials/nav') %>
+  <%- include('./_tabs') %>
+
+  <div class="container">
+    <div class="page-header" style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+      <h1>🔀 Riordina Rose</h1>
+      <%
+        const oggi = new Date();
+        const inizio = params.rosaModInizio ? new Date(params.rosaModInizio) : null;
+        const fine   = params.rosaModFine   ? new Date(params.rosaModFine)   : null;
+        const periodoAttivo = inizio && fine && oggi >= inizio && oggi <= fine;
+      %>
+      <% if (inizio && fine) { %>
+        <span class="periodo-badge <%= periodoAttivo ? 'attivo' : 'inattivo' %>">
+          <%= periodoAttivo ? '● Periodo aperto' : '○ Periodo chiuso' %>
+          &nbsp;(<%= params.rosaModInizio %> → <%= params.rosaModFine %>)
+        </span>
+      <% } else { %>
+        <span class="periodo-badge inattivo">○ Nessuna data configurata</span>
+      <% } %>
+      <a href="/admin/parametri#rosa-mod-periodo" style="font-size:.8rem; color:var(--green-dark); margin-left:auto;">
+        ⚙️ Configura date
+      </a>
+    </div>
+
+    <% if (typeof message !== 'undefined' && message) { %>
+    <div class="alert alert-success" style="margin-bottom:16px;"><%= message %></div>
+    <% } %>
+    <% if (typeof error !== 'undefined' && error) { %>
+    <div class="alert alert-danger" style="margin-bottom:16px;"><%= error %></div>
+    <% } %>
+
+    <!-- Selettore squadra -->
+    <form method="GET" action="/admin/rose_mod_test" class="team-selector">
+      <label style="font-weight:700; font-size:.9rem;">Squadra:</label>
+      <select name="teamId">
+        <option value="">— seleziona —</option>
+        <% teams.forEach(function(t) { %>
+        <option value="<%= t.id %>" <%= (selectedTeam && selectedTeam.id === t.id) ? 'selected' : '' %>>
+          <%= t.nome %><% if (t.user) { %> (<%= t.user.nickname || t.user.email %>)<% } %>
+        </option>
+        <% }); %>
+      </select>
+      <button type="submit">Carica</button>
+    </form>
+
+    <% if (selectedTeam) { %>
+
+    <!-- Toolbar salvataggio -->
+    <div class="rmod-toolbar">
+      <button class="btn-save" id="btn-save">💾 Salva Modifiche</button>
+      <a href="/admin/rose_mod_test?teamId=<%= selectedTeam.id %>" class="btn-cancel">↩ Annulla</a>
+      <span style="font-size:.78rem; color:var(--gray-400);">
+        Trascina i giocatori tra le liste. Ogni ruolo va nella colonna del suo ruolo.
+      </span>
+    </div>
+
+    <!-- Legenda ruoli -->
+    <div class="rmod-legenda">
+      <span><span class="player-role-dot dot-P">P</span> Portiere (max <%= params.maxPortieri %>)</span>
+      <span><span class="player-role-dot dot-D">D</span> Difensore (max <%= params.maxDifensori %>)</span>
+      <span><span class="player-role-dot dot-C">C</span> Centrocampista (max <%= params.maxCentrocampisti %>)</span>
+      <span><span class="player-role-dot dot-A">A</span> Attaccante (max <%= params.maxAttaccanti %>)</span>
+      <span style="color:#1e40af;">👶 U21 solo giocatori ≤ 21 anni (max <%= params.maxU21 %>)</span>
+    </div>
+
+    <!-- Grid 3 colonne -->
+    <div class="rmod-grid">
+
+      <!-- ── COLONNA IN ROSA ─────────────────────────────── -->
+      <div class="rmod-col col-inrosa">
+        <div class="rmod-col-header">
+          <span>✅</span> In Rosa
+          <span class="counter" id="counter-inrosa">
+            <%= rosa.portieri.length + rosa.difensori.length + rosa.centrocampisti.length + rosa.attaccanti.length %> / 25
+          </span>
+        </div>
+
+        <!-- Portieri -->
+        <div class="role-section">
+          <div class="role-section-header rs-P" id="header-portieri">
+            <span class="player-role-dot dot-P">P</span> Portieri
+            <span class="role-counter" id="cnt-P"><%= rosa.portieri.length %>/<%= params.maxPortieri %></span>
+          </div>
+          <div class="sortable-list inrosa-list"
+               id="list-portieri"
+               data-list-type="inrosa"
+               data-ruolo="P"
+               data-max="<%= params.maxPortieri %>">
+            <% rosa.portieri.forEach(function(g) { %>
+            <%- playerItem(g) %>
+            <% }); %>
+          </div>
+        </div>
+
+        <!-- Difensori -->
+        <div class="role-section">
+          <div class="role-section-header rs-D" id="header-difensori">
+            <span class="player-role-dot dot-D">D</span> Difensori
+            <span class="role-counter" id="cnt-D"><%= rosa.difensori.length %>/<%= params.maxDifensori %></span>
+          </div>
+          <div class="sortable-list inrosa-list"
+               id="list-difensori"
+               data-list-type="inrosa"
+               data-ruolo="D"
+               data-max="<%= params.maxDifensori %>">
+            <% rosa.difensori.forEach(function(g) { %>
+            <%- playerItem(g) %>
+            <% }); %>
+          </div>
+        </div>
+
+        <!-- Centrocampisti -->
+        <div class="role-section">
+          <div class="role-section-header rs-C" id="header-centrocampisti">
+            <span class="player-role-dot dot-C">C</span> Centrocampisti
+            <span class="role-counter" id="cnt-C"><%= rosa.centrocampisti.length %>/<%= params.maxCentrocampisti %></span>
+          </div>
+          <div class="sortable-list inrosa-list"
+               id="list-centrocampisti"
+               data-list-type="inrosa"
+               data-ruolo="C"
+               data-max="<%= params.maxCentrocampisti %>">
+            <% rosa.centrocampisti.forEach(function(g) { %>
+            <%- playerItem(g) %>
+            <% }); %>
+          </div>
+        </div>
+
+        <!-- Attaccanti -->
+        <div class="role-section">
+          <div class="role-section-header rs-A" id="header-attaccanti">
+            <span class="player-role-dot dot-A">A</span> Attaccanti
+            <span class="role-counter" id="cnt-A"><%= rosa.attaccanti.length %>/<%= params.maxAttaccanti %></span>
+          </div>
+          <div class="sortable-list inrosa-list"
+               id="list-attaccanti"
+               data-list-type="inrosa"
+               data-ruolo="A"
+               data-max="<%= params.maxAttaccanti %>">
+            <% rosa.attaccanti.forEach(function(g) { %>
+            <%- playerItem(g) %>
+            <% }); %>
+          </div>
+        </div>
+
+      </div><!-- /col-inrosa -->
+
+      <!-- ── COLONNA FUORI ROSA ──────────────────────────── -->
+      <div class="rmod-col col-fuorirosa">
+        <div class="rmod-col-header">
+          <span>🚫</span> Fuori Rosa
+          <span class="counter" id="counter-fuorirosa">
+            <%= rosa.fuoriRosa.length %> / <%= params.maxFuoriRosa %>
+          </span>
+        </div>
+        <div class="sortable-list"
+             id="fuorirosa-list"
+             data-list-type="fuorirosa"
+             data-max="<%= params.maxFuoriRosa %>">
+          <% if (rosa.fuoriRosa.length === 0) { %>
+          <div class="list-empty-hint">Nessun giocatore fuori rosa</div>
+          <% } %>
+          <% rosa.fuoriRosa.forEach(function(g) { %>
+          <%- playerItem(g) %>
+          <% }); %>
+        </div>
+      </div>
+
+      <!-- ── COLONNA U21 ─────────────────────────────────── -->
+      <div class="rmod-col col-u21">
+        <div class="rmod-col-header">
+          <span>👶</span> U21
+          <span class="counter" id="counter-u21">
+            <%= rosa.u21.length %> / <%= params.maxU21 %>
+          </span>
+        </div>
+        <p style="font-size:.72rem; color:#1e40af; padding:4px 12px 0; margin:0;">Solo giocatori ≤ 21 anni</p>
+        <div class="sortable-list"
+             id="u21-list"
+             data-list-type="u21"
+             data-max="<%= params.maxU21 %>">
+          <% if (rosa.u21.length === 0) { %>
+          <div class="list-empty-hint">Nessun giocatore U21</div>
+          <% } %>
+          <% rosa.u21.forEach(function(g) { %>
+          <%- playerItem(g) %>
+          <% }); %>
+        </div>
+      </div>
+
+    </div><!-- /rmod-grid -->
+
+    <% } else { %>
+    <div style="text-align:center; padding:48px; color:var(--gray-400);">
+      <div style="font-size:2rem; margin-bottom:12px;">🔀</div>
+      <div style="font-weight:600;">Seleziona una squadra per iniziare</div>
+    </div>
+    <% } %>
+
+  </div><!-- /container -->
+
+  <!-- Toast -->
+  <div id="rmod-toast"></div>
+
+  <% if (selectedTeam) { %>
+  <%
+    // Helper EJS: serializza i dati della squadra per JS
+    const TEAM_ID_JS = selectedTeam.id;
+    const MAX_P_JS  = params.maxPortieri;
+    const MAX_D_JS  = params.maxDifensori;
+    const MAX_C_JS  = params.maxCentrocampisti;
+    const MAX_A_JS  = params.maxAttaccanti;
+    const MAX_FR_JS = params.maxFuoriRosa;
+    const MAX_U21_JS = params.maxU21;
+  %>
+  <script>
+    const TEAM_ID       = <%- JSON.stringify(TEAM_ID_JS) %>;
+    const MAX_BY_RUOLO  = { P: <%- MAX_P_JS %>, D: <%- MAX_D_JS %>, C: <%- MAX_C_JS %>, A: <%- MAX_A_JS %> };
+    const MAX_FUORIROSA = <%- MAX_FR_JS %>;
+    const MAX_U21       = <%- MAX_U21_JS %>;
+
+    // ── Utility ─────────────────────────────────────────────
+    function showToast(msg, type) {
+      const t = document.getElementById('rmod-toast');
+      t.className = 'toast-' + type;
+      t.textContent = msg;
+      t.style.display = 'block';
+      clearTimeout(t._timer);
+      t._timer = setTimeout(() => { t.style.display = 'none'; }, 3500);
+    }
+
+    function removeEmptyHints(list) {
+      list.querySelectorAll('.list-empty-hint').forEach(el => el.remove());
+    }
+
+    function maybeAddEmptyHint(list, text) {
+      if (list.querySelectorAll('.player-item').length === 0) {
+        const d = document.createElement('div');
+        d.className = 'list-empty-hint';
+        d.textContent = text;
+        list.appendChild(d);
+      }
+    }
+
+    function updateCounters() {
+      // InRosa totale
+      const inrosaTotal = document.querySelectorAll('.inrosa-list .player-item').length;
+      document.getElementById('counter-inrosa').textContent = inrosaTotal + ' / 25';
+
+      // Per ruolo
+      const lists = { P: 'list-portieri', D: 'list-difensori', C: 'list-centrocampisti', A: 'list-attaccanti' };
+      for (const [r, id] of Object.entries(lists)) {
+        const n = document.getElementById(id).querySelectorAll('.player-item').length;
+        const el = document.getElementById('cnt-' + r);
+        if (el) {
+          el.textContent = n + '/' + MAX_BY_RUOLO[r];
+          const header = el.closest('.role-section-header');
+          if (header) header.classList.toggle('overflow', n > MAX_BY_RUOLO[r]);
+        }
+      }
+
+      // FuoriRosa
+      const nFR = document.getElementById('fuorirosa-list').querySelectorAll('.player-item').length;
+      document.getElementById('counter-fuorirosa').textContent = nFR + ' / ' + MAX_FUORIROSA;
+
+      // U21
+      const nU21 = document.getElementById('u21-list').querySelectorAll('.player-item').length;
+      document.getElementById('counter-u21').textContent = nU21 + ' / ' + MAX_U21;
+    }
+
+    // ── SortableJS ──────────────────────────────────────────
+    const GROUP = { name: 'rosa', pull: true, put: true };
+    const COMMON_OPTS = {
+      group: GROUP,
+      animation: 150,
+      ghostClass: 'sortable-ghost',
+      chosenClass: 'sortable-chosen',
+      onMove: function(evt) {
+        const playerRuolo = evt.dragged.dataset.ruolo;
+        const destType    = evt.to.dataset.listType;
+        const destRuolo   = evt.to.dataset.ruolo;
+
+        // Un giocatore può andare solo nella sezione del suo ruolo in InRosa
+        if (destType === 'inrosa' && playerRuolo !== destRuolo) return false;
+
+        // In U21 solo giocatori con età <= 21
+        if (destType === 'u21') {
+          const eta = parseInt(evt.dragged.dataset.eta, 10);
+          if (eta > 21) {
+            showToast('⚠️ Solo giocatori ≤ 21 anni possono essere in U21 (età: ' + eta + ')', 'error');
+            return false;
+          }
+        }
+
+        return true;
+      },
+    };
+
+    function kickOutLastIfOverflow(list) {
+      const max = parseInt(list.dataset.max, 10);
+      const items = Array.from(list.querySelectorAll('.player-item'));
+      if (items.length > max) {
+        const kicked = items[items.length - 1];
+        const fuorirosaList = document.getElementById('fuorirosa-list');
+        removeEmptyHints(fuorirosaList);
+        fuorirosaList.appendChild(kicked);
+        updateCounters();
+        const kickedName = kicked.querySelector('.player-name') ? kicked.querySelector('.player-name').textContent : 'giocatore';
+        showToast('↩ ' + kickedName + ' spostato in Fuori Rosa (limite raggiunto)', 'error');
+      }
+    }
+
+    // Liste InRosa
+    document.querySelectorAll('.inrosa-list').forEach(function(el) {
+      Sortable.create(el, Object.assign({}, COMMON_OPTS, {
+        onAdd: function(evt) {
+          removeEmptyHints(evt.to);
+          kickOutLastIfOverflow(evt.to);
+          updateCounters();
+        },
+        onRemove: function(evt) {
+          maybeAddEmptyHint(evt.from, '');
+          updateCounters();
+        },
+        onUpdate: function() { updateCounters(); },
+      }));
+    });
+
+    // Fuori Rosa
+    Sortable.create(document.getElementById('fuorirosa-list'), Object.assign({}, COMMON_OPTS, {
+      onAdd: function(evt) {
+        removeEmptyHints(evt.to);
+        kickOutLastIfOverflow(evt.to);
+        updateCounters();
+      },
+      onRemove: function(evt) {
+        maybeAddEmptyHint(evt.from, 'Nessun giocatore fuori rosa');
+        updateCounters();
+      },
+      onUpdate: function() { updateCounters(); },
+    }));
+
+    // U21
+    Sortable.create(document.getElementById('u21-list'), Object.assign({}, COMMON_OPTS, {
+      onAdd: function(evt) {
+        removeEmptyHints(evt.to);
+        // Kick-out da U21 → fuorirosa se overflow
+        kickOutLastIfOverflow(evt.to);
+        updateCounters();
+      },
+      onRemove: function(evt) {
+        maybeAddEmptyHint(evt.from, 'Nessun giocatore U21');
+        updateCounters();
+      },
+      onUpdate: function() { updateCounters(); },
+    }));
+
+    // ── Raccolta stato per il salvataggio ────────────────────
+    function collectState() {
+      const assignments = [];
+      document.querySelectorAll('.inrosa-list .player-item').forEach(function(el) {
+        assignments.push({ giocatoreId: el.dataset.id, categoria: 'InRosa' });
+      });
+      document.querySelectorAll('#fuorirosa-list .player-item').forEach(function(el) {
+        assignments.push({ giocatoreId: el.dataset.id, categoria: 'FuoriRosa' });
+      });
+      document.querySelectorAll('#u21-list .player-item').forEach(function(el) {
+        assignments.push({ giocatoreId: el.dataset.id, categoria: 'U21' });
+      });
+      return assignments;
+    }
+
+    // ── Salvataggio AJAX ─────────────────────────────────────
+    document.getElementById('btn-save').addEventListener('click', async function() {
+      const btn = this;
+      btn.disabled = true;
+      btn.textContent = '⏳ Salvataggio...';
+      try {
+        const assignments = collectState();
+        const res = await fetch('/admin/rose_mod_test/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fantaTeamId: TEAM_ID, assignments: assignments }),
+        });
+        const data = await res.json();
+        if (data.ok) {
+          const n = data.movimenti;
+          showToast('✅ Salvato! ' + n + ' moviment' + (n === 1 ? 'o' : 'i') + '.', 'success');
+        } else {
+          showToast('❌ Errore: ' + (data.error || 'sconosciuto'), 'error');
+        }
+      } catch (e) {
+        showToast('❌ Errore di rete: ' + e.message, 'error');
+      }
+      btn.disabled = false;
+      btn.textContent = '💾 Salva Modifiche';
+    });
+  </script>
+  <% } %>
+
+</body>
+</html>
+
+

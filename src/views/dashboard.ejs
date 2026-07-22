@@ -160,6 +160,20 @@
         </div>
       <% } %>
 
+      <% if (typeof rosaModPeriodoAttivo !== 'undefined' && rosaModPeriodoAttivo) { %>
+        <div style="background:linear-gradient(135deg,#dcfce7,#bbf7d0); border:2px solid #4ade80; border-radius:12px; padding:16px 20px; margin-bottom:18px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; box-shadow:0 2px 12px rgba(74,222,128,.2);">
+          <div>
+            <div style="font-weight:800; color:#166534; font-size:1rem;">🔀 Periodo modifica rose attivo</div>
+            <div style="font-size:.82rem; color:#166534; margin-top:3px; opacity:.85;">
+              Puoi riordinare i giocatori tra In Rosa, Fuori Rosa e U21
+            </div>
+          </div>
+          <a href="/fanta/modifica-rosa" style="background:#166534; color:#fff; border-radius:8px; padding:10px 20px; font-size:.88rem; font-weight:700; text-decoration:none; white-space:nowrap; box-shadow:0 2px 8px rgba(22,101,52,.3);">
+            🔀 Modifica la tua rosa →
+          </a>
+        </div>
+      <% } %>
+
       <% if (stats.totaleGiocatori > 0) { %>
         <div class="conteggi-bar">
           <span><strong><%= stats.countInRosa %></strong> in rosa</span>

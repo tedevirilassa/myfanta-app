@@ -97,6 +97,7 @@ router.post("/parametri/serie-a-catalogo/add", ctrl.addSerieATeam);
 router.post("/parametri/serie-a-catalogo/remove", ctrl.removeSerieATeam);
 router.post("/parametri/init-ruoli-tm", ctrl.initRuoliTM);
 router.post("/parametri/nomination-calendario", ctrl.saveNominationCalendario);
+router.post("/parametri/rosa-mod-date", ctrl.saveParametroRoseMod);
 router.post("/parametri/:id", ctrl.saveParametro);
 router.get("/rosa", ctrl.listRosa);
 router.get("/rosa/:fantaTeamId", ctrl.showRosa);
@@ -134,4 +135,10 @@ router.get ("/snapshots-finanziari/:id",        snapCtrl.getSnapshot);
 router.post("/snapshots-finanziari/:id/delete", snapCtrl.deleteSnapshot);
 // ── Prelazioni ───────────────────────────────────────────────────────────────
 router.get ("/prelazioni",            ctrl.listPrelazioni);
-router.post("/prelazioni/:id/decadi", ctrl.decadiPrelazione);module.exports = router;
+router.post("/prelazioni/:id/decadi", ctrl.decadiPrelazione);
+
+// ── Modifica Rose (drag & drop) ──────────────────────────────────────────────
+router.get ("/rose_mod_test",       ctrl.showRoseModTest);
+router.post("/rose_mod_test/save",  ctrl.saveRoseModCategorie);
+
+module.exports = router;

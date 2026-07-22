@@ -260,7 +260,8 @@
       };
       altriPar.forEach(function(p) {
         const k = p.chiave;
-        if (k.startsWith('rosa_'))        sezioni['Rosa'].params.push(p);
+        if (k.startsWith('rosa_mod_'))     { /* gestiti nel Periodo Modifica Rose */ }
+        else if (k.startsWith('rosa_'))   sezioni['Rosa'].params.push(p);
         else if (k.startsWith('prestiti_'))  sezioni['Prestiti'].params.push(p);
         else if (k.startsWith('contratto_')) sezioni['Contratti'].params.push(p);
         else if (k.startsWith('stipendio_')) sezioni['Stipendi'].params.push(p);
@@ -301,6 +302,41 @@
     <% if (parametri.length === 0) { %>
     <div class="alert alert-info">Nessun parametro configurato. Esegui <code>node prisma/seed-parametri.js</code>.</div>
     <% } %>
+
+    <!-- ══ PERIODO MODIFICA ROSE ════════════════════════════════════════════ -->
+    <details id="rosa-mod-periodo" style="margin-top: 24px; border: 1.5px solid var(--gray-200); border-radius: 10px; overflow: hidden;">
+      <summary style="cursor:pointer; padding:14px 20px; font-size:1rem; font-weight:800; color:var(--green-dark); display:flex; align-items:center; gap:8px; background:#f8fafc; list-style:none;">
+        <span>🔀</span> Periodo Modifica Rose
+        <span style="margin-left:auto; font-size:.75rem; font-weight:600; color:var(--gray-400);">date inizio / fine</span>
+      </summary>
+      <div style="padding:18px 20px;">
+        <p style="font-size:.85rem; color:var(--gray-500); margin-bottom:16px;">
+          Intervallo di date in cui ogni presidente può riordinare la propria rosa (InRosa / Fuori Rosa / U21).
+          Lasciare vuoto per disabilitare la funzionalità.
+        </p>
+        <form action="/admin/parametri/rosa-mod-date" method="POST" style="display:flex; gap:24px; flex-wrap:wrap; align-items:flex-end;">
+          <div style="display:flex; flex-direction:column; gap:6px;">
+            <label style="font-size:.8rem; font-weight:700; color:var(--gray-600);">Data inizio</label>
+            <input type="date" name="rosa_mod_inizio" value="<%= params.rosa_mod_inizio || '' %>"
+              style="padding:8px 12px; border:1.5px solid var(--gray-200); border-radius:8px; font-size:.9rem;">
+          </div>
+          <div style="display:flex; flex-direction:column; gap:6px;">
+            <label style="font-size:.8rem; font-weight:700; color:var(--gray-600);">Data fine</label>
+            <input type="date" name="rosa_mod_fine" value="<%= params.rosa_mod_fine || '' %>"
+              style="padding:8px 12px; border:1.5px solid var(--gray-200); border-radius:8px; font-size:.9rem;">
+          </div>
+          <button type="submit" style="padding:8px 20px; background:var(--green-dark); color:#fff; border:none; border-radius:8px; font-weight:700; cursor:pointer; font-size:.9rem;">
+            💾 Salva date
+          </button>
+        </form>
+        <div style="margin-top:12px;">
+          <a href="/admin/rose_mod_test" target="_blank"
+            style="display:inline-flex; align-items:center; gap:6px; font-size:.85rem; color:var(--green-dark); text-decoration:none; font-weight:600;">
+            🔀 Apri pagina test Modifica Rose →
+          </a>
+        </div>
+      </div>
+    </details>
 
     <!-- ══ CALENDARIO AZIONI ════════════════════════════════════════════════ -->
     <details id="calendario" style="margin-top: 24px; border: 1.5px solid var(--gray-200); border-radius: 10px; overflow: hidden;">

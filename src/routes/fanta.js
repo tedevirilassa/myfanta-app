@@ -49,6 +49,10 @@ router.post("/proposte-asta/:id/conferma", express.urlencoded({ extended: false 
 router.get("/opzioni", opzioniCtrl.showOpzioni);
 router.post("/opzioni", express.urlencoded({ extended: false }), opzioniCtrl.saveOpzioni);
 
+// ── Modifica rose (drag & drop, solo durante il periodo parametrizzato) ───────
+router.get("/modifica-rosa",       ctrl.showModificaRosa);
+router.post("/modifica-rosa/save", express.json(), ctrl.saveModificaRosa);
+
 // redirect di default
 router.get("/", (req, res) => res.redirect("/fanta/classifica"));
 

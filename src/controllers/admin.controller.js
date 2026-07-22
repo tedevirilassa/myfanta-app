@@ -1661,7 +1661,7 @@ async function showAdminDashboard(req, res) {
   }
 }
 
-module.exports = { listUsers, toggleActive, resetPassword, showInvite, inviteUser, showEditProfile, saveEditProfile, showPannello, showAdminDashboard, inlineEditUser, runSeedGiocatori, showNuovoContratto, saveNuovoContratto, listContrattiRiepilogo, saveEditContratto, annullaContratto, listLog, rollbackLog, changeRole, createGiocatore, updateGiocatore, deleteGiocatore, deleteUser, assignFantaTeam, listSituazioneFinanziaria, assignFantaTeamToSituazione, adjustCrediti, saveUserFields, listParametri, saveParametro, saveSerieATeams, addSerieATeam, removeSerieATeam, initRuoliTM, listRosa, showRosa, saveRosa, syncQuotazioni, showSyncTransfermarkt, checkScrapingOggi, runScrapeTransfermarkt, importTransfermarkt, exportQuotazioniCsv, showPremi, savePremi, showPremiCombinati, showPremiClassifica, savePremiClassifica, showRealignRuoli, applyRealignRuoli, listSvincoliInattivi, approveSvincoliInattivi, startImpersonate, stopImpersonate, showCalendarioAzioni, saveCalendarioDate, saveNominationCalendario, listPrelazioni, decadiPrelazione };
+module.exports = { listUsers, toggleActive, resetPassword, showInvite, inviteUser, showEditProfile, saveEditProfile, showPannello, showAdminDashboard, inlineEditUser, runSeedGiocatori, showNuovoContratto, saveNuovoContratto, listContrattiRiepilogo, saveEditContratto, annullaContratto, listLog, rollbackLog, changeRole, createGiocatore, updateGiocatore, deleteGiocatore, deleteUser, assignFantaTeam, listSituazioneFinanziaria, assignFantaTeamToSituazione, adjustCrediti, saveUserFields, listParametri, saveParametro, saveSerieATeams, addSerieATeam, removeSerieATeam, initRuoliTM, listRosa, showRosa, saveRosa, syncQuotazioni, showSyncTransfermarkt, checkScrapingOggi, runScrapeTransfermarkt, importTransfermarkt, exportQuotazioniCsv, showPremi, savePremi, showPremiCombinati, showPremiClassifica, savePremiClassifica, showRealignRuoli, applyRealignRuoli, listSvincoliInattivi, approveSvincoliInattivi, startImpersonate, stopImpersonate, showCalendarioAzioni, saveCalendarioDate, saveNominationCalendario, listPrelazioni, decadiPrelazione, saveParametroRoseMod, showRoseModTest, saveRoseModCategorie };
 
 // â”€â”€ POST /admin/users/:id/impersonate â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Genera un JWT in cui `sub` = utente target e `impersonator` = admin reale.
@@ -3943,3 +3943,161 @@ async function savePremi(req, res) {
   res.redirect(`/admin/premi?tab=${tipoKey}&success=` + encodeURIComponent(`${tipo.label} erogati con successo.`));
 }
 
+// ── POST /admin/parametri/rosa-mod-date ──────────────────────────────────────
+async function saveParametroRoseMod(req, res) {
+  const { rosa_mod_inizio, rosa_mod_fine } = req.body;
+  const entries = [
+    { chiave: "rosa_mod_inizio", valore: rosa_mod_inizio || "", descrizione: "Inizio periodo modifica rose (YYYY-MM-DD)" },
+    { chiave: "rosa_mod_fine",   valore: rosa_mod_fine   || "", descrizione: "Fine periodo modifica rose (YYYY-MM-DD)" },
+  ];
+  for (const e of entries) {
+    await prisma.parametro.upsert({
+      where:  { chiave: e.chiave },
+      update: { valore: e.valore },
+      create: { chiave: e.chiave, valore: e.valore, descrizione: e.descrizione },
+    });
+  }
+  parametriService.invalidateCache();
+  await logAction({
+    azione: "UPDATE", entita: "parametro", entitaId: null,
+    dettaglio: { rosa_mod_inizio, rosa_mod_fine },
+    adminId: req.user.id,
+  });
+  res.redirect("/admin/parametri?saved=1");
+}
+
+// ── GET /admin/rose_mod_test ─────────────────────────────────────────────────
+async function showRoseModTest(req, res) {
+  const params = await parametriService.getAll();
+  const meseInizio = parseInt((params.stagione_inizio || "01-07").split("-")[1], 10) || 7;
+  const now = new Date();
+  const annoInizio = now.getMonth() + 1 >= meseInizio ? now.getFullYear() : now.getFullYear() - 1;
+  const stagione = `${annoInizio}-${annoInizio + 1}`;
+
+  const teams = await prisma.fantaTeam.findMany({
+    where: { OR: [{ userId: null }, { user: { isActive: true } }] },
+    orderBy: { nome: "asc" },
+    include: { user: { select: { nickname: true, email: true } } },
+  });
+
+  const teamIdRaw = req.query.teamId;
+  const teamId = teamIdRaw ? parseInt(teamIdRaw, 10) : null;
+
+  let selectedTeam = null;
+  let rosa = { portieri: [], difensori: [], centrocampisti: [], attaccanti: [], fuoriRosa: [], u21: [] };
+
+  if (teamId && !isNaN(teamId)) {
+    selectedTeam = teams.find(t => t.id === teamId) || null;
+
+    if (selectedTeam) {
+      const contratti = await prisma.contratto.findMany({
+        where: { fantaTeamId: teamId, valido: true },
+        include: { giocatore: true },
+        orderBy: { giocatore: { nome: "asc" } },
+      });
+
+      const rosaRecords = await prisma.rosaGiocatore.findMany({ where: { fantaTeamId: teamId } });
+      const rosaMap = {};
+      rosaRecords.forEach(r => { rosaMap[r.giocatoreId] = r.categoria; });
+
+      for (const c of contratti) {
+        const g = c.giocatore;
+        const item = {
+          id: g.id,
+          nome: g.nome,
+          ruolo: g.ruolo,
+          squadra: g.squadra || "",
+          eta: g.eta || 0,
+          valore: g.valore ? +g.valore : null,
+          categoria: rosaMap[g.id] || "InRosa",
+        };
+        const cat = item.categoria;
+        if (cat === "FuoriRosa") {
+          rosa.fuoriRosa.push(item);
+        } else if (cat === "U21") {
+          rosa.u21.push(item);
+        } else {
+          if (g.ruolo === "P") rosa.portieri.push(item);
+          else if (g.ruolo === "D") rosa.difensori.push(item);
+          else if (g.ruolo === "C") rosa.centrocampisti.push(item);
+          else if (g.ruolo === "A") rosa.attaccanti.push(item);
+        }
+      }
+    }
+  }
+
+  res.render("admin/rose_mod_test", {
+    currentUser: req.user,
+    teams,
+    selectedTeam,
+    rosa,
+    stagione,
+    params: {
+      maxPortieri: 3,
+      maxDifensori: 8,
+      maxCentrocampisti: 8,
+      maxAttaccanti: 6,
+      maxFuoriRosa: parseInt(params.rosa_max_fuorirosa, 10) || 5,
+      maxU21: parseInt(params.rosa_max_under21, 10) || 2,
+      rosaModInizio: params.rosa_mod_inizio || "",
+      rosaModFine: params.rosa_mod_fine || "",
+    },
+    message: req.query.saved === "1" ? "Rose aggiornate con successo." : null,
+    error: req.query.error ? decodeURIComponent(req.query.error) : null,
+  });
+}
+
+// ── POST /admin/rose_mod_test/save ───────────────────────────────────────────
+async function saveRoseModCategorie(req, res) {
+  res.setHeader("Content-Type", "application/json");
+  try {
+    const { fantaTeamId: ftIdRaw, assignments } = req.body;
+    const fantaTeamId = parseInt(ftIdRaw, 10);
+    if (isNaN(fantaTeamId) || !Array.isArray(assignments)) {
+      return res.status(400).json({ ok: false, error: "Dati non validi." });
+    }
+
+    const params = await parametriService.getAll();
+    const meseInizio = parseInt((params.stagione_inizio || "01-07").split("-")[1], 10) || 7;
+    const now = new Date();
+    const annoInizio = now.getMonth() + 1 >= meseInizio ? now.getFullYear() : now.getFullYear() - 1;
+    const stagione = `${annoInizio}-${annoInizio + 1}`;
+
+    const validCategorie = ["InRosa", "FuoriRosa", "U21"];
+    const rosaPrec = await prisma.rosaGiocatore.findMany({ where: { fantaTeamId } });
+    const precMap = {};
+    rosaPrec.forEach(r => { precMap[r.giocatoreId] = r.categoria; });
+
+    const movimenti = [];
+    for (const { giocatoreId: gIdRaw, categoria } of assignments) {
+      const giocatoreId = parseInt(gIdRaw, 10);
+      if (isNaN(giocatoreId) || !validCategorie.includes(categoria)) continue;
+
+      const catPrec = precMap[giocatoreId] || "InRosa";
+      if (catPrec !== categoria) movimenti.push({ giocatoreId, da: catPrec, a: categoria });
+
+      await prisma.rosaGiocatore.upsert({
+        where:  { fantaTeamId_giocatoreId: { fantaTeamId, giocatoreId } },
+        update: { categoria },
+        create: { fantaTeamId, giocatoreId, categoria, stagione },
+      });
+    }
+
+    if (movimenti.length > 0) {
+      const ids = movimenti.map(m => m.giocatoreId);
+      const giocatori = await prisma.giocatore.findMany({ where: { id: { in: ids } }, select: { id: true, nome: true } });
+      const nomiMap = {};
+      giocatori.forEach(g => { nomiMap[g.id] = g.nome; });
+      await logAction({
+        azione: "UPDATE", entita: "rosa", entitaId: fantaTeamId,
+        dettaglio: { stagione, movimenti: movimenti.map(m => ({ giocatore: nomiMap[m.giocatoreId] || `#${m.giocatoreId}`, da: m.da, a: m.a })) },
+        adminId: req.user.id,
+      });
+    }
+
+    return res.json({ ok: true, movimenti: movimenti.length });
+  } catch (err) {
+    console.error("[saveRoseModCategorie]", err);
+    return res.status(500).json({ ok: false, error: err.message });
+  }
+}
