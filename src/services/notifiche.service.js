@@ -433,6 +433,13 @@ async function getNotifiche(user) {
     });
   }
 
+  // Offerte ricevute in mercato P2P: devono comparire sempre per prime
+  const pendingIdx = items.findIndex(i => i.key === 'mercato_pending');
+  if (pendingIdx > 0) {
+    const [pendingItem] = items.splice(pendingIdx, 1);
+    items.unshift(pendingItem);
+  }
+
   // Le voci "info:true" contribuiscono con 1 al badge, le altre con il loro conteggio esatto
   const count  = items.reduce((s, r) => s + (r.info ? 1 : r.count), 0);
 
