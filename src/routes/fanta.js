@@ -23,6 +23,7 @@ router.get("/rose",              ctrl.showRose);
 router.get("/rose/:fantaTeamId", ctrl.showRosaDettaglio);
 router.get("/regolamento",       ctrl.showRegolamento);
 router.get("/storico-aste",      ctrl.showStoricoAste);
+router.get("/archivio-mercato",  ctrl.showArchivioMercato);
 
 // ── Rinnovi ──────────────────────────────────────────────
 router.get("/rinnovi",                  rinnoviCtrl.showMieProposte);

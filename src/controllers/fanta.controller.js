@@ -1861,7 +1861,42 @@ async function showStatistiche(req, res) {
   }
 }
 
-module.exports = { showClassifica, showRiepilogo, showPresidente, showFinanze, showDiario, showLog, showGiocatori, showListaGiocatori, showRose, showRosaDettaglio, showRegolamento, showDashboard, showRinnoviCheck, showMovimenti, showStoricoAste, showPlusvalenze, showStatistiche, showModificaRosa, saveModificaRosa };
+// ── GET /fanta/archivio-mercato ───────────────────────────────────────────────
+async function showArchivioMercato(req, res) {
+  const filterTeamId = req.query.team ? parseInt(req.query.team, 10) : null;
+  try {
+    const [fantaTeams, trattative] = await Promise.all([
+      prisma.fantaTeam.findMany({
+        orderBy: { nome: 'asc' },
+        select:  { id: true, nome: true },
+      }),
+      prisma.trattativaMercato.findMany({
+        where: {
+          stato: { in: ['COMPLETED', 'COMPLETED_DEFERRED'] },
+          ...(filterTeamId ? {
+            OR: [
+              { fantaTeamMittenteId:  filterTeamId },
+              { fantaTeamRiceventeId: filterTeamId },
+            ],
+          } : {}),
+        },
+        include: {
+          giocatore:          { select: { nome: true, ruolo: true, squadra: true } },
+          fantaTeamMittente:  { select: { nome: true } },
+          fantaTeamRicevente: { select: { nome: true } },
+        },
+        orderBy: { updatedAt: 'desc' },
+      }),
+    ]);
+
+    res.render('fanta/archivio-mercato', { trattative, fantaTeams, filterTeamId, currentUser: req.user });
+  } catch (err) {
+    console.error('showArchivioMercato error:', err.message);
+    res.render('fanta/archivio-mercato', { trattative: [], fantaTeams: [], filterTeamId, currentUser: req.user });
+  }
+}
+
+module.exports = { showClassifica, showRiepilogo, showPresidente, showFinanze, showDiario, showLog, showGiocatori, showListaGiocatori, showRose, showRosaDettaglio, showRegolamento, showDashboard, showRinnoviCheck, showMovimenti, showStoricoAste, showPlusvalenze, showStatistiche, showModificaRosa, saveModificaRosa, showArchivioMercato };
 
 // ── GET /fanta/rose ───────────────────────────────────────────────────────────
 async function showRose(req, res) {
