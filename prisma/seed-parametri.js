@@ -17,6 +17,8 @@ const DEFAULTS = [
   { chiave: "rosa_min_attaccanti",   valore: "6",  descrizione: "Numero minimo di attaccanti per rosa" },
   { chiave: "rosa_max_fuorirosa",   valore: "5",  descrizione: "Numero massimo di giocatori fuori rosa" },
   { chiave: "rosa_max_under21",     valore: "2",  descrizione: "Numero massimo di giocatori Under 21" },
+  { chiave: "rosa_mod_inizio",      valore: "",   descrizione: "Inizio periodo modifica rose (YYYY-MM-DD)" },
+  { chiave: "rosa_mod_fine",        valore: "",   descrizione: "Fine periodo modifica rose (YYYY-MM-DD)" },
 
   // ── Prestiti ──
   { chiave: "prestiti_max_in",           valore: "3",    descrizione: "Numero massimo di giocatori ricevuti in prestito" },

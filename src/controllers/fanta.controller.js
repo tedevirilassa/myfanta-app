@@ -1861,7 +1861,7 @@ async function showStatistiche(req, res) {
   }
 }
 
-module.exports = { showClassifica, showRiepilogo, showPresidente, showFinanze, showDiario, showLog, showGiocatori, showListaGiocatori, showRose, showRosaDettaglio, showRegolamento, showDashboard, showRinnoviCheck, showMovimenti, showStoricoAste, showPlusvalenze, showStatistiche };
+module.exports = { showClassifica, showRiepilogo, showPresidente, showFinanze, showDiario, showLog, showGiocatori, showListaGiocatori, showRose, showRosaDettaglio, showRegolamento, showDashboard, showRinnoviCheck, showMovimenti, showStoricoAste, showPlusvalenze, showStatistiche, showModificaRosa, saveModificaRosa };
 
 // ── GET /fanta/rose ───────────────────────────────────────────────────────────
 async function showRose(req, res) {
@@ -2129,11 +2129,22 @@ async function showDashboard(req, res) {
     gruppi.FuoriRosa.sort(sortByRuolo);
     gruppi.U21.sort(sortByRuolo);
 
+    const rosaModInizio = params.rosa_mod_inizio || "";
+    const rosaModFine   = params.rosa_mod_fine   || "";
+    let rosaModPeriodoAttivo = false;
+    if (rosaModInizio && rosaModFine) {
+      const dtInizio = new Date(rosaModInizio);
+      const dtFine   = new Date(rosaModFine);
+      dtFine.setHours(23, 59, 59, 999);
+      rosaModPeriodoAttivo = now >= dtInizio && now <= dtFine;
+    }
+
     res.render("dashboard", {
       currentUser: user,
       fantaTeam:   user.fantaTeam,
       stagione,
       proposteAstaPending,
+      rosaModPeriodoAttivo,
       stats: {
         totaleGiocatori: acquistiVisti.size,
         inScadenzaCount,
@@ -2150,6 +2161,138 @@ async function showDashboard(req, res) {
     console.error("showDashboard error:", err.message);
     res.render("dashboard", {
       currentUser: user, fantaTeam: user.fantaTeam || null, stagione: null, stats: null, proposteAstaPending: [],
+      rosaModPeriodoAttivo: false,
     });
+  }
+}
+
+// ── GET /fanta/modifica-rosa ──────────────────────────────────────────────────
+async function showModificaRosa(req, res) {
+  const user = req.user;
+  if (!user.fantaTeam) return res.redirect("/");
+
+  const params = await parametriService.getAll();
+
+  // Controlla periodo
+  const rosaModInizio = params.rosa_mod_inizio || "";
+  const rosaModFine   = params.rosa_mod_fine   || "";
+  const now = new Date();
+  let periodoAttivo = false;
+  if (rosaModInizio && rosaModFine) {
+    const dtInizio = new Date(rosaModInizio);
+    const dtFine   = new Date(rosaModFine);
+    dtFine.setHours(23, 59, 59, 999);
+    periodoAttivo = now >= dtInizio && now <= dtFine;
+  }
+  if (!periodoAttivo) return res.redirect("/?fuori_periodo=1");
+
+  const meseInizio = parseInt((params.stagione_inizio || "01-07").split("-")[1], 10) || 7;
+  const annoInizio = now.getMonth() + 1 >= meseInizio ? now.getFullYear() : now.getFullYear() - 1;
+  const stagione = `${annoInizio}-${annoInizio + 1}`;
+
+  const fantaTeamId = user.fantaTeam.id;
+
+  const contratti = await prisma.contratto.findMany({
+    where: { fantaTeamId, valido: true },
+    include: { giocatore: true },
+    orderBy: { giocatore: { nome: "asc" } },
+  });
+
+  const rosaRecords = await prisma.rosaGiocatore.findMany({ where: { fantaTeamId } });
+  const rosaMap = {};
+  rosaRecords.forEach(r => { rosaMap[r.giocatoreId] = r.categoria; });
+
+  const rosa = { portieri: [], difensori: [], centrocampisti: [], attaccanti: [], fuoriRosa: [], u21: [] };
+  for (const c of contratti) {
+    const g = c.giocatore;
+    const item = { id: g.id, nome: g.nome, ruolo: g.ruolo, squadra: g.squadra || "", eta: g.eta || 0, valore: g.valore ? +g.valore : null, categoria: rosaMap[g.id] || "InRosa" };
+    if (item.categoria === "FuoriRosa")     rosa.fuoriRosa.push(item);
+    else if (item.categoria === "U21")      rosa.u21.push(item);
+    else if (g.ruolo === "P")               rosa.portieri.push(item);
+    else if (g.ruolo === "D")               rosa.difensori.push(item);
+    else if (g.ruolo === "C")               rosa.centrocampisti.push(item);
+    else if (g.ruolo === "A")               rosa.attaccanti.push(item);
+  }
+
+  res.render("fanta/modifica-rosa", {
+    currentUser: user,
+    fantaTeam: user.fantaTeam,
+    rosa,
+    stagione,
+    rosaModInizio,
+    rosaModFine,
+    params: {
+      maxPortieri: 3,
+      maxDifensori: 8,
+      maxCentrocampisti: 8,
+      maxAttaccanti: 6,
+      maxFuoriRosa: parseInt(params.rosa_max_fuorirosa, 10) || 5,
+      maxU21: parseInt(params.rosa_max_under21, 10) || 2,
+    },
+    message: req.query.saved === "1" ? "Rosa aggiornata con successo." : null,
+  });
+}
+
+// ── POST /fanta/modifica-rosa/save ────────────────────────────────────────────
+async function saveModificaRosa(req, res) {
+  res.setHeader("Content-Type", "application/json");
+  const user = req.user;
+  if (!user.fantaTeam) return res.status(403).json({ ok: false, error: "Nessun team assegnato." });
+
+  // Verifica periodo
+  const params = await parametriService.getAll();
+  const rosaModInizio = params.rosa_mod_inizio || "";
+  const rosaModFine   = params.rosa_mod_fine   || "";
+  const now = new Date();
+  if (rosaModInizio && rosaModFine) {
+    const dtFine = new Date(rosaModFine);
+    dtFine.setHours(23, 59, 59, 999);
+    if (now < new Date(rosaModInizio) || now > dtFine) {
+      return res.status(403).json({ ok: false, error: "Periodo di modifica rose non attivo." });
+    }
+  } else {
+    return res.status(403).json({ ok: false, error: "Periodo di modifica rose non configurato." });
+  }
+
+  try {
+    const { assignments } = req.body;
+    if (!Array.isArray(assignments)) return res.status(400).json({ ok: false, error: "Dati non validi." });
+
+    const fantaTeamId = user.fantaTeam.id;
+    const meseInizio = parseInt((params.stagione_inizio || "01-07").split("-")[1], 10) || 7;
+    const annoInizio = now.getMonth() + 1 >= meseInizio ? now.getFullYear() : now.getFullYear() - 1;
+    const stagione = `${annoInizio}-${annoInizio + 1}`;
+
+    const validCategorie = ["InRosa", "FuoriRosa", "U21"];
+    const rosaPrec = await prisma.rosaGiocatore.findMany({ where: { fantaTeamId } });
+    const precMap = {};
+    rosaPrec.forEach(r => { precMap[r.giocatoreId] = r.categoria; });
+
+    // Verifica che tutti i giocatori appartengano al team
+    const contrattiIds = new Set(
+      (await prisma.contratto.findMany({ where: { fantaTeamId, valido: true }, select: { giocatoreId: true } }))
+        .map(c => c.giocatoreId)
+    );
+
+    const movimenti = [];
+    for (const { giocatoreId: gIdRaw, categoria } of assignments) {
+      const giocatoreId = parseInt(gIdRaw, 10);
+      if (isNaN(giocatoreId) || !validCategorie.includes(categoria)) continue;
+      if (!contrattiIds.has(giocatoreId)) continue; // sicurezza: solo giocatori del team
+
+      const catPrec = precMap[giocatoreId] || "InRosa";
+      if (catPrec !== categoria) movimenti.push({ giocatoreId, da: catPrec, a: categoria });
+
+      await prisma.rosaGiocatore.upsert({
+        where:  { fantaTeamId_giocatoreId: { fantaTeamId, giocatoreId } },
+        update: { categoria },
+        create: { fantaTeamId, giocatoreId, categoria, stagione },
+      });
+    }
+
+    return res.json({ ok: true, movimenti: movimenti.length });
+  } catch (err) {
+    console.error("[saveModificaRosa]", err);
+    return res.status(500).json({ ok: false, error: err.message });
   }
 }
