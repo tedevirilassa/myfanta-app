@@ -6,8 +6,10 @@ const ctrl = require("../controllers/fanta.controller");
 const rinnoviCtrl = require("../controllers/rinnovi.controller");
 const nominationCtrl = require("../controllers/nomination.controller");
 const contrattiCtrl = require("../controllers/contratti.controller");
-const proposteAstaCtrl = require("../controllers/proposte-asta.controller");
+const proposteAstaCtrl     = require("../controllers/proposte-asta.controller");
+const proposteRiscattoCtrl = require("../controllers/proposte-riscatto.controller");
 const opzioniCtrl = require("../controllers/opzioni.controller");
+const richiestaTaglioCtrl = require("../controllers/richiesta-taglio.controller");
 
 router.use(requireAuth);
 
@@ -42,9 +44,16 @@ router.get("/nominations", nominationCtrl.showMieNominations);
 // Taglio giocatore
 router.post("/contratti/:id/taglia", express.urlencoded({ extended: false }), contrattiCtrl.tagliaGiocatore);
 
+// Richiesta taglio all'admin (rosa piena 32/32)
+router.post("/richiesta-taglio", express.json(), richiestaTaglioCtrl.creaRichiesta);
+
 // Proposte contratto asta
 router.get("/proposte-asta", proposteAstaCtrl.showProposte);
 router.post("/proposte-asta/:id/conferma", express.urlencoded({ extended: false }), proposteAstaCtrl.confermaProposta);
+
+// Proposte riscatto (prelazione)
+router.get("/proposte-riscatto", proposteRiscattoCtrl.showProposte);
+router.post("/proposte-riscatto/:id/conferma", express.urlencoded({ extended: false }), proposteRiscattoCtrl.confermaProposta);
 
 // Opzioni notifiche
 router.get("/opzioni", opzioniCtrl.showOpzioni);

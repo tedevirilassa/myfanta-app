@@ -26,6 +26,7 @@ model User {
   nominations              Nomination[]
   offerteAsta              OffertaAsta[]
   proposteContrattoAsta    PropostaContrattoAsta[]
+  proposteRiscatto         PropostaRiscatto[]
   notificheBanner          NotificaBanner[]
 
   @@map("fantapresidenti")
@@ -46,6 +47,8 @@ model FantaTeam {
   trattativeRicevente   TrattativaMercato[]      @relation("TrattativeRicevente")
   offerteAsta              OffertaAsta[]
   proposteContrattoAsta    PropostaContrattoAsta[]
+  proposteRiscatto         PropostaRiscatto[]
+  richiesteTaglio          RichiestaTaglio[]
 
   @@map("fanta_teams")
 }
@@ -94,6 +97,8 @@ model Giocatore {
   nominations              Nomination[]
   offerteAsta              OffertaAsta[]
   proposteContrattoAsta    PropostaContrattoAsta[]
+  proposteRiscatto         PropostaRiscatto[]
+  richiesteTaglio          RichiestaTaglio[]
 
   @@map("giocatori")
 }
@@ -129,6 +134,8 @@ model Contratto {
   fantaTeam         FantaTeam             @relation(fields: [fantaTeamId], references: [id])
   giocatore         Giocatore             @relation(fields: [giocatoreId], references: [id])
   propostaRinnovo   PropostaRinnovo?
+  richiesteTaglio   RichiestaTaglio[]
+  propostaRiscatto  PropostaRiscatto?
 
   @@map("contratti")
 }
@@ -200,6 +207,7 @@ enum CausaleFinanziaria {
   PENALE_TAGLIO
   SVINCOLO_RIMBORSO_CLAUSOLA
   SVINCOLO_RIMBORSO
+  RISCATTO_PRELAZIONE
   ALTRO
 }
 
@@ -286,6 +294,28 @@ model TrattativaMercato {
   fantaTeamRicevente   FantaTeam        @relation("TrattativeRicevente", fields: [fantaTeamRiceventeId], references: [id])
 
   @@map("trattative_mercato")
+}
+
+enum StatoRichiestaTaglio {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model RichiestaTaglio {
+  id          Int                   @id @default(autoincrement())
+  contrattoId Int
+  fantaTeamId Int
+  giocatoreId Int
+  stato       StatoRichiestaTaglio  @default(PENDING)
+  nota        String?
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @updatedAt
+  contratto   Contratto             @relation(fields: [contrattoId], references: [id])
+  fantaTeam   FantaTeam             @relation(fields: [fantaTeamId], references: [id])
+  giocatore   Giocatore             @relation(fields: [giocatoreId], references: [id])
+
+  @@map("richieste_taglio")
 }
 
 enum StatoRinnovo {
@@ -408,18 +438,53 @@ model PropostaContrattoAsta {
 //        DECADUTA → scaduta senza esercizio
 
 model Prelazione {
-  id               Int      @id @default(autoincrement())
+  id               Int               @id @default(autoincrement())
   giocatoreId      Int
   fantaTeamId      Int
   userId           Int
-  contrattoPrecId  Int?                  // contratto precedente che è decaduto
-  scadenzaAt       DateTime              // createdAt + 7 giorni
-  stato            String   @default("PENDING") // PENDING | ESERCITATA | DECADUTA
-  createdAt        DateTime @default(now())
+  contrattoPrecId  Int?              // contratto precedente che è decaduto
+  scadenzaAt       DateTime          // createdAt + 7 giorni
+  stato            String            @default("PENDING") // PENDING | ESERCITATA | DECADUTA
+  createdAt        DateTime          @default(now())
+  propostaRiscatto PropostaRiscatto?
 
   @@index([giocatoreId, stato])
   @@index([userId, stato])
   @@map("prelazioni")
+}
+
+// ─── Proposte Riscatto (flusso autonomo prelazione) ───────────────────────────
+// Creata insieme alla Prelazione: il presidente riceve un link diretto e sceglie
+// durata + categoria in autonomia, senza passare dalle nominations/asta.
+// status: PENDING | ACCEPTED | EXPIRED | CANCELLED
+
+model PropostaRiscatto {
+  id              Int           @id @default(autoincrement())
+  giocatoreId     Int
+  userId          Int
+  fantaTeamId     Int
+  prelazioneId    Int           @unique
+  prezzoRiscatto  Decimal       @db.Decimal(10, 2) // valTM (pagato upfront)
+  stipendio       Decimal       @db.Decimal(10, 2) // valTM × stipendioPct (running cost)
+  costoTotale     Decimal       @db.Decimal(10, 2) // prezzoRiscatto + stipendio
+  durataContratto Int           @default(1)
+  categoria       CategoriaRosa @default(FuoriRosa)
+  status          String        @default("PENDING")
+  scadenzaAt      DateTime
+  dataStipula     String        // MM-YYYY
+  contrattoId     Int?          @unique
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  giocatore  Giocatore  @relation(fields: [giocatoreId], references: [id])
+  user       User       @relation(fields: [userId], references: [id])
+  fantaTeam  FantaTeam  @relation(fields: [fantaTeamId], references: [id])
+  prelazione Prelazione @relation(fields: [prelazioneId], references: [id])
+  contratto  Contratto? @relation(fields: [contrattoId], references: [id])
+
+  @@index([userId, status])
+  @@index([scadenzaAt, status])
+  @@map("proposte_riscatto")
 }
 
 // ─── Snapshot Finanziari ──────────────────────────────────────────────────────

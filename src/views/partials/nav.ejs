@@ -2,7 +2,7 @@
 <style>
   /* ── SIDEBAR LINKS ─────────────────────────────────────────────── */
   .sidebar-link {
-    display: flex; align-items: center; gap: 9px;
+    display: flex; align-items: center; gap: 9px; min-height: 44px;
     padding: 9px 14px 9px 18px;
     color: rgba(255,255,255,.82); text-decoration: none;
     font-size: .875rem; font-weight: 500;
@@ -31,21 +31,21 @@
   details.sidebar-group[open] > summary.sidebar-link::after {
     transform: rotate(90deg); opacity: .75;
   }
-  .sidebar-sub .sidebar-link { padding-left: 36px; font-size: .82rem; }
+  .sidebar-sub .sidebar-link { padding-left: 36px; font-size: .875rem; }
 
   /* Section separators */
   .sidebar-sep {
-    font-size: .6rem; text-transform: uppercase; letter-spacing: 1px;
+    font-size: .7rem; text-transform: uppercase; letter-spacing: 1px;
     color: rgba(255,255,255,.28); padding: 14px 18px 3px; flex-shrink: 0;
   }
 
   /* Notification badge (inline in link) */
   .sidebar-notif-badge {
     margin-left: auto; background: #e53e3e; color: #fff;
-    font-size: .6rem; font-weight: 800;
-    min-width: 17px; height: 17px; border-radius: 9px;
+    font-size: .65rem; font-weight: 800;
+    min-width: 18px; height: 18px; border-radius: 9px;
     display: inline-flex; align-items: center; justify-content: center;
-    padding: 0 3px; flex-shrink: 0;
+    padding: 0 4px; flex-shrink: 0;
   }
   .sidebar-notif-badge.info { background: var(--green-mid); }
 
@@ -56,7 +56,7 @@
     padding: 10px 0 8px;
   }
   .sidebar-username {
-    padding: 6px 18px 10px; font-size: .8rem;
+    padding: 6px 18px 10px; font-size: .875rem;
     color: rgba(255,255,255,.65);
     display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
   }
@@ -76,7 +76,7 @@
   .nav-hamburger {
     display: flex; flex-direction: column; gap: 5px;
     background: none; border: none; cursor: pointer;
-    padding: 6px; border-radius: 4px;
+    padding: 12px 8px; border-radius: 4px;
   }
   .nav-hamburger span {
     display: block; width: 22px; height: 2px;
@@ -105,7 +105,7 @@
     Tutte le azioni sono tracciate.
   </span>
   <form action="/admin/stop-impersonate" method="POST" style="margin:0;">
-    <button type="submit" style="background:#fff;color:#7d5a00;border:none;padding:6px 14px;border-radius:6px;font-weight:700;cursor:pointer;font-size:.82rem;">
+    <button type="submit" style="background:#fff;color:#7d5a00;border:none;padding:10px 16px;border-radius:6px;font-weight:700;cursor:pointer;font-size:.875rem;min-height:44px;">
       ⏎ Torna admin
     </button>
   </form>
@@ -183,16 +183,15 @@
     <div class="sidebar-username">
       👤 <strong><%= currentUser.nickname || currentUser.email.split('@')[0] %></strong>
       <span class="badge <%= currentUser.role === 'ADMIN' ? 'badge-admin' : 'badge-user' %>"
-            style="font-size:.58rem; padding:2px 8px;">
+            style="font-size:.72rem; padding:2px 8px;">
         <%= currentUser.role %>
       </span>
     </div>
-    <a href="/profilo"              class="sidebar-link" style="font-size:.82rem;">✏️ Profilo</a>
-    <a href="/auth/change-password" class="sidebar-link" style="font-size:.82rem;">🔑 Cambia password</a>
-    <a href="/fanta/opzioni"        class="sidebar-link" style="font-size:.82rem;">⚙️ Notifiche</a>
+    <a href="/profilo"              class="sidebar-link">✏️ Profilo</a>
+    <a href="/auth/change-password" class="sidebar-link">🔑 Cambia password</a>
+    <a href="/fanta/opzioni"        class="sidebar-link">⚙️ Notifiche</a>
     <form action="/auth/logout" method="POST" style="margin:0;">
-      <button type="submit" class="sidebar-link"
-              style="color:#ffb3b3; font-family:inherit; font-size:.82rem;">
+      <button type="submit" class="sidebar-link" style="color:#ffb3b3; font-family:inherit;">
         🚪 Esci
       </button>
     </form>

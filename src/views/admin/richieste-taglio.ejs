@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <%- include('../partials/head', { title: 'Richieste di Taglio' }) %>
+  <style>
+    .badge-stato { display:inline-block; padding:2px 9px; border-radius:999px; font-size:.7rem; font-weight:800; }
+    .badge-pending  { background:#fff8e1; color:#7d5a00; border:1px solid #f6d860; }
+    .badge-approved { background:#eafaf1; color:#145a32; border:1px solid #58d68d; }
+    .badge-rejected { background:#fdecea; color:#7b1f1f; border:1px solid #f1807c; }
+    .penale-zero { color:var(--gray-400); }
+    .table-richieste th { background:var(--green-dark); color:#f0aaaa; font-size:.72rem; }
+    .table-richieste td { padding:9px 12px; font-size:.85rem; vertical-align:middle; }
+    .form-nota { width:100%; padding:6px 9px; border:1px solid var(--gray-200); border-radius:6px; font-size:.82rem; }
+  </style>
+</head>
+<body>
+  <%- include('../partials/nav') %>
+  <%- include('./_tabs') %>
+
+  <div class="container" style="max-width:1200px;">
+    <div class="page-header">
+      <h1>✂ Richieste di Taglio</h1>
+      <a href="/admin/pannello" class="btn btn-sm" style="background:var(--gray-200);color:var(--gray-700);">← Pannello</a>
+    </div>
+
+    <% if (success) { %><div class="alert alert-success">✔ <%= success %></div><% } %>
+    <% if (error)   { %><div class="alert alert-error">❌ <%= error %></div><% } %>
+
+    <% const pending  = richieste.filter(r => r.stato === 'PENDING'); %>
+    <% const archivio = richieste.filter(r => r.stato !== 'PENDING'); %>
+
+    <% if (pending.length === 0 && archivio.length === 0) { %>
+      <div class="alert alert-info">Nessuna richiesta di taglio presente.</div>
+    <% } %>
+
+    <% if (pending.length > 0) { %>
+      <h2 style="font-size:1rem; margin-top:24px; margin-bottom:8px;">In attesa (<%= pending.length %>)</h2>
+      <div style="overflow-x:auto;">
+        <table class="table table-richieste" style="width:100%;">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Team</th>
+              <th>Presidente</th>
+              <th>Giocatore</th>
+              <th>Ruolo</th>
+              <th>Penale stimata</th>
+              <th>Richiesta il</th>
+              <th>Azioni</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% pending.forEach(r => { %>
+              <tr>
+                <td><%= r.id %></td>
+                <td><strong><%= r.fantaTeam.nome %></strong></td>
+                <td><%= r.fantaTeam.user?.nickname || r.fantaTeam.user?.email || '—' %></td>
+                <td><strong><%= r.giocatore.nome %></strong></td>
+                <td><%= r.giocatore.ruolo %></td>
+                <td>
+                  <% if (r.penale > 0) { %>
+                    <span style="color:var(--red-dark); font-weight:700;"><%= r.penale.toFixed(2) %> M</span>
+                  <% } else { %>
+                    <span class="penale-zero">nessuna</span>
+                  <% } %>
+                </td>
+                <td style="white-space:nowrap;"><%= new Date(r.createdAt).toLocaleDateString('it-IT') %></td>
+                <td>
+                  <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:flex-start;">
+                    <form method="POST" action="/admin/richieste-taglio/<%= r.id %>/approva"
+                          onsubmit="return confirm('Approvare il taglio di <%= r.giocatore.nome %>?<%- r.penale > 0 ? ` Penale: ${r.penale.toFixed(2)} M.` : '' %>');">
+                      <button type="submit" class="btn btn-sm btn-success">✅ Approva</button>
+                    </form>
+
+                    <form method="POST" action="/admin/richieste-taglio/<%= r.id %>/rifiuta"
+                          style="display:flex; gap:4px; flex-wrap:wrap;"
+                          onsubmit="return confirm('Rifiutare la richiesta di taglio di <%= r.giocatore.nome %>?');">
+                      <input type="text" name="nota" class="form-nota" placeholder="Motivazione (opzionale)" style="width:160px;">
+                      <button type="submit" class="btn btn-sm btn-danger">❌ Rifiuta</button>
+                    </form>
+                  </div>
+                </td>
+              </tr>
+            <% }) %>
+          </tbody>
+        </table>
+      </div>
+    <% } %>
+
+    <% if (archivio.length > 0) { %>
+      <h2 style="font-size:1rem; margin-top:32px; margin-bottom:8px;">Archivio</h2>
+      <div style="overflow-x:auto;">
+        <table class="table table-richieste" style="width:100%;">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Team</th>
+              <th>Giocatore</th>
+              <th>Penale</th>
+              <th>Stato</th>
+              <th>Nota</th>
+              <th>Aggiornata il</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% archivio.forEach(r => { %>
+              <tr>
+                <td><%= r.id %></td>
+                <td><%= r.fantaTeam.nome %></td>
+                <td><%= r.giocatore.nome %></td>
+                <td>
+                  <% if (r.penale > 0) { %>
+                    <%= r.penale.toFixed(2) %> M
+                  <% } else { %>
+                    <span class="penale-zero">—</span>
+                  <% } %>
+                </td>
+                <td>
+                  <span class="badge-stato badge-<%= r.stato.toLowerCase() %>">
+                    <%= r.stato === 'APPROVED' ? 'Approvato' : 'Rifiutato' %>
+                  </span>
+                </td>
+                <td style="font-size:.8rem; color:var(--gray-500);"><%= r.nota || '—' %></td>
+                <td style="white-space:nowrap;"><%= new Date(r.updatedAt).toLocaleDateString('it-IT') %></td>
+              </tr>
+            <% }) %>
+          </tbody>
+        </table>
+      </div>
+    <% } %>
+  </div>
+</body>
+</html>

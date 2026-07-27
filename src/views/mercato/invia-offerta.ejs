@@ -27,7 +27,9 @@
     </div>
 
     <% if (error) { %><div class="alert alert-error">❌ <%= error %></div><% } %>
-    <% if (success) { %><div class="alert alert-success">✅ Offerta inviata con successo!</div><% } %>
+    <% if (success) { %>
+      <div class="alert alert-success">✅ Offerta inviata con successo!<% if (categoriaAssegnata) { %> Il giocatore è stato inserito come <strong><%= categoriaAssegnata %></strong> (slot InRosa esauriti).<% } %></div>
+    <% } %>
 
     <div class="form-card">
       <!-- Step 1: scegli team avversario (ricarica pagina) -->
@@ -229,7 +231,14 @@
         });
         const data = await r.json();
         if (data.ok) {
-          window.location.href = '/mercato/invia-offerta?success=1';
+          const successUrl = data.categoriaAssegnata && data.categoriaAssegnata !== fd.get('categoriaProposta')
+            ? `/mercato/invia-offerta?success=1&categoriaAssegnata=${encodeURIComponent(data.categoriaAssegnata)}`
+            : '/mercato/invia-offerta?success=1';
+          window.location.href = successUrl;
+        } else if (data.rosaColma) {
+          document.getElementById('taglio-section').style.display = 'block';
+          document.getElementById('taglio-section').scrollIntoView({ behavior: 'smooth', block: 'center' });
+          errEl.style.display = 'none';
         } else {
           errEl.textContent = data.error || 'Errore sconosciuto.';
           errEl.style.display = 'block';
@@ -241,6 +250,91 @@
         btn.disabled = false; spinner.style.display = 'none';
       }
     });
+  </script>
+
+  <%# ── Sezione richiesta taglio (visibile solo quando rosaColma=true) ──────── %>
+  <div id="taglio-section" class="form-card" style="display:none; margin-top:20px; border:2px solid var(--red-light);">
+    <h3 style="margin-top:0; color:var(--red-dark);">✂ Rosa al completo — Richiedi taglio all'admin</h3>
+    <p style="font-size:.88rem; color:var(--gray-600);">
+      La tua rosa ha raggiunto il limite massimo (32/32 slot). Per procedere con l'offerta,
+      seleziona un giocatore da tagliare e invia la richiesta all'admin. L'offerta potrà essere
+      re-inviata una volta che l'admin avrà approvato il taglio e liberato lo slot.
+    </p>
+
+    <% if (mieRosaPerTaglio && mieRosaPerTaglio.length > 0) { %>
+      <label for="taglio-giocatore">Giocatore da tagliare</label>
+      <select id="taglio-giocatore" style="width:100%; padding:10px 12px; border:1.5px solid var(--gray-200); border-radius:8px; font-size:.9rem; background:#fafdfa;">
+        <option value="">— Seleziona —</option>
+        <% mieRosaPerTaglio.forEach(g => { %>
+          <option value="<%= g.contrattoId %>">
+            [<%= g.ruolo %>] <%= g.nome %>
+            <% if (g.penale > 0) { %> — penale: <%= g.penale.toFixed(2) %> M<% } else { %> — nessuna penale<% } %>
+          </option>
+        <% }) %>
+      </select>
+
+      <div style="margin-top:16px; display:flex; gap:10px; flex-wrap:wrap;">
+        <button type="button" class="btn btn-danger" id="btn-richiedi-taglio" onclick="inviaRichiestaTaglio()">
+          ✂ Invia richiesta di taglio
+        </button>
+        <button type="button" class="btn btn-sm" style="background:var(--gray-200);color:var(--gray-700);"
+                onclick="document.getElementById('taglio-section').style.display='none'">
+          Annulla
+        </button>
+      </div>
+      <div id="taglio-spinner" style="display:none; font-size:.85rem; color:var(--gray-500); margin-top:8px;">Invio in corso…</div>
+      <div id="taglio-error"   class="alert alert-error"   style="display:none; margin-top:10px;"></div>
+      <div id="taglio-success" class="alert alert-success" style="display:none; margin-top:10px;"></div>
+    <% } else { %>
+      <p style="color:var(--gray-400); font-size:.88rem;">Nessun giocatore con contratto Acquisto disponibile per il taglio.</p>
+    <% } %>
+  </div>
+
+  <script>
+    async function inviaRichiestaTaglio() {
+      const sel     = document.getElementById('taglio-giocatore');
+      const errEl   = document.getElementById('taglio-error');
+      const succEl  = document.getElementById('taglio-success');
+      const spinner = document.getElementById('taglio-spinner');
+      const btn     = document.getElementById('btn-richiedi-taglio');
+
+      errEl.style.display  = 'none';
+      succEl.style.display = 'none';
+
+      const contrattoId = sel.value;
+      if (!contrattoId) {
+        errEl.textContent = 'Seleziona un giocatore da tagliare.';
+        errEl.style.display = 'block';
+        return;
+      }
+
+      btn.disabled = true; spinner.style.display = 'block';
+
+      try {
+        const r = await fetch('/fanta/richiesta-taglio', {
+          method:  'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body:    JSON.stringify({ contrattoId: parseInt(contrattoId, 10) }),
+        });
+        const data = await r.json();
+        if (data.ok) {
+          succEl.textContent = `Richiesta di taglio per ${data.giocatoreNome || 'il giocatore'} inviata all'admin. Riceverai una notifica quando verrà elaborata.`;
+          succEl.style.display = 'block';
+          sel.disabled = true;
+          btn.disabled = true;
+        } else {
+          errEl.textContent = data.error || 'Errore sconosciuto.';
+          errEl.style.display = 'block';
+          btn.disabled = false;
+        }
+      } catch (err) {
+        errEl.textContent = 'Errore di rete: ' + err.message;
+        errEl.style.display = 'block';
+        btn.disabled = false;
+      } finally {
+        spinner.style.display = 'none';
+      }
+    }
   </script>
 </body>
 </html>

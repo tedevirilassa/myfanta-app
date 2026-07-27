@@ -42,6 +42,7 @@ const CAUSALI = Object.freeze({
   PENALE_TAGLIO:                   "PENALE_TAGLIO",
   SVINCOLO_RIMBORSO_CLAUSOLA:      "SVINCOLO_RIMBORSO_CLAUSOLA",
   SVINCOLO_RIMBORSO:               "SVINCOLO_RIMBORSO",
+  RISCATTO_PRELAZIONE:             "RISCATTO_PRELAZIONE",
   ALTRO:                           "ALTRO",
 });
 

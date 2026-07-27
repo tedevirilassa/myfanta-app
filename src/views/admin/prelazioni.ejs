@@ -21,6 +21,8 @@
     .scadenza-vicina { color: #dc2626; font-weight: 700; }
     .btn-decadi { font-size: .75rem; padding: 4px 11px; border: 1.5px solid #fca5a5; border-radius: 6px; color: #991b1b; background: transparent; cursor: pointer; }
     .btn-decadi:hover { background: #fee2e2; }
+    .btn-proposta { font-size: .75rem; padding: 4px 11px; border: 1.5px solid #93c5fd; border-radius: 6px; color: #1d4ed8; background: transparent; cursor: pointer; margin-left: 4px; }
+    .btn-proposta:hover { background: #eff6ff; }
   </style>
 </head>
 <body>
@@ -85,12 +87,20 @@
               <td style="white-space:nowrap;font-size:.78rem;color:var(--gray-500);">
                 <%= new Date(p.createdAt).toLocaleDateString('it-IT', { day:'2-digit', month:'2-digit', year:'numeric' }) %>
               </td>
-              <td>
+              <td style="white-space:nowrap;">
                 <% if (p.stato === 'PENDING') { %>
-                  <form method="POST" action="/admin/prelazioni/<%= p.id %>/decadi"
+                  <form method="POST" action="/admin/prelazioni/<%= p.id %>/decadi" style="display:inline;"
                         onsubmit="return confirm('Annullare la prelazione #<%= p.id %>?')">
                     <button type="submit" class="btn-decadi">Annulla</button>
                   </form>
+                  <% if (!p.propostaRiscatto || p.propostaRiscatto.status !== 'PENDING') { %>
+                    <form method="POST" action="/admin/prelazioni/<%= p.id %>/crea-proposta" style="display:inline;"
+                          onsubmit="return confirm('Creare bozza riscatto e inviare email al presidente?')">
+                      <button type="submit" class="btn-proposta">📧 Crea bozza</button>
+                    </form>
+                  <% } else { %>
+                    <span style="font-size:.72rem;color:#16a34a;margin-left:4px;">✓ Bozza attiva</span>
+                  <% } %>
                 <% } %>
               </td>
             </tr>

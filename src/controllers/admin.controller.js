@@ -1356,9 +1356,7 @@ async function listPrelazioni(req, res) {
 
   const prelazioni = await prisma.prelazione.findMany({
     orderBy: { createdAt: 'desc' },
-    include: {
-      // Non usiamo @relation nel modello, quindi join manuale tramite query separata
-    },
+    include: { propostaRiscatto: { select: { id: true, status: true } } },
   });
 
   // Arricchisce con dati giocatore, team, utente in bulk
@@ -1398,6 +1396,99 @@ async function decadiPrelazione(req, res) {
   if (!Number.isFinite(id)) return res.redirect('/admin/prelazioni?err=ID+non+valido');
   await prisma.prelazione.update({ where: { id }, data: { stato: 'DECADUTA' } });
   res.redirect('/admin/prelazioni?msg=Prelazione+annullata');
+}
+
+// ── POST /admin/prelazioni/:id/crea-proposta ──────────────────────────────────
+// Crea una PropostaRiscatto per una Prelazione PENDING (o la ricrea se mancante)
+// e re-invia l'email al presidente con il link diretto alla pagina riscatto.
+async function creaPropostaRiscatto(req, res) {
+  const id = parseInt(req.params.id, 10);
+  if (!Number.isFinite(id)) return res.redirect('/admin/prelazioni?err=ID+non+valido');
+
+  try {
+    const prelazione = await prisma.prelazione.findUnique({
+      where:   { id },
+      include: { propostaRiscatto: { select: { id: true, status: true } } },
+    });
+
+    if (!prelazione) return res.redirect('/admin/prelazioni?err=Prelazione+non+trovata');
+    if (prelazione.stato !== 'PENDING') return res.redirect('/admin/prelazioni?err=Prelazione+non+attiva');
+    if (prelazione.propostaRiscatto && prelazione.propostaRiscatto.status === 'PENDING') {
+      return res.redirect('/admin/prelazioni?err=Proposta+riscatto+già+attiva');
+    }
+
+    const parametriService = require('../services/parametri.service');
+    const params = await parametriService.getAll();
+    const oggi   = new Date();
+    const mm     = oggi.getMonth() + 1;
+    const invI   = parseInt((params.mercato_invernale_inizio || '01-01').split('-')[1], 10) || 1;
+    const invF   = parseInt((params.mercato_invernale_fine   || '15-02').split('-')[1], 10) || 2;
+    const stipendioPct = (mm >= invI && mm <= invF)
+      ? parseFloat(params.stipendio_percentuale_invernale || '0.05')
+      : parseFloat(params.stipendio_percentuale           || '0.10');
+
+    const [giocatoreRec, user] = await Promise.all([
+      prisma.giocatore.findUnique({ where: { id: prelazione.giocatoreId }, select: { nome: true, squadra: true, valore: true } }),
+      prisma.user.findUnique({ where: { id: prelazione.userId }, select: { id: true, email: true, nickname: true } }),
+    ]);
+
+    const valTM       = giocatoreRec?.valore ? Number(giocatoreRec.valore) : 0;
+    const stipendio   = Math.round(valTM * stipendioPct * 100) / 100;
+    const costoTotale = Math.round((valTM + stipendio) * 100) / 100;
+    const dataStipula = `${String(oggi.getMonth() + 1).padStart(2, '0')}-${oggi.getFullYear()}`;
+    const scadenzaStr = new Date(prelazione.scadenzaAt).toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' });
+
+    await prisma.propostaRiscatto.create({
+      data: {
+        giocatoreId:    prelazione.giocatoreId,
+        userId:         prelazione.userId,
+        fantaTeamId:    prelazione.fantaTeamId,
+        prelazioneId:   prelazione.id,
+        prezzoRiscatto: valTM,
+        stipendio,
+        costoTotale,
+        scadenzaAt:     prelazione.scadenzaAt,
+        dataStipula,
+        status:         'PENDING',
+      },
+    });
+
+    const APP_URL = process.env.APP_URL || 'https://legamanageriale.it';
+    const { sendNotifEmailToMany } = require('../services/email.service');
+    const nomeGiocatore = giocatoreRec?.nome || `Giocatore #${prelazione.giocatoreId}`;
+    const subject = `🔄 ${nomeGiocatore} — bozza di riscatto disponibile`;
+    const html = `
+      <p>
+        Il tuo diritto di prelazione su <strong>${nomeGiocatore}</strong>
+        (${giocatoreRec?.squadra || '?'}) è ancora attivo fino al <strong>${scadenzaStr}</strong>.
+      </p>
+      <p>
+        È stata preparata una <strong>bozza di riscatto</strong> direttamente a tuo nome.
+        Scegli durata del contratto e posizione in rosa, senza passare dall'asta.
+      </p>
+      <p>
+        <strong>Costo riscatto stimato: ${costoTotale.toFixed(2)} M</strong>
+        (valore TM ${valTM.toFixed(2)} M + stipendio ${stipendio.toFixed(2)} M)
+      </p>
+      <p>
+        <a href=”${APP_URL}/fanta/proposte-riscatto”>Vai alla pagina riscatto</a>
+      </p>
+    `;
+    sendNotifEmailToMany([user.id], subject, html);
+
+    await logAction({
+      azione:    'CREATE',
+      entita:    'proposta_riscatto',
+      entitaId:  prelazione.id,
+      dettaglio: { tipo: 'admin-crea-proposta-riscatto', giocatoreId: prelazione.giocatoreId, userId: prelazione.userId },
+      adminId:   req.user.id,
+    });
+
+    res.redirect('/admin/prelazioni?msg=Proposta+riscatto+creata+e+email+inviata');
+  } catch (err) {
+    console.error('[creaPropostaRiscatto]', err.message);
+    res.redirect('/admin/prelazioni?err=' + encodeURIComponent(err.message));
+  }
 }
 
 // â”€â”€ GET /admin/export-quotazioni-csv â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -1661,7 +1752,7 @@ async function showAdminDashboard(req, res) {
   }
 }
 
-module.exports = { listUsers, toggleActive, resetPassword, showInvite, inviteUser, showEditProfile, saveEditProfile, showPannello, showAdminDashboard, inlineEditUser, runSeedGiocatori, showNuovoContratto, saveNuovoContratto, listContrattiRiepilogo, saveEditContratto, annullaContratto, listLog, rollbackLog, changeRole, createGiocatore, updateGiocatore, deleteGiocatore, deleteUser, assignFantaTeam, listSituazioneFinanziaria, assignFantaTeamToSituazione, adjustCrediti, saveUserFields, listParametri, saveParametro, saveSerieATeams, addSerieATeam, removeSerieATeam, initRuoliTM, listRosa, showRosa, saveRosa, syncQuotazioni, showSyncTransfermarkt, checkScrapingOggi, runScrapeTransfermarkt, importTransfermarkt, exportQuotazioniCsv, showPremi, savePremi, showPremiCombinati, showPremiClassifica, savePremiClassifica, showRealignRuoli, applyRealignRuoli, listSvincoliInattivi, approveSvincoliInattivi, startImpersonate, stopImpersonate, showCalendarioAzioni, saveCalendarioDate, saveNominationCalendario, listPrelazioni, decadiPrelazione, saveParametroRoseMod, showRoseModTest, saveRoseModCategorie };
+module.exports = { listUsers, toggleActive, resetPassword, showInvite, inviteUser, showEditProfile, saveEditProfile, showPannello, showAdminDashboard, inlineEditUser, runSeedGiocatori, showNuovoContratto, saveNuovoContratto, listContrattiRiepilogo, saveEditContratto, annullaContratto, listLog, rollbackLog, changeRole, createGiocatore, updateGiocatore, deleteGiocatore, deleteUser, assignFantaTeam, listSituazioneFinanziaria, assignFantaTeamToSituazione, adjustCrediti, saveUserFields, listParametri, saveParametro, saveSerieATeams, addSerieATeam, removeSerieATeam, initRuoliTM, listRosa, showRosa, saveRosa, syncQuotazioni, showSyncTransfermarkt, checkScrapingOggi, runScrapeTransfermarkt, importTransfermarkt, exportQuotazioniCsv, showPremi, savePremi, showPremiCombinati, showPremiClassifica, savePremiClassifica, showRealignRuoli, applyRealignRuoli, listSvincoliInattivi, approveSvincoliInattivi, startImpersonate, stopImpersonate, showCalendarioAzioni, saveCalendarioDate, saveNominationCalendario, listPrelazioni, decadiPrelazione, creaPropostaRiscatto, saveParametroRoseMod, showRoseModTest, saveRoseModCategorie };
 
 // â”€â”€ POST /admin/users/:id/impersonate â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Genera un JWT in cui `sub` = utente target e `impersonator` = admin reale.
@@ -3234,6 +3325,38 @@ async function annullaContratto(req, res) {
     });
     if (!contratto) {
       return res.redirect("/admin/contratti/riepilogo?error=" + encodeURIComponent("Contratto non trovato."));
+    }
+
+    // ── Caso speciale: contratto pre-creato di trasferimento differito ────────────────
+    // valido=false => nessun movimento SF ancora registrato.
+    // Elimina il contratto e rigetta la trattativa senza rollback SF.
+    if (!contratto.valido) {
+      const trattativaDiff = await prisma.trattativaMercato.findFirst({
+        where: { contrattoNuovoId: id, stato: "COMPLETED_DEFERRED" },
+      });
+      if (trattativaDiff) {
+        await prisma.$transaction(async (tx) => {
+          await tx.contratto.delete({ where: { id } });
+          await tx.trattativaMercato.update({
+            where: { id: trattativaDiff.id },
+            data:  { stato: "REJECTED", motivoRifiuto: "Annullato dall'admin (contratto differito)", contrattoNuovoId: null },
+          });
+        });
+        await logAction({
+          azione:    "DELETE",
+          entita:    "contratto",
+          entitaId:  id,
+          dettaglio: {
+            tipo:          "annullamento_differito",
+            giocatoreId:   contratto.giocatoreId,
+            giocatoreNome: contratto.giocatore?.nome,
+            trattativaId:  trattativaDiff.id,
+            nota:          "Contratto pre-creato per trasferimento differito — nessun rollback SF necessario.",
+          },
+          adminId: req.user.id,
+        });
+        return res.redirect("/admin/contratti/riepilogo?annullato=" + id);
+      }
     }
 
     // 1. Log CREATE â†’ estrae elenco contratti precedentemente invalidati
