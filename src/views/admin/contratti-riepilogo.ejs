@@ -27,10 +27,10 @@
     .contratti-table-wrap { overflow-x: auto; position: relative; }
     .contratti-table-wrap table { width: 100%; table-layout: auto; border-collapse: separate; border-spacing: 0; }
     .contratti-table-wrap td, .contratti-table-wrap th {
-      font-size: .70rem; padding: 6px 9px; white-space: nowrap;
+      font-size: .78rem; padding: 7px 9px; white-space: nowrap;
     }
     @media (max-width: 1024px) {
-      .contratti-table-wrap td, .contratti-table-wrap th { font-size: .60rem; padding: 3px 4px; }
+      .contratti-table-wrap td, .contratti-table-wrap th { font-size: .72rem; padding: 5px 6px; }
     }
     /* Colonna azioni sempre visibile (sticky a destra durante lo scroll orizzontale) */
     .contratti-table-wrap th.col-actions,
@@ -75,7 +75,7 @@
       border-top: 3px solid var(--green-mid);
     }
     .summary-card .s-label {
-      font-size: .7rem; font-weight: 800;
+      font-size: .78rem; font-weight: 800;
       text-transform: uppercase; letter-spacing: .8px;
       color: var(--gray-400); margin-bottom: 4px;
     }
@@ -90,15 +90,17 @@
     /* ── btn azioni ──────────────────────────────────── */
     .btn-edit {
       background: none; border: 1.5px solid var(--gray-200);
-      border-radius: 6px; padding: 4px 9px; cursor: pointer;
+      border-radius: 6px; padding: 8px 11px; cursor: pointer;
       font-size: .8rem; color: var(--green-dark);
+      min-height: 44px; display: inline-flex; align-items: center;
       transition: background .15s, border-color .15s;
     }
     .btn-edit:hover { background: var(--gray-100); border-color: var(--green-mid); }
     .btn-annulla-row {
       background: #fef3c7; border: 1.5px solid #f59e0b;
-      border-radius: 6px; padding: 4px 9px; cursor: pointer;
+      border-radius: 6px; padding: 8px 11px; cursor: pointer;
       font-size: .85rem; color: #92400e; margin-left: 4px;
+      min-height: 44px; display: inline-flex; align-items: center;
       transition: background .15s;
     }
     .btn-annulla-row:hover { background: #fde68a; }

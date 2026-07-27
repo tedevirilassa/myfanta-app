@@ -14,7 +14,7 @@
       border-left: 4px solid var(--green-mid);
     }
     .param-key {
-      font-size: .72rem; font-weight: 800; text-transform: uppercase;
+      font-size: .78rem; font-weight: 800; text-transform: uppercase;
       letter-spacing: .5px; color: var(--gray-400); margin-bottom: 4px;
       word-break: break-all;
     }
@@ -65,17 +65,17 @@
     .cal-card-desc   { font-size: .8rem; color: var(--gray-700); line-height: 1.5; margin-bottom: 10px; }
     .cal-status {
       display: inline-block; padding: 2px 9px; border-radius: 12px;
-      font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .3px;
+      font-size: .78rem; font-weight: 700; text-transform: uppercase; letter-spacing: .3px;
     }
     .cal-status.open   { background: #dcfce7; color: #166534; }
     .cal-status.closed { background: #f1f5f9; color: #64748b; }
     .cal-status.done   { background: #fef3c7; color: #92400e; }
     .cal-dates { display: flex; gap: 10px; flex-wrap: wrap; margin: 10px 0 8px; }
     .cal-date-field { display: flex; flex-direction: column; gap: 3px; }
-    .cal-date-field label { font-size: .65rem; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; color: var(--gray-400); }
+    .cal-date-field label { font-size: .75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; color: var(--gray-400); }
     .cal-date-field input {
-      padding: 6px 10px; border: 1.5px solid var(--gray-200);
-      border-radius: 7px; font-size: .84rem; background: #fff; width: 100px; outline: none;
+      padding: 8px 10px; border: 1.5px solid var(--gray-200);
+      border-radius: 7px; font-size: .84rem; background: #fff; width: 100%; max-width: 120px; outline: none;
     }
     .cal-date-field input:focus { border-color: var(--green-mid); box-shadow: 0 0 0 2px rgba(140,26,26,.12); }
     .cal-actions {
@@ -83,7 +83,7 @@
       margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--gray-200);
     }
     .btn-trigger {
-      padding: 6px 12px; font-size: .78rem; font-weight: 700;
+      padding: 10px 14px; font-size: .82rem; font-weight: 700; min-height: 44px;
       background: var(--green-mid); color: #fff; border: none; border-radius: 7px;
       cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 4px;
     }
@@ -93,17 +93,17 @@
     .btn-trigger.danger { background: #dc2626; }
     .btn-trigger.danger:hover { background: #b91c1c; }
     .btn-save-dates {
-      padding: 5px 11px; font-size: .76rem; font-weight: 700;
+      padding: 10px 14px; font-size: .82rem; font-weight: 700; min-height: 44px;
       background: var(--gray-100); color: var(--gray-700);
       border: 1.5px solid var(--gray-200); border-radius: 7px; cursor: pointer;
     }
     .btn-save-dates:hover { background: var(--gray-200); }
     .timeline-months {
-      display: flex; border-radius: 8px; overflow: hidden; height: 32px;
+      display: flex; border-radius: 8px; overflow-x: auto; height: 36px; min-width: 0;
     }
     .timeline-month {
-      flex: 1; display: flex; align-items: center; justify-content: center;
-      font-size: .65rem; font-weight: 700; color: var(--gray-500);
+      flex: 1; min-width: 32px; display: flex; align-items: center; justify-content: center;
+      font-size: .7rem; font-weight: 700; color: var(--gray-500);
       background: var(--gray-100); border-right: 1px solid var(--gray-200);
     }
     .timeline-month:last-child { border-right: none; }

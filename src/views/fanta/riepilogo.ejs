@@ -6,7 +6,7 @@
     .pm-pos  { color: #15803d; font-weight: 700; }
     .pm-neg  { color: #b91c1c; font-weight: 700; }
     .section-title {
-      font-size: .7rem; text-transform: uppercase; letter-spacing: 1px;
+      font-size: .78rem; text-transform: uppercase; letter-spacing: 1px;
       color: var(--gray-400); font-weight: 700; padding: 10px 14px;
       background: var(--gray-100); border-bottom: 1px solid var(--gray-200);
     }
@@ -41,7 +41,7 @@
 
     <!-- ── TABELLA PRINCIPALE ───────────────────────────────────────────── -->
     <% if (presidenti.length > 0) { %>
-    <div class="card" style="padding:0; overflow:hidden; margin-bottom:24px;">
+    <div class="card" style="padding:0; overflow-x:auto; margin-bottom:24px;">
       <div class="section-title">Situazione patrimoniale</div>
       <table style="font-size:.82rem;">
         <thead>
@@ -85,7 +85,7 @@
 
     <!-- ── RIPARTIZIONE REPARTI ────────────────────────────────────────── -->
     <% if (Object.keys(reparti).length > 0) { %>
-    <div class="card" style="padding:0; overflow:hidden; margin-bottom:24px;">
+    <div class="card" style="padding:0; overflow-x:auto; margin-bottom:24px;">
       <div class="section-title">Composizione rose</div>
       <table style="font-size:.82rem;">
         <thead>
@@ -140,7 +140,7 @@
 
     <!-- ── STORICO PLUS/MINUS ──────────────────────────────────────────── -->
     <% if (pmHistory.length > 0) { %>
-    <div class="card" style="padding:0; overflow:hidden; margin-bottom:24px;">
+    <div class="card" style="padding:0; overflow-x:auto; margin-bottom:24px;">
       <div class="section-title">Storico Plus / Minus</div>
       <div>
         <table style="font-size:.78rem;">

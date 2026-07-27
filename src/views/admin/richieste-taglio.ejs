@@ -3,12 +3,12 @@
 <head>
   <%- include('../partials/head', { title: 'Richieste di Taglio' }) %>
   <style>
-    .badge-stato { display:inline-block; padding:2px 9px; border-radius:999px; font-size:.7rem; font-weight:800; }
+    .badge-stato { display:inline-block; padding:2px 9px; border-radius:999px; font-size:.78rem; font-weight:800; }
     .badge-pending  { background:#fff8e1; color:#7d5a00; border:1px solid #f6d860; }
     .badge-approved { background:#eafaf1; color:#145a32; border:1px solid #58d68d; }
     .badge-rejected { background:#fdecea; color:#7b1f1f; border:1px solid #f1807c; }
     .penale-zero { color:var(--gray-400); }
-    .table-richieste th { background:var(--green-dark); color:#f0aaaa; font-size:.72rem; }
+    .table-richieste th { background:var(--green-dark); color:#f0aaaa; font-size:.78rem; }
     .table-richieste td { padding:9px 12px; font-size:.85rem; vertical-align:middle; }
     .form-nota { width:100%; padding:6px 9px; border:1px solid var(--gray-200); border-radius:6px; font-size:.82rem; }
   </style>
@@ -75,7 +75,7 @@
                     <form method="POST" action="/admin/richieste-taglio/<%= r.id %>/rifiuta"
                           style="display:flex; gap:4px; flex-wrap:wrap;"
                           onsubmit="return confirm('Rifiutare la richiesta di taglio di <%= r.giocatore.nome %>?');">
-                      <input type="text" name="nota" class="form-nota" placeholder="Motivazione (opzionale)" style="width:160px;">
+                      <input type="text" name="nota" class="form-nota" placeholder="Motivazione (opzionale)" style="width:min(160px,100%)">
                       <button type="submit" class="btn btn-sm btn-danger">❌ Rifiuta</button>
                     </form>
                   </div>

@@ -8,7 +8,7 @@
     .neg { color: #b91c1c; }
     .pos { color: #15803d; }
     .section-title {
-      font-size:.7rem; text-transform:uppercase; letter-spacing:1px;
+      font-size:.78rem; text-transform:uppercase; letter-spacing:1px;
       color:var(--gray-400); font-weight:700; padding:8px 14px;
       background:var(--gray-100); border-bottom:1px solid var(--gray-200);
     }
@@ -101,12 +101,12 @@
           </div>
           <div style="display:flex;flex-direction:column;gap:3px;">
             <div class="bar-wrap">
-              <span style="font-size:.68rem;width:40px;color:var(--gray-400);">Acq</span>
+              <span style="font-size:.78rem;width:44px;color:var(--gray-400);">Acq</span>
               <div class="bar-fill" style="width:<%= Math.round(f.acquisti/maxAcquisti*100) %>%;background:#ef4444;max-width:400px;"></div>
               <span style="font-size:.72rem;color:#ef4444;"><%= f.acquisti.toFixed(1) %></span>
             </div>
             <div class="bar-wrap">
-              <span style="font-size:.68rem;width:40px;color:var(--gray-400);">Ces</span>
+              <span style="font-size:.78rem;width:44px;color:var(--gray-400);">Ces</span>
               <div class="bar-fill" style="width:<%= Math.round(f.cessioni/maxCessioni*100) %>%;background:#22c55e;max-width:400px;"></div>
               <span style="font-size:.72rem;color:#22c55e;"><%= f.cessioni.toFixed(1) %></span>
             </div>
@@ -117,7 +117,7 @@
     </div>
 
     <!-- classifica cassa netta -->
-    <div class="card" style="padding:0;overflow:hidden;margin-bottom:24px;">
+    <div class="card" style="padding:0;overflow-x:auto;margin-bottom:24px;">
       <div class="section-title">Classifica cassa netta</div>
       <table style="font-size:.82rem;">
         <tbody>

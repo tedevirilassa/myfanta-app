@@ -3,11 +3,11 @@
 <head>
   <%- include('../partials/head', { title: 'Trasferimenti differiti' }) %>
   <style>
-    .diff-table th  { background: var(--green-dark); color:#f0aaaa; font-size:.72rem; white-space:nowrap; }
+    .diff-table th  { background: var(--green-dark); color:#f0aaaa; font-size:.78rem; white-space:nowrap; }
     .diff-table td  { padding:9px 12px; font-size:.85rem; vertical-align:top; }
     .diff-table tr:hover td { background:#f0fdf4; }
 
-    .pill-cat { display:inline-block; padding:2px 8px; border-radius:999px; font-size:.7rem; font-weight:700; }
+    .pill-cat { display:inline-block; padding:2px 8px; border-radius:999px; font-size:.78rem; font-weight:700; }
     .cat-InRosa    { background:#eafaf1; color:#145a32; border:1px solid #58d68d; }
     .cat-FuoriRosa { background:#fef3c7; color:#92400e; border:1px solid #fbbf24; }
     .cat-U21       { background:#e0f2fe; color:#075985; border:1px solid #38bdf8; }
@@ -30,19 +30,19 @@
     .drawer-grid input:focus, .drawer-grid select:focus {
       outline:none; border-color:var(--green-mid);
     }
-    .btn-save   { background:var(--green-mid); color:#fff; border:none; padding:8px 18px; border-radius:6px; font-weight:700; cursor:pointer; }
+    .btn-save   { background:var(--green-mid); color:#fff; border:none; padding:10px 18px; border-radius:6px; font-weight:700; cursor:pointer; min-height:44px; }
     .btn-save:hover { background:var(--green-dark); }
-    .btn-cancel { background:var(--gray-200); color:var(--gray-700); border:none; padding:8px 14px; border-radius:6px; cursor:pointer; }
+    .btn-cancel { background:var(--gray-200); color:var(--gray-700); border:none; padding:10px 14px; border-radius:6px; cursor:pointer; min-height:44px; }
 
     /* annulla */
     .annulla-form { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:10px; }
     .annulla-form input[type=text] { flex:1; min-width:160px; padding:6px 10px;
       border:1.5px solid var(--gray-200); border-radius:6px; font-size:.85rem; }
     .btn-annulla { background:#fee2e2; color:#991b1b; border:1.5px solid #fca5a5;
-      padding:7px 14px; border-radius:6px; font-weight:700; cursor:pointer; }
+      padding:10px 14px; border-radius:6px; font-weight:700; cursor:pointer; min-height:44px; }
     .btn-annulla:hover { background:#fca5a5; }
 
-    .stipendio-note { font-size:.72rem; color:var(--gray-500); margin-top:3px; }
+    .stipendio-note { font-size:.78rem; color:var(--gray-500); margin-top:3px; }
   </style>
 </head>
 <body>
