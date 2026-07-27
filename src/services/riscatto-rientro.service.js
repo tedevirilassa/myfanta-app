@@ -2,13 +2,15 @@
 // Quando un giocatore che era uscito dalla Serie A (active=false) ritorna
 // (active=true, rilevato dallo scraping), controlla se qualche presidente
 // aveva ancora un contratto valido con lui (valido=false, dataFine futura).
-// Se siamo in una finestra di mercato, notifica quel presidente del diritto
-// di riscatto senza asta.
+// Se siamo in una finestra di mercato, crea una Prelazione + PropostaRiscatto
+// e notifica il presidente con un link diretto alla pagina di conferma.
 
 'use strict';
 
 const prisma = require('../lib/prisma');
 const parametriService = require('./parametri.service');
+
+const APP_URL = process.env.APP_URL || 'https://legamanageriale.it';
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -34,6 +36,16 @@ async function _finestraAperta() {
   return finestre.find(w => _inFinestra(oggi, w.i, w.f)) || null;
 }
 
+/** Calcola la percentuale stipendio in base al mese corrente. */
+function _getStipendioParam(oggi, params) {
+  const mm   = oggi.getMonth() + 1;
+  const invI = parseInt((params.mercato_invernale_inizio || '01-01').split('-')[1], 10) || 1;
+  const invF = parseInt((params.mercato_invernale_fine   || '15-02').split('-')[1], 10) || 2;
+  return mm >= invI && mm <= invF
+    ? parseFloat(params.stipendio_percentuale_invernale || '0.05')
+    : parseFloat(params.stipendio_percentuale           || '0.10');
+}
+
 // ── export principale ─────────────────────────────────────────────────────────
 
 const GIORNI_PRELAZIONE = 7;
@@ -41,8 +53,8 @@ const GIORNI_PRELAZIONE = 7;
 /**
  * Per ogni giocatore nella lista `rientrati`, controlla se esiste un
  * contratto fanta ancora "vivo" (valido=false ma dataFine futura) e, in caso
- * positivo e se c'è una finestra di mercato aperta, crea una prelazione e
- * notifica il presidente.
+ * positivo e se c'è una finestra di mercato aperta, crea una Prelazione e una
+ * PropostaRiscatto, poi notifica il presidente con link diretto.
  *
  * @param {Array<{id:number, nome:string, squadra:string}>} rientrati
  */
@@ -52,16 +64,32 @@ async function checkRientriAndNotify(rientrati) {
   const finestra = await _finestraAperta();
   if (!finestra) return; // fuori mercato → nessuna notifica
 
+  const params = await parametriService.getAll();
+  const oggi   = new Date();
+  const stipendioPct = _getStipendioParam(oggi, params);
+
   const { createNotificaBanner } = require('./notifiche.service');
   const { sendNotifEmailToMany }  = require('./email.service');
 
   for (const g of rientrati) {
-    // Cerca contratti con valido=false e dataFine ancora futura
+    // Se il giocatore ha già un contratto valido (è in rosa a qualcuno),
+    // significa che il suo rientro non richiede nessuna prelazione:
+    // è già di proprietà del team corrente.
+    const contrattoAttivo = await prisma.contratto.findFirst({
+      where: { giocatoreId: g.id, valido: true, tipo: 'Acquisto' },
+    });
+    if (contrattoAttivo) continue;
+
+    // Cerca contratti con valido=false e dataFine ancora futura.
+    // Esclude i contratti invalidati per cessione (destinazione = nome team)
+    // o per taglio (destinazione = 'Svincolato'): solo i contratti scaduti
+    // naturalmente (destinazione null o 'Scaduto') danno diritto di prelazione.
     const contratti = await prisma.contratto.findMany({
       where: {
         giocatoreId: g.id,
         valido:      false,
         dataFine:    { gt: new Date() },
+        destinazione: { in: [null, 'Scaduto'] },
       },
       include: {
         fantaTeam: {
@@ -71,6 +99,16 @@ async function checkRientriAndNotify(rientrati) {
     });
 
     if (!contratti.length) continue;
+
+    // Valore TM del giocatore per calcolare il costo riscatto
+    const giocatoreRec = await prisma.giocatore.findUnique({
+      where:  { id: g.id },
+      select: { valore: true },
+    });
+    const valTM       = giocatoreRec?.valore ? Number(giocatoreRec.valore) : 0;
+    const stipendio   = Math.round(valTM * stipendioPct * 100) / 100;
+    const costoTotale = Math.round((valTM + stipendio) * 100) / 100;
+    const dataStipula = `${String(oggi.getMonth() + 1).padStart(2, '0')}-${oggi.getFullYear()}`;
 
     for (const c of contratti) {
       const user = c.fantaTeam?.user;
@@ -85,7 +123,7 @@ async function checkRientriAndNotify(rientrati) {
       const scadenzaAt = new Date();
       scadenzaAt.setDate(scadenzaAt.getDate() + GIORNI_PRELAZIONE);
 
-      await prisma.prelazione.create({
+      const prelazione = await prisma.prelazione.create({
         data: {
           giocatoreId:     g.id,
           fantaTeamId:     c.fantaTeamId,
@@ -96,17 +134,32 @@ async function checkRientriAndNotify(rientrati) {
         },
       });
 
-      const dataFineStr = c.dataFine
-        ? new Date(c.dataFine).toLocaleDateString('it-IT', { month: '2-digit', year: 'numeric' })
-        : '?';
+      // Crea PropostaRiscatto collegata
+      await prisma.propostaRiscatto.create({
+        data: {
+          giocatoreId:    g.id,
+          userId:         user.id,
+          fantaTeamId:    c.fantaTeamId,
+          prelazioneId:   prelazione.id,
+          prezzoRiscatto: valTM,
+          stipendio,
+          costoTotale,
+          scadenzaAt,
+          dataStipula,
+          status:         'PENDING',
+        },
+      });
+
+      const dataFineStr = c.dataFine || '?';
       const scadenzaStr = scadenzaAt.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' });
+      const costoStr    = costoTotale.toFixed(2);
 
       const bannerMsg =
         `🔄 ${g.nome} è rientrato in Serie A (${g.squadra})! ` +
         `Avevi un contratto con lui fino a ${dataFineStr}. ` +
         `Hai diritto di prelazione esclusiva fino al ${scadenzaStr} (${finestra.nome}).`;
 
-      const subject = `🔄 ${g.nome} è tornato in Serie A — diritto di prelazione`;
+      const subject = `🔄 ${g.nome} è tornato in Serie A — scegli il riscatto`;
       const html = `
         <p>
           <strong>${g.nome}</strong> è stato acquistato da <strong>${g.squadra}</strong>
@@ -118,25 +171,29 @@ async function checkRientriAndNotify(rientrati) {
         </p>
         <p>
           Hai diritto di <strong>prelazione esclusiva</strong>: nessun altro presidente
-          potrà nominare ${g.nome} fino al <strong>${scadenzaStr}</strong>.
+          potrà acquisire ${g.nome} fino al <strong>${scadenzaStr}</strong>.
         </p>
         <p>
-          Entro quella data puoi nominarlo normalmente dalla pagina nomination —
-          il sistema ti darà accesso esclusivo. Trascorsi i 7 giorni senza che tu
-          lo nomini, il diritto decade e chiunque potrà nominarlo.
+          È stata preparata una <strong>bozza di riscatto</strong> direttamente a tuo nome.
+          Entro quella data puoi scegliere durata del contratto e posizione in rosa —
+          senza passare dall'asta.
         </p>
         <p>
-          <a href="https://legamanageriale.it/fanta/nominations">Vai alla pagina nomination</a>
+          <strong>Costo riscatto stimato: ${costoStr} M</strong>
+          (valore TM ${valTM.toFixed(2)} M + stipendio ${stipendio.toFixed(2)} M)
+        </p>
+        <p>
+          <a href="${APP_URL}/fanta/proposte-riscatto">Vai alla pagina riscatto</a>
         </p>
       `;
 
       // Banner persistente
-      createNotificaBanner(user.id, bannerMsg, '/fanta/nominations').catch(() => {});
+      createNotificaBanner(user.id, bannerMsg, '/fanta/proposte-riscatto').catch(() => {});
 
       // Email
       sendNotifEmailToMany([user.id], subject, html);
 
-      console.log(`[riscatto-rientro] Prelazione creata per ${user.email} su ${g.nome} (scade ${scadenzaStr})`);
+      console.log(`[riscatto-rientro] Prelazione + PropostaRiscatto create per ${user.email} su ${g.nome} (scade ${scadenzaStr})`);
     }
   }
 }
@@ -162,12 +219,16 @@ async function getPrelazioneAttiva(giocatoreId, client = prisma) {
 }
 
 /**
- * Marca una prelazione come ESERCITATA (chiamato quando il titolare nomina
- * il giocatore durante il periodo di prelazione).
+ * Marca una prelazione come ESERCITATA e cancella l'eventuale PropostaRiscatto
+ * PENDING collegata (chiamato quando il titolare nomina il giocatore).
  * @param {number} prelazioneId
  * @param {object} [client] - client Prisma (tx o globale)
  */
 async function esercitaPrelazione(prelazioneId, client = prisma) {
+  await client.propostaRiscatto.updateMany({
+    where: { prelazioneId, status: 'PENDING' },
+    data:  { status: 'CANCELLED' },
+  });
   return client.prelazione.update({
     where: { id: prelazioneId },
     data:  { stato: 'ESERCITATA' },

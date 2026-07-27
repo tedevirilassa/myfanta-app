@@ -8,6 +8,7 @@ const { sendEmailToUser, sendNotifEmail, sendNotifEmailToMany } = require("../se
 const parametriService = require("../services/parametri.service");
 const { modificaCreditiTeam, CAUSALI } = require("../services/finanze.service");
 const { withMovimentoNotifiche } = require("../services/notifiche-movimento.service");
+const { getRemainingContractYears } = require("../utils/contractUtils");
 
 // ── Costanti rimosse: i valori sono ora in tabella Parametro ─────────────────────
 // mercato_p2p_delta            (default 0.40)
@@ -84,6 +85,7 @@ async function showInviaOfferta(req, res) {
     return res.render("mercato/invia-offerta", {
       currentUser: req.user,
       altriTeam: [], giocatoriTeamSelezionato: [], preselTeamId: null,
+      mieRosaPerTaglio: [],
       error: "Non hai un FantaTeam assegnato.",
     });
   }
@@ -124,6 +126,19 @@ async function showInviaOfferta(req, res) {
   const minPct   = parseFloat(_params.contratto_prezzo_min_pct || "0.60");
   const maxPct   = parseFloat(_params.contratto_prezzo_max_pct || "1.40");
 
+  // Giocatori propri (Acquisto valido) per la combobox taglio (rosa piena 32/32)
+  const myContratti = await prisma.contratto.findMany({
+    where:   { fantaTeamId: myTeam.id, tipo: 'Acquisto', valido: true },
+    include: { giocatore: { select: { nome: true, ruolo: true } } },
+    orderBy: { giocatore: { nome: 'asc' } },
+  });
+  const mieRosaPerTaglio = myContratti.map(c => {
+    const anniRim   = getRemainingContractYears(c.dataFine) ?? c.durataContratto ?? 0;
+    const stipendio = c.importoOperazione ? Number(c.importoOperazione) : 0;
+    const penale    = anniRim > 1 ? Math.round((anniRim - 1) * stipendio * 100) / 100 : 0;
+    return { contrattoId: c.id, nome: c.giocatore.nome, ruolo: c.giocatore.ruolo, penale };
+  });
+
   res.render("mercato/invia-offerta", {
     currentUser: req.user,
     altriTeam,
@@ -132,8 +147,10 @@ async function showInviaOfferta(req, res) {
     minPct,
     maxPct,
     params: _params,
+    mieRosaPerTaglio,
     error: req.query.error ? decodeURIComponent(req.query.error) : null,
     success: req.query.success === "1",
+    categoriaAssegnata: req.query.categoriaAssegnata ? decodeURIComponent(req.query.categoriaAssegnata) : null,
   });
 }
 
@@ -194,7 +211,7 @@ async function creaOfferta(req, res) {
   const clausola             = (req.body.clausola       || "").trim()  || null;
   const importoClausola      = req.body.importoClausola != null && req.body.importoClausola !== "" ? parseFloat(req.body.importoClausola) : null;
   const anniContrattoProposti = parseInt(req.body.anniContrattoProposti, 10);
-  const categoriaProposta     = (req.body.categoriaProposta || "").trim();
+  let categoriaProposta       = (req.body.categoriaProposta || "").trim();
 
   if (!fantaTeamRiceventeId || !giocatoreId || isNaN(importoOfferta) || importoOfferta <= 0) {
     return res.status(400).json({ error: "Parametri mancanti o non validi." });
@@ -268,45 +285,52 @@ async function creaOfferta(req, res) {
   const maxFuoriRosa = parseInt(_params.rosa_max_fuorirosa || "5",  10);
   const maxU21       = parseInt(_params.rosa_max_under21   || "2",  10);
 
-  const inRosaCount = rosaAcquirente.filter(r => r.categoria === "InRosa").length;
-  if (categoriaProposta === "InRosa" && inRosaCount >= maxTotale) {
-    return res.status(400).json({ error: `Rosa piena: ${inRosaCount}/${maxTotale} giocatori in rosa. Libera uno slot prima di fare nuove offerte.` });
-  }
-  if (categoriaProposta === "FuoriRosa") {
-    const slotFuori = rosaAcquirente.filter(r => r.categoria === "FuoriRosa").length;
-    if (slotFuori >= maxFuoriRosa) {
-      return res.status(400).json({ error: `Slot FuoriRosa esauriti: ${slotFuori}/${maxFuoriRosa}.` });
-    }
-  }
-  if (categoriaProposta === "U21") {
-    const slotU21 = rosaAcquirente.filter(r => r.categoria === "U21").length;
-    if (slotU21 >= maxU21) {
-      return res.status(400).json({ error: `Slot U21 esauriti: ${slotU21}/${maxU21}.` });
-    }
-  }
-
   const ROLE_MAX   = { P: 3, D: 8, C: 8, A: 6 };
   const ROLE_LABEL = { P: 'Portieri', D: 'Difensori', C: 'Centrocampisti', A: 'Attaccanti' };
 
-  if (categoriaProposta === "InRosa" && targetGiocatore) {
-    const ruolo       = targetGiocatore.ruolo;
+  const inRosaCount    = rosaAcquirente.filter(r => r.categoria === "InRosa").length;
+  const fuoriRosaCount = rosaAcquirente.filter(r => r.categoria === "FuoriRosa").length;
+  const u21Count       = rosaAcquirente.filter(r => r.categoria === "U21").length;
+  const eta            = targetGiocatore?.eta;
+
+  if (categoriaProposta === "InRosa") {
+    const ruolo       = targetGiocatore?.ruolo;
     const maxPerRuolo = ROLE_MAX[ruolo];
-    if (maxPerRuolo !== undefined) {
-      const countRuolo = rosaAcquirente.filter(r => r.categoria === "InRosa" && r.giocatore?.ruolo === ruolo).length;
-      if (countRuolo >= maxPerRuolo) {
-        return res.status(400).json({ error: `Slot ${ROLE_LABEL[ruolo] || ruolo} esauriti (${countRuolo}/${maxPerRuolo}).` });
+    const countRuolo  = maxPerRuolo !== undefined
+      ? rosaAcquirente.filter(r => r.categoria === "InRosa" && r.giocatore?.ruolo === ruolo).length
+      : 0;
+
+    const inRosaFull = inRosaCount >= maxTotale;
+    const roleFull   = maxPerRuolo !== undefined && countRuolo >= maxPerRuolo;
+
+    if (inRosaFull || roleFull) {
+      // Fallback automatico: cerca posto FuoriRosa poi U21
+      if (fuoriRosaCount < maxFuoriRosa) {
+        categoriaProposta = "FuoriRosa";
+      } else if (u21Count < maxU21 && eta != null && eta <= 21) {
+        categoriaProposta = "U21";
+      } else {
+        // Rosa completamente piena (32/32): segnala al frontend di mostrare la combobox taglio
+        return res.status(400).json({
+          error:      `Rosa al completo (${inRosaCount + fuoriRosaCount + u21Count}/${maxTotale + maxFuoriRosa + maxU21} slot). Richiedi il taglio di un giocatore all'admin per liberare uno slot.`,
+          rosaColma:  true,
+        });
       }
     }
-  }
-
-  if (categoriaProposta === "U21" && targetGiocatore) {
-    const eta = targetGiocatore.eta;
+  } else if (categoriaProposta === "FuoriRosa") {
+    if (fuoriRosaCount >= maxFuoriRosa) {
+      return res.status(400).json({ error: `Slot FuoriRosa esauriti: ${fuoriRosaCount}/${maxFuoriRosa}.` });
+    }
+  } else if (categoriaProposta === "U21") {
+    if (u21Count >= maxU21) {
+      return res.status(400).json({ error: `Slot U21 esauriti: ${u21Count}/${maxU21}.` });
+    }
     if (eta == null || eta > 21) {
       return res.status(400).json({ error: `Il giocatore non è eleggibile per lo slot U21 (età: ${eta ?? '—'}).` });
     }
   }
 
-  // Verifica offerta già in corso sullo stesso giocatore
+  // Verifica offerta già in corso sullo stesso giocatore (dal lato acquirente)
   const esistente = await prisma.trattativaMercato.findFirst({
     where: { giocatoreId, fantaTeamMittenteId: myTeam.id, stato: "PENDING" },
   });
@@ -314,9 +338,27 @@ async function creaOfferta(req, res) {
     return res.status(400).json({ error: "Hai già un'offerta pendente per questo giocatore." });
   }
 
+  // Verifica che il venditore non abbia già ceduto il giocatore in una trattativa differita o pendente
+  const venditaAttiva = await prisma.trattativaMercato.findFirst({
+    where: {
+      giocatoreId,
+      fantaTeamRiceventeId,
+      stato: { in: ["PENDING", "COMPLETED_DEFERRED"] },
+    },
+  });
+  if (venditaAttiva) {
+    return res.status(400).json({
+      error: "Il giocatore è già coinvolto in una trattativa attiva o in un trasferimento differito da parte del venditore.",
+    });
+  }
+
   // Scadenza: N giorni da parametro
   const scadenzaGiorni = parseInt(_params.mercato_p2p_scadenza_giorni || "7", 10);
   const scadenzaAt = new Date(Date.now() + scadenzaGiorni * 24 * 60 * 60 * 1000);
+
+  // Converte "MM-YYYY" in Date (primo giorno del mese UTC) per il campo DateTime di Prisma
+  const [_ddM, _ddY] = dataDecorrenza.split("-").map(Number);
+  const dataDecorrenzaDate = new Date(Date.UTC(_ddY, _ddM - 1, 1));
 
   const trattativa = await prisma.trattativaMercato.create({
     data: {
@@ -325,7 +367,7 @@ async function creaOfferta(req, res) {
       fantaTeamRiceventeId,
       importoOfferta,
       valoreRiferimento:    valoreRif,
-      dataDecorrenza,
+      dataDecorrenza:       dataDecorrenzaDate,
       tipoContratto,
       clausola:             clausola || null,
       importoClausola:      importoClausola ?? null,
@@ -386,7 +428,7 @@ async function creaOfferta(req, res) {
     adminId: req.user.id,
   });
 
-  return res.status(201).json({ ok: true, trattativaId: trattativa.id });
+  return res.status(201).json({ ok: true, trattativaId: trattativa.id, categoriaAssegnata: categoriaProposta });
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -718,6 +760,23 @@ async function rispondiOfferta(req, res) {
   }
   if (trattativa.stato !== "PENDING") {
     return res.status(400).json({ error: `La trattativa è già in stato ${trattativa.stato}.` });
+  }
+
+  // ── ACCETTAZIONE: verifica che il venditore non abbia già ceduto il giocatore altrove ─
+  if (azione === "ACCEPT") {
+    const altreVenditeAttive = await prisma.trattativaMercato.findFirst({
+      where: {
+        id:                  { not: id },
+        giocatoreId:         trattativa.giocatoreId,
+        fantaTeamRiceventeId: trattativa.fantaTeamRiceventeId,
+        stato:               { in: ["PENDING", "COMPLETED_DEFERRED"] },
+      },
+    });
+    if (altreVenditeAttive) {
+      return res.status(400).json({
+        error: "Impossibile accettare: il giocatore è già coinvolto in un'altra trattativa attiva o in un trasferimento differito.",
+      });
+    }
   }
 
   // ── RIFIUTO ──────────────────────────────────────────────────────────────────

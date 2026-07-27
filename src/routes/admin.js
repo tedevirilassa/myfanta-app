@@ -5,6 +5,7 @@ const { requireAuth, requireAdmin } = require("../middleware/auth.middleware");
 const ctrl = require("../controllers/admin.controller");
 const rinnoviCtrl = require("../controllers/rinnovi.controller");
 const { attivaTrattativeDifferite, showAdminDifferiti, adminModificaDifferito, adminAnnullaDifferito } = require("../controllers/mercato.controller");
+const richiestaTaglioCtrl = require("../controllers/richiesta-taglio.controller");
 
 // ── Stop impersonate (PRIMA di requireAdmin!) ────────────
 // Accessibile anche all'utente impersonato (potrebbe non essere admin):
@@ -33,6 +34,11 @@ router.post("/users/:id/impersonate", ctrl.startImpersonate);
 // ── Rinnovi (admin) ──────────────────────────────────────
 router.get("/rinnovi",            rinnoviCtrl.showAdminRinnovi);
 router.post("/rinnovi/finalizza", rinnoviCtrl.finalizzaRinnovi);
+
+// ── Richieste di taglio dai presidenti ──────────────────
+router.get ("/richieste-taglio",              richiestaTaglioCtrl.listAdmin);
+router.post("/richieste-taglio/:id/approva",  express.urlencoded({ extended: false }), richiestaTaglioCtrl.approvaRichiesta);
+router.post("/richieste-taglio/:id/rifiuta",  express.urlencoded({ extended: false }), richiestaTaglioCtrl.rifiutaRichiesta);
 
 // ── Svincoli giocatori inattivi ─────────────────────────
 router.get("/svincoli-inattivi",          ctrl.listSvincoliInattivi);
@@ -134,8 +140,9 @@ router.get ("/snapshots-finanziari/api/list",   snapCtrl.apiList);
 router.get ("/snapshots-finanziari/:id",        snapCtrl.getSnapshot);
 router.post("/snapshots-finanziari/:id/delete", snapCtrl.deleteSnapshot);
 // ── Prelazioni ───────────────────────────────────────────────────────────────
-router.get ("/prelazioni",            ctrl.listPrelazioni);
-router.post("/prelazioni/:id/decadi", ctrl.decadiPrelazione);
+router.get ("/prelazioni",                       ctrl.listPrelazioni);
+router.post("/prelazioni/:id/decadi",            ctrl.decadiPrelazione);
+router.post("/prelazioni/:id/crea-proposta",     ctrl.creaPropostaRiscatto);
 
 // ── Modifica Rose (drag & drop) ──────────────────────────────────────────────
 router.get ("/rose_mod_test",       ctrl.showRoseModTest);

@@ -230,6 +230,35 @@ async function getNotifiche(user) {
     };
   })());
 
+  // 10. Proposte riscatto (prelazione) PENDING e non scadute
+  tasks.push((async () => {
+    const pendingRiscatti = await prisma.propostaRiscatto.count({
+      where: { userId, status: 'PENDING', scadenzaAt: { gt: oggi } },
+    }).catch(() => 0);
+    if (pendingRiscatti === 0) return { key: 'proposte_riscatto', label: '', count: 0, href: '/fanta/proposte-riscatto' };
+    return {
+      key:   'proposte_riscatto',
+      label: `🔄 Scegli durata e posizione per ${pendingRiscatti} riscatt${pendingRiscatti === 1 ? 'o' : 'i'}`,
+      count: pendingRiscatti,
+      href:  '/fanta/proposte-riscatto',
+    };
+  })());
+
+  // 11. Proposte riscatto in scadenza entro 24h (non ancora scadute)
+  tasks.push((async () => {
+    const tra24h = new Date(oggi.getTime() + 24 * 60 * 60 * 1000);
+    const scadono = await prisma.propostaRiscatto.count({
+      where: { userId, status: 'PENDING', scadenzaAt: { gt: oggi, lte: tra24h } },
+    }).catch(() => 0);
+    if (scadono === 0) return { key: 'proposte_riscatto_scadenza', label: '', count: 0, href: '/fanta/proposte-riscatto' };
+    return {
+      key:   'proposte_riscatto_scadenza',
+      label: `⏰ ${scadono} riscatt${scadono === 1 ? 'o' : 'i'} scad${scadono === 1 ? 'e' : 'ono'} entro 24h`,
+      count: scadono,
+      href:  '/fanta/proposte-riscatto',
+    };
+  })());
+
   if (teamId) {
     const { astaGiorno, oraChiusura } = cal;
 
