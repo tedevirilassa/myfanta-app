@@ -5,7 +5,7 @@
   <style>
     .cal-grid {
       display: grid; gap: 18px;
-      grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr));
     }
     .cal-card {
       background: var(--white); border-radius: 10px;
@@ -31,7 +31,7 @@
     }
     .cal-status {
       display: inline-block; padding: 3px 10px;
-      border-radius: 12px; font-size: .72rem; font-weight: 700;
+      border-radius: 12px; font-size: .78rem; font-weight: 700;
       text-transform: uppercase; letter-spacing: .3px;
     }
     .cal-status.open { background: #dcfce7; color: #166534; }
@@ -44,13 +44,13 @@
       display: flex; flex-direction: column; gap: 3px;
     }
     .cal-date-field label {
-      font-size: .68rem; font-weight: 700; text-transform: uppercase;
+      font-size: .75rem; font-weight: 700; text-transform: uppercase;
       letter-spacing: .4px; color: var(--gray-400);
     }
     .cal-date-field input {
-      padding: 7px 10px; border: 1.5px solid var(--gray-200);
+      padding: 8px 10px; border: 1.5px solid var(--gray-200);
       border-radius: 7px; font-size: .85rem; background: #fafdfa;
-      width: 110px; outline: none;
+      width: 100%; max-width: 120px; outline: none;
     }
     .cal-date-field input:focus {
       border-color: var(--green-mid);
@@ -62,7 +62,7 @@
       border-top: 1px solid var(--gray-200);
     }
     .btn-trigger {
-      padding: 7px 14px; font-size: .8rem; font-weight: 700;
+      padding: 10px 14px; font-size: .88rem; font-weight: 700; min-height: 44px;
       background: var(--green-mid); color: #fff;
       border: none; border-radius: 7px; cursor: pointer;
       text-decoration: none; display: inline-flex; align-items: center; gap: 4px;
@@ -73,7 +73,7 @@
     .btn-trigger.danger { background: #dc2626; }
     .btn-trigger.danger:hover { background: #b91c1c; }
     .btn-save-dates {
-      padding: 6px 12px; font-size: .78rem; font-weight: 700;
+      padding: 10px 14px; font-size: .82rem; font-weight: 700; min-height: 44px;
       background: var(--gray-100); color: var(--gray-700);
       border: 1.5px solid var(--gray-200); border-radius: 7px; cursor: pointer;
     }
@@ -85,16 +85,16 @@
       box-shadow: 0 2px 10px rgba(92,15,15,.07);
     }
     .timeline-title {
-      font-size: .7rem; font-weight: 800; text-transform: uppercase;
+      font-size: .78rem; font-weight: 800; text-transform: uppercase;
       letter-spacing: .8px; color: var(--gray-400); margin-bottom: 14px;
     }
     .timeline-months {
-      display: flex; gap: 0; border-radius: 8px; overflow: hidden;
-      height: 36px;
+      display: flex; gap: 0; border-radius: 8px; overflow-x: auto;
+      height: 36px; min-width: 0;
     }
     .timeline-month {
-      flex: 1; display: flex; align-items: center; justify-content: center;
-      font-size: .68rem; font-weight: 700; color: var(--gray-500);
+      flex: 1; min-width: 32px; display: flex; align-items: center; justify-content: center;
+      font-size: .72rem; font-weight: 700; color: var(--gray-500);
       background: var(--gray-100);
       border-right: 1px solid var(--gray-200);
       position: relative;

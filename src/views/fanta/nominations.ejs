@@ -61,7 +61,7 @@
     .olr-meta { font-size:.74rem; color:var(--gray-400); margin-top:2px; }
     .olr-input { flex-shrink:0; }
     .olr-input input[type=number] {
-      width:115px; padding:7px 10px; border:1.5px solid var(--gray-200); border-radius:7px;
+      width:min(115px, 100%); padding:9px 10px; border:1.5px solid var(--gray-200); border-radius:7px;
       font-size:.88rem; outline:none; box-sizing:border-box;
     }
     .olr-input input[type=number]:focus { border-color:var(--green-mid); box-shadow:0 0 0 3px rgba(140,26,26,.15); }
@@ -104,14 +104,14 @@
     .nom-card.cancelled { opacity:.55; border-left-color:#e74c3c !important; background:#fff5f5 !important; }
     .btn-annulla {
       background:none; border:1.5px solid #fca5a5; color:#b91c1c;
-      border-radius:6px; padding:2px 7px; font-size:.72rem; cursor:pointer;
-      font-weight:700; line-height:1.4; transition:background .15s;
+      border-radius:6px; padding:8px 12px; font-size:.82rem; cursor:pointer;
+      font-weight:700; line-height:1.4; transition:background .15s; min-height:44px;
     }
     .btn-annulla:hover { background:#fdecea; }
     .btn-annulla-offerta {
       background:none; border:1.5px solid #fca5a5; color:#b91c1c;
-      border-radius:6px; padding:2px 7px; font-size:.68rem; cursor:pointer;
-      font-weight:700; line-height:1.4; transition:background .15s; white-space:nowrap;
+      border-radius:6px; padding:8px 12px; font-size:.82rem; cursor:pointer;
+      font-weight:700; line-height:1.4; transition:background .15s; white-space:nowrap; min-height:44px;
     }
     .btn-annulla-offerta:hover { background:#fdecea; }
     /* ── reveal / ranking ── */
