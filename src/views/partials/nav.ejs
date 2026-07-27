@@ -7,6 +7,7 @@
     color: rgba(255,255,255,.82); text-decoration: none;
     font-size: .875rem; font-weight: 500;
     border-left: 3px solid transparent;
+    flex-shrink: 0;
     transition: background .15s, color .15s, border-left-color .15s;
   }
   .sidebar-link:hover {
@@ -48,6 +49,19 @@
     padding: 0 4px; flex-shrink: 0;
   }
   .sidebar-notif-badge.info { background: var(--green-mid); }
+  /* Label testuale della notifica: flex item esplicito per wrapping corretto */
+  .notif-label {
+    flex: 1; min-width: 0; word-break: break-word; line-height: 1.35;
+  }
+  /* Links con badge: badge ancorato in alto, separatore visibile tra item */
+  .sidebar-link:has(.sidebar-notif-badge) {
+    align-items: flex-start;
+    padding-bottom: 10px;
+    border-bottom: 1px solid rgba(255,255,255,.13);
+  }
+  .sidebar-link:has(.sidebar-notif-badge) .sidebar-notif-badge {
+    margin-top: 2px;
+  }
 
   /* User block pushed to bottom */
   .sidebar-user {
@@ -163,7 +177,7 @@
   <div class="sidebar-sep">Notifiche</div>
   <% notifItems.forEach(function(it) { %>
   <a href="<%= it.href %>" class="sidebar-link">
-    <%= it.label %>
+    <span class="notif-label"><%= it.label %></span>
     <span class="sidebar-notif-badge <%= it.info ? 'info' : '' %>">
       <%= it.count > 99 ? '99+' : it.count %>
     </span>
