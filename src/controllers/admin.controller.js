@@ -1712,7 +1712,7 @@ async function showAdminDashboard(req, res) {
 
     // Stesso pattern di allTeams già usato sopra (query da FantaTeam, non da User)
     const totalePresidenti = await prisma.fantaTeam.count({
-      where: { user: { isActive: true, role: { not: 'ADMIN' } } },
+      where: { user: { isActive: true } },
     });
 
     res.render('admin/dashboard', {
@@ -2014,21 +2014,6 @@ async function approveSvincoliInattivi(req, res) {
           },
           adminId: req.user.id,
         });
-        // Log su SF per renderlo visibile in /fanta/movimenti
-        if (sf) {
-          await logAction({
-            azione: "UPDATE", entita: "situazione_finanziaria", entitaId: sf.id,
-            dettaglio: {
-              tipo:               "fine-stagione-svincolo",
-              motivo:             "inattivo",
-              giocatoreNome:      c.giocatore.nome,
-              quotazioneAccredito: rimborso,
-              pre:  { crediti: creditiPrima,  stipendi: null, valoreRose: null },
-              post: { crediti: creditiDopo,    stipendi: null, valoreRose: null },
-            },
-            adminId: req.user.id,
-          });
-        }
         // Storno stipendio anticipato (Step 2B) se il contratto era pluriennale e il salary era giÃ  stato addebitato
         if (sf) {
           const movStipendio = await tx.movimentoFinanziario.findFirst({

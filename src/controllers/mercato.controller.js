@@ -281,9 +281,10 @@ async function creaOfferta(req, res) {
       select: { ruolo: true, eta: true },
     }),
   ]);
-  const maxTotale    = parseInt(_params.rosa_max_giocatori || "25", 10);
+  const maxInRosa    = parseInt(_params.rosa_max_giocatori || "25", 10);
   const maxFuoriRosa = parseInt(_params.rosa_max_fuorirosa || "5",  10);
   const maxU21       = parseInt(_params.rosa_max_under21   || "2",  10);
+  const maxTotale    = maxInRosa + maxFuoriRosa + maxU21;
 
   const ROLE_MAX   = { P: 3, D: 8, C: 8, A: 6 };
   const ROLE_LABEL = { P: 'Portieri', D: 'Difensori', C: 'Centrocampisti', A: 'Attaccanti' };
@@ -300,28 +301,40 @@ async function creaOfferta(req, res) {
       ? rosaAcquirente.filter(r => r.categoria === "InRosa" && r.giocatore?.ruolo === ruolo).length
       : 0;
 
-    const inRosaFull = inRosaCount >= maxTotale;
-    const roleFull   = maxPerRuolo !== undefined && countRuolo >= maxPerRuolo;
+    const totalePlayers = inRosaCount + fuoriRosaCount + u21Count;
+    const totalFull     = totalePlayers >= maxTotale;
+    const roleFull      = maxPerRuolo !== undefined && countRuolo >= maxPerRuolo;
 
-    if (inRosaFull || roleFull) {
-      // Fallback automatico: cerca posto FuoriRosa poi U21
+    if (totalFull) {
+      return res.status(400).json({
+        error:     `Rosa al completo (${totalePlayers}/${maxTotale} slot). Richiedi il taglio di un giocatore all'admin per liberare uno slot.`,
+        rosaColma: true,
+      });
+    }
+    if (roleFull) {
+      // Ruolo pieno ma rosa non al completo: fallback automatico FuoriRosa poi U21
       if (fuoriRosaCount < maxFuoriRosa) {
         categoriaProposta = "FuoriRosa";
       } else if (u21Count < maxU21 && eta != null && eta <= 21) {
         categoriaProposta = "U21";
       } else {
-        // Rosa completamente piena (32/32): segnala al frontend di mostrare la combobox taglio
         return res.status(400).json({
-          error:      `Rosa al completo (${inRosaCount + fuoriRosaCount + u21Count}/${maxTotale + maxFuoriRosa + maxU21} slot). Richiedi il taglio di un giocatore all'admin per liberare uno slot.`,
-          rosaColma:  true,
+          error:     `Slot per il ruolo esauriti e nessun posto disponibile in FuoriRosa o U21.`,
+          rosaColma: true,
         });
       }
     }
   } else if (categoriaProposta === "FuoriRosa") {
+    if ((inRosaCount + fuoriRosaCount + u21Count) >= maxTotale) {
+      return res.status(400).json({ error: `Rosa al completo (${inRosaCount + fuoriRosaCount + u21Count}/${maxTotale} slot).`, rosaColma: true });
+    }
     if (fuoriRosaCount >= maxFuoriRosa) {
       return res.status(400).json({ error: `Slot FuoriRosa esauriti: ${fuoriRosaCount}/${maxFuoriRosa}.` });
     }
   } else if (categoriaProposta === "U21") {
+    if ((inRosaCount + fuoriRosaCount + u21Count) >= maxTotale) {
+      return res.status(400).json({ error: `Rosa al completo (${inRosaCount + fuoriRosaCount + u21Count}/${maxTotale} slot).`, rosaColma: true });
+    }
     if (u21Count >= maxU21) {
       return res.status(400).json({ error: `Slot U21 esauriti: ${u21Count}/${maxU21}.` });
     }

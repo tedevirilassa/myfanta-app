@@ -3,6 +3,7 @@
 
 const prisma = require('../lib/prisma');
 const { logAction } = require('../services/log.service');
+const { createNotificaBanner } = require('../services/notifiche.service');
 const { isOfferWindowOpen, getAuctionDayForOffers } = require('../utils/nomination');
 const parametriService = require('../services/parametri.service');
 
@@ -85,7 +86,7 @@ async function createOfferta(req, res) {
       },
     });
 
-    // Email a tutti gli altri presidenti: "X ha inviato le sue offerte" (fire-and-forget)
+    // Notifica banner + email a tutti gli altri presidenti (fire-and-forget)
     try {
       const { sendNotifEmailToMany } = require('../services/email.service');
       const nomTag = req.user.nickname || req.user.email.split('@')[0];
@@ -93,9 +94,11 @@ async function createOfferta(req, res) {
         where:  { isActive: true, id: { not: userId }, fantaTeam: { isNot: null } },
         select: { id: true },
       });
-      // Invia solo una volta per asta (controlla se è la prima offerta di questo presidente)
       const altreOfferte = await prisma.offertaAsta.count({ where: { userId, auctionDate, id: { not: offerta.id } } });
       if (altreOfferte === 0) {
+        await Promise.all(altriPresidenti.map(u =>
+          createNotificaBanner(u.id, `${nomTag} ha offerto`, '/fanta/lista-giocatori')
+        ));
         sendNotifEmailToMany(
           altriPresidenti.map(u => u.id),
           `📬 ${nomTag} ha inviato le sue offerte per l'asta`,
@@ -239,6 +242,18 @@ async function createOffertaBatch(req, res) {
       adminId:   userId,
       dettaglio: { count: created.length, giocatoreIds: gIds, auctionDate },
     });
+
+    // Notifica banner a tutti gli altri presidenti (fire-and-forget)
+    try {
+      const nomTag = req.user.nickname || req.user.email.split('@')[0];
+      const altriPresidenti = await prisma.user.findMany({
+        where:  { isActive: true, id: { not: userId }, fantaTeam: { isNot: null } },
+        select: { id: true },
+      });
+      await Promise.all(altriPresidenti.map(u =>
+        createNotificaBanner(u.id, `${nomTag} ha offerto`, '/fanta/lista-giocatori')
+      ));
+    } catch { /* fire-and-forget */ }
 
     return res.json({ ok: true, count: created.length });
   } catch (err) {
