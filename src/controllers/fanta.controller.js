@@ -749,6 +749,7 @@ function _mvTipoOp(det, src) {
   if (det.tipo === "reset-manuale-admin")            return "AGGIUSTAMENTO";
   if (det.tipo === "movimento-finanziario") {
     if ((det.causale || "").startsWith("STORNO")) return "STORNO";
+    if (det.causale === "SVINCOLO_RIMBORSO" || det.causale === "SVINCOLO_RIMBORSO_CLAUSOLA") return "SVINCOLO";
     return "STIPENDIO";
   }
   return "ALTRO";
@@ -855,6 +856,13 @@ function _mvDescrizione(det, contratto, src, giocatoreMap = new Map()) {
     if (causale === "AGGIUSTAMENTO_MANUALE" && ctx.tipo === "fix-stipendio-asta-oggi") {
       const delta = Number(ctx.delta || 0).toFixed(2);
       return `Correzione stipendio asta: ${nome} (+${delta} M rimborsato)`;
+    }
+    if (causale === "SVINCOLO_RIMBORSO" || causale === "SVINCOLO_RIMBORSO_CLAUSOLA") {
+      const mot = ctx.motivo === "inattivo" ? "non più in Serie A"
+                : ctx.motivo === "rinnovo-bocciato" ? "bocciato"
+                : "scaduto";
+      const qt = ctx.quotazione != null ? ` +Q${Number(ctx.quotazione).toFixed(2)}` : "";
+      return `Svincolo (${mot}): ${nome}${qt}`;
     }
     return `Movimento finanziario: ${causale}`;
   }
@@ -1863,8 +1871,10 @@ async function showStatistiche(req, res) {
 
 // ── GET /fanta/archivio-mercato ───────────────────────────────────────────────
 async function showArchivioMercato(req, res) {
-  const filterTeamId = req.query.team ? parseInt(req.query.team, 10) : null;
+  const filterTeamId    = req.query.team      ? parseInt(req.query.team, 10) : null;
+  const filterSettimana = req.query.settimana === '1';
   try {
+    const dal7 = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
     const [fantaTeams, trattative] = await Promise.all([
       prisma.fantaTeam.findMany({
         orderBy: { nome: 'asc' },
@@ -1873,6 +1883,7 @@ async function showArchivioMercato(req, res) {
       prisma.trattativaMercato.findMany({
         where: {
           stato: { in: ['COMPLETED', 'COMPLETED_DEFERRED'] },
+          ...(filterSettimana ? { updatedAt: { gte: dal7 } } : {}),
           ...(filterTeamId ? {
             OR: [
               { fantaTeamMittenteId:  filterTeamId },
@@ -1889,10 +1900,10 @@ async function showArchivioMercato(req, res) {
       }),
     ]);
 
-    res.render('fanta/archivio-mercato', { trattative, fantaTeams, filterTeamId, currentUser: req.user });
+    res.render('fanta/archivio-mercato', { trattative, fantaTeams, filterTeamId, filterSettimana, currentUser: req.user });
   } catch (err) {
     console.error('showArchivioMercato error:', err.message);
-    res.render('fanta/archivio-mercato', { trattative: [], fantaTeams: [], filterTeamId, currentUser: req.user });
+    res.render('fanta/archivio-mercato', { trattative: [], fantaTeams: [], filterTeamId, filterSettimana: false, currentUser: req.user });
   }
 }
 

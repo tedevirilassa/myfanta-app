@@ -82,8 +82,15 @@
 
     <!-- Filtro -->
     <div class="filter-bar">
+      <% if (filterSettimana) { %>
+      <span style="display:inline-flex;align-items:center;gap:6px;background:#fef9c3;border:1.5px solid #fde68a;border-radius:20px;padding:4px 12px;font-size:.8rem;font-weight:700;color:#854d0e;">
+        🗓 Ultimi 7 giorni
+        <a href="/fanta/archivio-mercato<%= filterTeamId ? '?team=' + filterTeamId : '' %>" style="color:#854d0e;text-decoration:none;font-size:.9rem;">✕</a>
+      </span>
+      <% } %>
       <label for="sel-team">Filtra per fantateam:</label>
       <form method="get" action="/fanta/archivio-mercato" style="display:flex;align-items:center;gap:10px;">
+        <% if (filterSettimana) { %><input type="hidden" name="settimana" value="1"><% } %>
         <select id="sel-team" name="team" onchange="this.form.submit()">
           <option value="">— Tutti i team —</option>
           <% fantaTeams.forEach(function(ft) { %>
@@ -91,7 +98,7 @@
           <% }); %>
         </select>
         <% if (filterTeamId) { %>
-        <a href="/fanta/archivio-mercato" style="font-size:.8rem;color:var(--gray-400);text-decoration:none;">✕ rimuovi filtro</a>
+        <a href="/fanta/archivio-mercato<%= filterSettimana ? '?settimana=1' : '' %>" style="font-size:.8rem;color:var(--gray-400);text-decoration:none;">✕ rimuovi filtro</a>
         <% } %>
       </form>
     </div>

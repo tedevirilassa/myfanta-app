@@ -97,10 +97,9 @@ async function processExpiredProposte(adminUserId = 1) {
             },
           });
 
-          await tx.rosaGiocatore.upsert({
-            where:  { fantaTeamId_giocatoreId: { fantaTeamId, giocatoreId } },
-            update: { categoria: 'FuoriRosa' },
-            create: { fantaTeamId, giocatoreId, categoria: 'FuoriRosa', stagione: _stagione() },
+          await tx.rosaGiocatore.deleteMany({ where: { giocatoreId } });
+          await tx.rosaGiocatore.create({
+            data: { fantaTeamId, giocatoreId, categoria: 'FuoriRosa', stagione: _stagione() },
           });
 
           await tx.propostaContrattoAsta.update({
@@ -157,14 +156,17 @@ async function showProposte(req, res) {
       const inRosa     = rosaRecords.filter(r => r.categoria === 'InRosa').length;
       const fuoriRosa  = rosaRecords.filter(r => r.categoria === 'FuoriRosa').length;
       const u21        = rosaRecords.filter(r => r.categoria === 'U21').length;
+      const maxFuoriRosaInfo = parseInt(params.rosa_max_fuorirosa || '5', 10);
+      const maxU21Info       = parseInt(params.rosa_max_under21  || '2', 10);
+      const maxInRosaInfo    = parseInt(params.rosa_max_giocatori || '25', 10);
       rosaInfo = {
-        totale:    inRosa,
-        maxTotale: parseInt(params.rosa_max_giocatori || '25', 10),
+        totale:      inRosa + fuoriRosa + u21,
+        maxTotale:   maxInRosaInfo + maxFuoriRosaInfo + maxU21Info,
         inRosa,
         fuoriRosa,
-        maxFuoriRosa: parseInt(params.rosa_max_fuorirosa || '5', 10),
+        maxFuoriRosa: maxFuoriRosaInfo,
         u21,
-        maxU21:       parseInt(params.rosa_max_under21  || '2', 10),
+        maxU21:       maxU21Info,
       };
     }
 
@@ -196,7 +198,8 @@ async function confermaProposta(req, res) {
     const durataMax = parseInt(params.contratto_durata_max || '3', 10);
     const maxFuoriRosa = parseInt(params.rosa_max_fuorirosa || '5', 10);
     const maxU21       = parseInt(params.rosa_max_under21   || '2', 10);
-    const maxTotale    = parseInt(params.rosa_max_giocatori || '25', 10);
+    const maxInRosa    = parseInt(params.rosa_max_giocatori || '25', 10);
+    const maxTotale    = maxInRosa + maxFuoriRosa + maxU21;
 
     const proposta = await prisma.propostaContrattoAsta.findUnique({
       where:   { id },
@@ -229,7 +232,7 @@ async function confermaProposta(req, res) {
     const fuoriRosa   = rosaRecords.filter(r => r.categoria === 'FuoriRosa').length;
     const u21         = rosaRecords.filter(r => r.categoria === 'U21').length;
     const inRosa      = rosaRecords.filter(r => r.categoria === 'InRosa').length;
-    const totale      = inRosa;
+    const totale      = inRosa + fuoriRosa + u21;
 
     if (totale >= maxTotale) {
       return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent(`Rosa piena (${totale}/${maxTotale}). Impossibile accettare.`));
@@ -295,11 +298,10 @@ async function confermaProposta(req, res) {
         },
       });
 
-      // 3. RosaGiocatore
-      await tx.rosaGiocatore.upsert({
-        where:  { fantaTeamId_giocatoreId: { fantaTeamId, giocatoreId } },
-        update: { categoria },
-        create: { fantaTeamId, giocatoreId, categoria, stagione: _stagione() },
+      // 3. RosaGiocatore: rimuovi da qualsiasi team precedente, poi inserisci nel nuovo
+      await tx.rosaGiocatore.deleteMany({ where: { giocatoreId } });
+      await tx.rosaGiocatore.create({
+        data: { fantaTeamId, giocatoreId, categoria, stagione: _stagione() },
       });
 
       // 4. Aggiorna proposta

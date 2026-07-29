@@ -106,7 +106,7 @@ async function _run() {
       </table>
 
       <p>
-        <a href="${appUrl}/fanta/mercato"
+        <a href="${appUrl}/fanta/archivio-mercato?settimana=1"
            style="display:inline-block;padding:11px 24px;background:#1a3a2a;color:#fff;
                   border-radius:8px;text-decoration:none;font-weight:700;">
           🔄 Vai al Mercato
@@ -128,7 +128,7 @@ async function _run() {
       await createNotificaBanner(
         id,
         `${n} trattativ${n === 1 ? 'a' : 'e'} P2P conclus${n === 1 ? 'a' : 'e'} questa settimana`,
-        '/fanta/mercato',
+        '/fanta/archivio-mercato?settimana=1',
       );
     }
 
