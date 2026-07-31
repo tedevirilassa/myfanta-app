@@ -33,6 +33,10 @@ const server = app.listen(PORT, () => {
   // Riepilogo mercato P2P: email + banner ogni lunedì alle 08:00.
   const { scheduleRiepilogoMercatoP2P } = require('./jobs/riepilogo-mercato-p2p.job');
   scheduleRiepilogoMercatoP2P();
+
+  // Snapshot assenza nomination: snapshot automatico se nessuna nomination nelle ultime 2 settimane.
+  const { scheduleSnapshotAssenzaNomination } = require('./jobs/snapshot-assenza-nomination.job');
+  scheduleSnapshotAssenzaNomination();
 });
 
 server.on("close", () => console.log(`⚠️  [pid=${process.pid}] server CLOSED`));

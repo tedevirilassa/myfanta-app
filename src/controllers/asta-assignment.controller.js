@@ -5,6 +5,7 @@ const prisma               = require('../lib/prisma');
 const parametriService     = require('../services/parametri.service');
 const { logAction, sfRollbackSQL } = require('../services/log.service');
 const { computeAssignments } = require('../services/asta-assignment.service');
+const snapshotSvc          = require('../services/snapshot-finanze.service');
 
 // ── Helper: ultima quotazione TM per un giocatore (dalla tabella quotazioni) ─────
 // Usato invece di giocatore.valore per evitare che valori manuali o placeholder
@@ -592,6 +593,21 @@ async function applyAssegna(req, res) {
         );
       }
     } catch { /* fire-and-forget */ }
+
+    // Snapshot automatico post-asta (fire-and-forget)
+    try {
+      const params   = await parametriService.getAll();
+      const stagione = params.stagione_corrente || String(new Date().getFullYear());
+      const dataStr  = auctionDate.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' });
+      await snapshotSvc.creaSnapshot({
+        stagione,
+        trigger: 'fine_asta',
+        label:   `Post-asta ${dataStr}`,
+        adminId: req.user.id,
+      });
+    } catch (snapErr) {
+      console.error('[snapshot] Errore post-asta:', snapErr.message);
+    }
 
     const msg = `Proposte create: ${applicati}. I presidenti hanno 7 giorni per scegliere durata e posizione in rosa.` +
       (errors.length > 0 ? ` Errori: ${errors.join('; ')}` : '');

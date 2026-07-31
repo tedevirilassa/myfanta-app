@@ -1471,6 +1471,9 @@ async function showPlusvalenze(req, res) {
     p2p: { entrate: 0, uscite: 0, netto: 0, dettagli: [] },
     svincoli: { entrate: 0, netto: 0, dettagli: [] },
     pmNetto: 0, chartJson: '{}',
+    rivalutazioneRanking: [],
+    topAffariP2P: [], topSopravvalutazioniP2P: [],
+    topAffariAsta: [], topSopravvalutazioniAsta: [],
     error: 'Errore nel caricamento: ' + err.message,
   });
 
@@ -1658,6 +1661,117 @@ async function showPlusvalenze(req, res) {
     }
     const pmNetto = r2(p2pEntrate - p2pUscite + svincoliEntrate);
 
+    // ── Statistiche comparative lega (A, B, C) ───────────────────────────────
+    let rivalutazioneRanking = [], topAffariP2P = [], topSopravvalutazioniP2P = [];
+    let topAffariAsta = [], topSopravvalutazioniAsta = [];
+    try {
+      const [contrattiTuttiTeam, trattatativeP2P, movimentiAstaStagione] = await Promise.all([
+        prisma.contratto.findMany({
+          where: { valido: true, tipo: 'Acquisto', prezzoAcquisto: { not: null } },
+          select: {
+            prezzoAcquisto: true, fantaTeamId: true,
+            fantaTeam: { select: { nome: true } },
+            giocatore: { select: { valore: true } },
+          },
+        }),
+        prisma.trattativaMercato.findMany({
+          where: { stato: 'COMPLETED' },
+          select: {
+            importoOfferta: true, valoreRiferimento: true, createdAt: true,
+            fantaTeamMittente: { select: { id: true, nome: true } },
+            fantaTeamRicevente: { select: { id: true, nome: true } },
+            giocatore: { select: { nome: true, ruolo: true } },
+          },
+          orderBy: { createdAt: 'desc' },
+        }),
+        prisma.movimentoFinanziario.findMany({
+          where: { causale: 'ACQUISTO_ASTA', createdAt: { gte: inizioStagione } },
+          select: { contesto: true },
+        }),
+      ]);
+
+      // A: Rivalutazione Latente per team
+      const rivalutazioneMap = {};
+      for (const c of contrattiTuttiTeam) {
+        const val = c.giocatore?.valore != null ? Number(c.giocatore.valore) : null;
+        if (val === null) continue;
+        const id = c.fantaTeamId;
+        if (!rivalutazioneMap[id]) rivalutazioneMap[id] = { nome: c.fantaTeam.nome, totale: 0, count: 0 };
+        rivalutazioneMap[id].totale += val - Number(c.prezzoAcquisto);
+        rivalutazioneMap[id].count++;
+      }
+      rivalutazioneRanking = Object.entries(rivalutazioneMap)
+        .map(([id, d]) => ({ id: Number(id), nome: d.nome, totale: r2(d.totale), count: d.count, isMyTeam: Number(id) === team.id }))
+        .sort((a, b) => b.totale - a.totale);
+
+      // B: Efficienza P2P vs TM storico (solo trattative con valoreRiferimento > 0)
+      const trattatativeConDelta = trattatativeP2P
+        .filter(t => t.valoreRiferimento != null && Number(t.valoreRiferimento) > 0)
+        .map(t => ({
+          giocatoreNome: t.giocatore.nome,
+          ruolo: t.giocatore.ruolo,
+          acquirente: t.fantaTeamMittente?.nome || '—',
+          venditore: t.fantaTeamRicevente?.nome || '—',
+          importoOfferta: Number(t.importoOfferta),
+          valoreRiferimento: Number(t.valoreRiferimento),
+          delta: r2(Number(t.importoOfferta) - Number(t.valoreRiferimento)),
+          data: t.createdAt,
+        }));
+      topAffariP2P = [...trattatativeConDelta].sort((a, b) => a.delta - b.delta).slice(0, 5);
+      topSopravvalutazioniP2P = [...trattatativeConDelta].sort((a, b) => b.delta - a.delta).slice(0, 5);
+
+      // C: Efficienza Asta vs TM storico
+      const contrattoIdsAsta = [...new Set(
+        movimentiAstaStagione
+          .map(m => { try { const cid = JSON.parse(m.contesto)?.contrattoId; return cid ? Number(cid) : null; } catch { return null; } })
+          .filter(Boolean)
+      )];
+
+      const contrattiAstaRaw = contrattoIdsAsta.length > 0
+        ? await prisma.contratto.findMany({
+            where: { id: { in: contrattoIdsAsta } },
+            select: {
+              id: true, giocatoreId: true, prezzoAcquisto: true, dataStipula: true,
+              fantaTeamId: true,
+              fantaTeam: { select: { nome: true } },
+              giocatore: { select: { nome: true, ruolo: true } },
+            },
+          })
+        : [];
+
+      // dataStipula è "MM-YYYY" per effetto dell'estensione Prisma — convertire a Date per la lookup
+      const contrattiAsta = await Promise.all(
+        contrattiAstaRaw.map(async (c) => {
+          if (!c.prezzoAcquisto || !c.dataStipula) return null;
+          const parts = String(c.dataStipula).split('-');
+          if (parts.length !== 2) return null;
+          const [mm, yyyy] = parts;
+          const dataRef = new Date(`${yyyy}-${mm}-01T00:00:00Z`);
+          if (isNaN(dataRef.getTime())) return null;
+          const q = await prisma.quotazione.findFirst({
+            where: { giocatoreId: c.giocatoreId, fonte: 'transfermarkt', createdAt: { lte: dataRef } },
+            orderBy: { createdAt: 'desc' },
+          });
+          if (!q) return null;
+          const valoreTMAsta = r2(Number(q.valore));
+          const delta = r2(Number(c.prezzoAcquisto) - valoreTMAsta);
+          return {
+            giocatore: c.giocatore,
+            fantaTeam: c.fantaTeam,
+            prezzoAcquisto: r2(Number(c.prezzoAcquisto)),
+            valoreTMAsta,
+            delta,
+          };
+        })
+      );
+      const _astaConDelta = contrattiAsta.filter(Boolean);
+      topAffariAsta = [..._astaConDelta].sort((a, b) => a.delta - b.delta).slice(0, 5);
+      topSopravvalutazioniAsta = [..._astaConDelta].sort((a, b) => b.delta - a.delta).slice(0, 5);
+    } catch (errLega) {
+      console.error('showPlusvalenze statistiche lega error:', errLega.message);
+      // graceful degradation: le sezioni comparative rimangono vuote
+    }
+
     // ── Chart JSON ───────────────────────────────────────────────────────────
     const chartDataObj = {
       salaryEff: {
@@ -1676,6 +1790,11 @@ async function showPlusvalenze(req, res) {
         crediti:    trendPatrimonio.map(t => t.crediti),
         valoreRose: trendPatrimonio.map(t => t.valoreRose),
       },
+      rivalutazione: {
+        labels:    rivalutazioneRanking.map(r => r.nome),
+        data:      rivalutazioneRanking.map(r => r.totale),
+        isMyTeam:  rivalutazioneRanking.map(r => r.isMyTeam),
+      },
     };
     const chartJson = JSON.stringify(chartDataObj).replace(/<\//g, '<\\/');
 
@@ -1689,6 +1808,9 @@ async function showPlusvalenze(req, res) {
       p2p: { entrate: r2(p2pEntrate), uscite: r2(p2pUscite), netto: r2(p2pEntrate - p2pUscite), dettagli: dettagliP2P },
       svincoli: { entrate: r2(svincoliEntrate), netto: r2(svincoliEntrate), dettagli: dettagliSvincoli },
       pmNetto, chartJson,
+      rivalutazioneRanking,
+      topAffariP2P, topSopravvalutazioniP2P,
+      topAffariAsta, topSopravvalutazioniAsta,
       error: null,
     });
   } catch (err) {
