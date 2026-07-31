@@ -12,6 +12,7 @@ const { scrapeSerieA, SERIE_A_TEAMS, scrapeSquadFromBrowser, createBrowser, slug
 const { spawn } = require("child_process");
 const path = require("path");
 const { modificaCreditiTeam, CAUSALI } = require("../services/finanze.service");
+const snapshotSvc = require("../services/snapshot-finanze.service");
 
 const DEFAULT_PASSWORD = "primalogin2026";
 
@@ -1044,6 +1045,16 @@ async function savePremiClassifica(req, res) {
     },
     adminId: req.user.id,
   });
+
+  try {
+    const _p = await parametriService.getAll();
+    await snapshotSvc.creaSnapshot({
+      stagione: _p.stagione_corrente || String(new Date().getFullYear()),
+      trigger:  'premi_classifica',
+      label:    'Post-premi classifica',
+      adminId:  req.user.id,
+    });
+  } catch (e) { console.error('[snapshot] Errore premi classifica:', e.message); }
 
   res.redirect("/admin/premi/classifica?success=1");
 }
@@ -4047,6 +4058,15 @@ async function savePremi(req, res) {
     },
     adminId: req.user.id,
   });
+
+  try {
+    await snapshotSvc.creaSnapshot({
+      stagione,
+      trigger: tipo.enum === 'Gennaio' ? 'premi_gennaio' : 'premi_inizio_stagione',
+      label:   `Post-${tipo.label.toLowerCase()}`,
+      adminId: req.user.id,
+    });
+  } catch (e) { console.error('[snapshot] Errore premi:', e.message); }
 
   res.redirect(`/admin/premi?tab=${tipoKey}&success=` + encodeURIComponent(`${tipo.label} erogati con successo.`));
 }

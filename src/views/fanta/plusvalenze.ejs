@@ -254,6 +254,166 @@
     <% } %>
   </div>
 
+  <%/* ── 7–9: Confronto Lega — Spending vs Valore TM ──────────────── */%>
+  <div style="margin-bottom:40px;">
+    <h2 class="section-title" style="padding:0 4px 10px; border-bottom:2px solid var(--green-mid); margin-bottom:24px; font-size:1rem;">
+      Confronto Lega — Spending vs Valore TM
+    </h2>
+
+    <%/* ── 7. Rivalutazione Latente per team ─────────────────────────── */%>
+    <div class="chart-card" style="margin-bottom:24px;">
+      <h2>Rivalutazione Latente per Team</h2>
+      <p style="font-size:.75rem; color:var(--gray-400); margin-top:-12px; margin-bottom:16px;">
+        Σ(Valore TM live − Prezzo acquisto) sui giocatori con cartellino. Il tuo team è evidenziato con bordo scuro.
+      </p>
+      <% if (rivalutazioneRanking.length === 0) { %>
+      <div class="chart-placeholder">Dati insufficienti — nessun contratto con prezzo acquisto e valore TM.</div>
+      <% } else { %>
+      <canvas id="chartRivalutazione" height="<%= Math.min(Math.max(rivalutazioneRanking.length * 36, 180), 500) %>"></canvas>
+      <% } %>
+    </div>
+
+    <%/* ── 8. Efficienza P2P vs TM storico ────────────────────────────── */%>
+    <div class="card" style="padding:24px 28px 20px; margin-bottom:24px; overflow-x:auto;">
+      <h2 class="section-title">Efficienza Mercato P2P vs Valore TM</h2>
+      <p style="font-size:.8rem; color:var(--gray-400); margin-bottom:16px; margin-top:-10px;">
+        Δ = Prezzo pagato − Valore TM al momento dell'offerta. Δ negativo = acquirente sotto il TM (affare); Δ positivo = venditore sopra il TM.
+      </p>
+      <% if (topAffariP2P.length === 0 && topSopravvalutazioniP2P.length === 0) { %>
+      <div class="chart-placeholder">Nessuna trattativa P2P completata con valore TM di riferimento disponibile.</div>
+      <% } else { %>
+      <div class="stats-grid-2col" style="margin-bottom:0;">
+
+        <div>
+          <p style="font-size:.8rem; font-weight:800; color:#166534; margin-bottom:10px;">Top 5 Acquisti Sottocosto</p>
+          <table style="min-width:100%; font-size:.8rem;">
+            <thead>
+              <tr>
+                <th>Giocatore</th><th>Acquirente</th>
+                <th style="text-align:right;">Pagato</th>
+                <th style="text-align:right;">TM ref.</th>
+                <th style="text-align:right;">Δ</th>
+              </tr>
+            </thead>
+            <tbody>
+              <% topAffariP2P.forEach(function(t) { %>
+              <tr>
+                <td><strong><%= t.giocatoreNome %></strong> <span class="ruolo-<%= t.ruolo %>" style="vertical-align:middle;"><%= t.ruolo %></span></td>
+                <td style="color:var(--gray-400); font-size:.75rem;"><%= t.acquirente %></td>
+                <td style="text-align:right;"><%= t.importoOfferta.toLocaleString('it-IT') %> cr</td>
+                <td style="text-align:right;"><%= t.valoreRiferimento.toLocaleString('it-IT') %> cr</td>
+                <td style="text-align:right;" class="<%= t.delta <= 0 ? 'delta-pos' : 'delta-neg' %>">
+                  <strong><%= t.delta >= 0 ? '+' : '' %><%= t.delta.toLocaleString('it-IT') %> cr</strong>
+                </td>
+              </tr>
+              <% }); %>
+            </tbody>
+          </table>
+        </div>
+
+        <div>
+          <p style="font-size:.8rem; font-weight:800; color:#166534; margin-bottom:10px;">Top 5 Vendite Sopra TM</p>
+          <table style="min-width:100%; font-size:.8rem;">
+            <thead>
+              <tr>
+                <th>Giocatore</th><th>Venditore</th>
+                <th style="text-align:right;">Incassato</th>
+                <th style="text-align:right;">TM ref.</th>
+                <th style="text-align:right;">Δ</th>
+              </tr>
+            </thead>
+            <tbody>
+              <% topSopravvalutazioniP2P.forEach(function(t) { %>
+              <tr>
+                <td><strong><%= t.giocatoreNome %></strong> <span class="ruolo-<%= t.ruolo %>" style="vertical-align:middle;"><%= t.ruolo %></span></td>
+                <td style="color:var(--gray-400); font-size:.75rem;"><%= t.venditore %></td>
+                <td style="text-align:right;"><%= t.importoOfferta.toLocaleString('it-IT') %> cr</td>
+                <td style="text-align:right;"><%= t.valoreRiferimento.toLocaleString('it-IT') %> cr</td>
+                <td style="text-align:right;" class="<%= t.delta >= 0 ? 'delta-pos' : 'delta-neg' %>">
+                  <strong><%= t.delta >= 0 ? '+' : '' %><%= t.delta.toLocaleString('it-IT') %> cr</strong>
+                </td>
+              </tr>
+              <% }); %>
+            </tbody>
+          </table>
+        </div>
+
+      </div>
+      <% } %>
+    </div>
+
+    <%/* ── 9. Efficienza Asta vs TM ────────────────────────────────────── */%>
+    <div class="card" style="padding:24px 28px 20px; margin-bottom:8px; overflow-x:auto;">
+      <h2 class="section-title">Efficienza Asta vs Valore TM</h2>
+      <p style="font-size:.8rem; color:var(--gray-400); margin-bottom:16px; margin-top:-10px;">
+        Confronto tra prezzo pagato all'asta e quotazione TM disponibile prima dell'asta.
+        Δ negativo = pagato meno del TM (affare); Δ positivo = sopravvalutato.
+      </p>
+      <% if (topAffariAsta.length === 0 && topSopravvalutazioniAsta.length === 0) { %>
+      <div class="chart-placeholder">Nessun acquisto d'asta con quotazione TM disponibile per questa stagione.</div>
+      <% } else { %>
+      <div class="stats-grid-2col" style="margin-bottom:0;">
+
+        <div>
+          <p style="font-size:.8rem; font-weight:800; color:#166534; margin-bottom:10px;">Top 5 Affari d'Asta</p>
+          <table style="min-width:100%; font-size:.8rem;">
+            <thead>
+              <tr>
+                <th>Giocatore</th><th>Team</th>
+                <th style="text-align:right;">Pagato</th>
+                <th style="text-align:right;">TM asta</th>
+                <th style="text-align:right;">Δ</th>
+              </tr>
+            </thead>
+            <tbody>
+              <% topAffariAsta.forEach(function(c) { %>
+              <tr>
+                <td><strong><%= c.giocatore.nome %></strong> <span class="ruolo-<%= c.giocatore.ruolo %>" style="vertical-align:middle;"><%= c.giocatore.ruolo %></span></td>
+                <td style="color:var(--gray-400); font-size:.75rem;"><%= c.fantaTeam.nome %></td>
+                <td style="text-align:right;"><%= c.prezzoAcquisto.toLocaleString('it-IT') %> cr</td>
+                <td style="text-align:right;"><%= c.valoreTMAsta.toLocaleString('it-IT') %> cr</td>
+                <td style="text-align:right;" class="<%= c.delta <= 0 ? 'delta-pos' : 'delta-neg' %>">
+                  <strong><%= c.delta >= 0 ? '+' : '' %><%= c.delta.toLocaleString('it-IT') %> cr</strong>
+                </td>
+              </tr>
+              <% }); %>
+            </tbody>
+          </table>
+        </div>
+
+        <div>
+          <p style="font-size:.8rem; font-weight:800; color:#166534; margin-bottom:10px;">Top 5 Sopravvalutazioni Asta</p>
+          <table style="min-width:100%; font-size:.8rem;">
+            <thead>
+              <tr>
+                <th>Giocatore</th><th>Team</th>
+                <th style="text-align:right;">Pagato</th>
+                <th style="text-align:right;">TM asta</th>
+                <th style="text-align:right;">Δ</th>
+              </tr>
+            </thead>
+            <tbody>
+              <% topSopravvalutazioniAsta.forEach(function(c) { %>
+              <tr>
+                <td><strong><%= c.giocatore.nome %></strong> <span class="ruolo-<%= c.giocatore.ruolo %>" style="vertical-align:middle;"><%= c.giocatore.ruolo %></span></td>
+                <td style="color:var(--gray-400); font-size:.75rem;"><%= c.fantaTeam.nome %></td>
+                <td style="text-align:right;"><%= c.prezzoAcquisto.toLocaleString('it-IT') %> cr</td>
+                <td style="text-align:right;"><%= c.valoreTMAsta.toLocaleString('it-IT') %> cr</td>
+                <td style="text-align:right;" class="<%= c.delta <= 0 ? 'delta-pos' : 'delta-neg' %>">
+                  <strong><%= c.delta >= 0 ? '+' : '' %><%= c.delta.toLocaleString('it-IT') %> cr</strong>
+                </td>
+              </tr>
+              <% }); %>
+            </tbody>
+          </table>
+        </div>
+
+      </div>
+      <% } %>
+    </div>
+
+  </div>
+
 </div>
 
 <script>
@@ -425,6 +585,51 @@
             ticks: { font: FONT_SM, callback: function (v) { return v.toLocaleString('it-IT') + ' cr'; } },
             grid: { color: 'rgba(0,0,0,.05)' },
           },
+        },
+      },
+    });
+  }
+  // ── Chart 4: Rivalutazione Latente (horizontal bar) ─────────────────────
+  var ctxRiv = document.getElementById('chartRivalutazione');
+  if (ctxRiv && _cd.rivalutazione && _cd.rivalutazione.labels.length > 0) {
+    var rivData    = _cd.rivalutazione.data;
+    var rivIsMyTeam = _cd.rivalutazione.isMyTeam;
+    new Chart(ctxRiv, {
+      type: 'bar',
+      data: {
+        labels: _cd.rivalutazione.labels,
+        datasets: [{
+          label: 'Rivalutazione latente (cr)',
+          data: rivData,
+          backgroundColor: rivData.map(function (v, i) {
+            if (rivIsMyTeam[i]) return v >= 0 ? 'rgba(21,128,61,.90)' : 'rgba(185,28,28,.90)';
+            return v >= 0 ? 'rgba(34,197,94,.65)' : 'rgba(192,53,53,.60)';
+          }),
+          borderColor: rivIsMyTeam.map(function (is) { return is ? '#111' : 'transparent'; }),
+          borderWidth: rivIsMyTeam.map(function (is) { return is ? 2 : 0; }),
+          borderRadius: 3,
+        }],
+      },
+      options: {
+        responsive: true,
+        indexAxis: 'y',
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              label: function (ctx) {
+                var v = ctx.parsed.x;
+                return (v >= 0 ? '+' : '') + v.toLocaleString('it-IT') + ' cr';
+              },
+            },
+          },
+        },
+        scales: {
+          x: {
+            ticks: { font: FONT_SM, callback: function (v) { return v.toLocaleString('it-IT') + ' cr'; } },
+            grid: { color: 'rgba(0,0,0,.04)' },
+          },
+          y: { ticks: { font: FONT_SM } },
         },
       },
     });
