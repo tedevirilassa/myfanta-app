@@ -269,6 +269,7 @@
         else if (k.startsWith('stagione_'))  { /* gestiti nel Calendario */ }
         else if (k.startsWith('nomination_')){ /* gestiti nel Calendario Nomination */ }
         else if (k.startsWith('budget_'))    sezioni['Budget'].params.push(p);
+        else if (k.startsWith('whatsapp_'))   { /* gestiti nella sezione WhatsApp */ }
         else                                 sezioni['Altro'].params.push(p);
       });
     %>
@@ -627,6 +628,160 @@
           </div>
 
         </div><%# /cal-grid %>
+      </div>
+    </details>
+
+    <!-- ══ WHATSAPP ═══════════════════════════════════════════════════════════ -->
+    <%
+      const _waEnabled             = parametri.find(p => p.chiave === 'whatsapp_enabled');
+      const _waGroupId             = parametri.find(p => p.chiave === 'whatsapp_group_id');
+      const _waGroupOffertaMercato = parametri.find(p => p.chiave === 'whatsapp_group_offerta_mercato');
+      const _waGroupAggiudicazioni = parametri.find(p => p.chiave === 'whatsapp_group_aggiudicazioni_asta');
+      const _waGroupFineNomination = parametri.find(p => p.chiave === 'whatsapp_group_fine_nomination');
+      const _waGroupFineOfferte    = parametri.find(p => p.chiave === 'whatsapp_group_fine_offerte');
+      const _waGroupAcquistoPp2    = parametri.find(p => p.chiave === 'whatsapp_group_acquisto_p2p');
+      const _waGroupGestione       = parametri.find(p => p.chiave === 'whatsapp_group_gestione_rosa');
+      const _waSt      = (typeof whatsappStatus !== 'undefined' && whatsappStatus) ? whatsappStatus : { status: 'DISCONNECTED', phone: null };
+      const _waStatus  = _waSt.status || 'INITIALIZING';
+      const _waReady   = _waStatus === 'READY';
+      const _waGroups  = (typeof waGroupsList !== 'undefined' && Array.isArray(waGroupsList)) ? waGroupsList : [];
+      const _hasGroups = _waGroups.length > 0;
+
+      // helper: render una param-card con dropdown o text input
+      function _waCard(p, emoji, label, desc, borderColor) {
+        if (!p) return '';
+        const sel = _hasGroups
+          ? `<form class="param-form" action="/admin/parametri/${p.id}" method="POST">
+               <select name="valore" style="flex:1;padding:7px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:.85rem;">
+                 <option value="">— usa gruppo default —</option>
+                 ${_waGroups.map(g => `<option value="${g.id}"${p.valore === g.id ? ' selected' : ''}>${g.name} (${g.participants} membri)</option>`).join('')}
+               </select>
+               <button type="submit">💾</button>
+             </form>`
+          : `<form class="param-form" action="/admin/parametri/${p.id}" method="POST">
+               <input type="text" name="valore" value="${p.valore || ''}" placeholder="— usa gruppo default —">
+               <button type="submit">💾</button>
+             </form>`;
+        return `<div class="param-card" style="border-left-color:${borderColor}">
+                  <div class="param-key">${emoji} ${label}</div>
+                  <div class="param-desc">${desc}</div>
+                  ${sel}
+                </div>`;
+      }
+    %>
+    <details style="margin-top: 24px; border: 1.5px solid #25d366; border-radius: 10px; overflow: hidden;">
+      <summary style="cursor:pointer; padding:14px 20px; font-size:1rem; font-weight:800; color:#075e54; display:flex; align-items:center; gap:8px; background:#f0fdf4; list-style:none;">
+        <span>💬</span> WhatsApp Notifiche
+        <span style="margin-left:auto;">
+          <span style="padding:3px 10px; border-radius:12px; font-size:.75rem; font-weight:700; text-transform:uppercase;
+            background:<%= _waReady ? '#dcfce7' : _waStatus === 'QR_PENDING' ? '#dbeafe' : '#fee2e2' %>;
+            color:<%= _waReady ? '#166534' : _waStatus === 'QR_PENDING' ? '#1e40af' : '#991b1b' %>">
+            <%= _waStatus %>
+          </span>
+        </span>
+      </summary>
+      <div style="padding:18px 20px;">
+
+        <div style="display:flex;gap:12px;align-items:center;margin-bottom:18px;padding:12px 16px;background:#f8fafc;border-radius:8px;border:1px solid #e2e8f0;">
+          <span style="font-size:.85rem;color:#64748b;">
+            <% if (_waReady) { %>✅ Client connesso — numero: <strong>+<%= _waSt.phone %></strong>
+            <% } else if (_waStatus === 'QR_PENDING') { %>⏳ In attesa di scansione QR
+            <% } else if (_waStatus === 'INITIALIZING') { %>🔄 Inizializzazione in corso…
+            <% } else { %>❌ Client disconnesso
+            <% } %>
+          </span>
+          <a href="/admin/whatsapp" style="margin-left:auto;padding:6px 14px;background:#25d366;color:#fff;border-radius:6px;font-size:.8rem;font-weight:700;text-decoration:none;">⚙️ Gestisci client</a>
+        </div>
+
+        <!-- Stato lista gruppi -->
+        <% if (_waReady && _hasGroups) { %>
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:20px;padding:10px 14px;background:#f0fdf4;border-radius:8px;border:1px solid #bbf7d0;">
+          <span style="font-size:.83rem;color:#166534;">📋 <strong><%= _waGroups.length %></strong> gruppi disponibili</span>
+          <form action="/admin/whatsapp/refresh-groups" method="POST" style="margin:0;margin-left:auto;">
+            <button type="submit" style="padding:6px 14px;border:none;border-radius:6px;font-weight:700;font-size:.8rem;cursor:pointer;background:#25d366;color:#fff;">🔄 Aggiorna</button>
+          </form>
+        </div>
+        <% } else if (_waReady && !_hasGroups) { %>
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:20px;padding:10px 14px;background:#fef3c7;border-radius:8px;border:1px solid #fcd34d;">
+          <span style="font-size:.83rem;color:#92400e;">⚠️ Nessun gruppo trovato — verifica che l'account WhatsApp partecipi ad almeno un gruppo</span>
+          <form action="/admin/whatsapp/refresh-groups" method="POST" style="margin:0;margin-left:auto;">
+            <button type="submit" style="padding:6px 14px;border:none;border-radius:6px;font-weight:700;font-size:.8rem;cursor:pointer;background:#25d366;color:#fff;">🔄 Aggiorna</button>
+          </form>
+        </div>
+        <% } else { %>
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:20px;padding:10px 14px;background:#f1f5f9;border-radius:8px;border:1px solid #e2e8f0;">
+          <span style="font-size:.83rem;color:#64748b;">💤 Client non connesso — collega WhatsApp per vedere i gruppi disponibili</span>
+          <form action="/admin/whatsapp/refresh-groups" method="POST" style="margin:0;margin-left:auto;">
+            <button type="submit" disabled style="padding:6px 14px;border:none;border-radius:6px;font-weight:700;font-size:.8rem;cursor:not-allowed;background:#d1d5db;color:#9ca3af;">🔄 Aggiorna</button>
+          </form>
+        </div>
+        <% } %>
+
+        <div style="display:grid;gap:16px;grid-template-columns:repeat(auto-fill, minmax(340px, 1fr));">
+
+          <% if (_waEnabled) { %>
+          <!-- Abilita/disabilita -->
+          <div class="param-card" style="border-left-color:#25d366;">
+            <div class="param-key">whatsapp_enabled</div>
+            <div class="param-desc">Abilita l'invio di notifiche WhatsApp al gruppo</div>
+            <div style="display:flex;gap:10px;align-items:center;margin-top:4px;">
+              <% const _waOn = _waEnabled.valore === 'true'; %>
+              <form action="/admin/parametri/<%= _waEnabled.id %>" method="POST" style="margin:0;">
+                <input type="hidden" name="valore" value="<%= _waOn ? 'false' : 'true' %>">
+                <button type="submit" style="padding:8px 18px;border:none;border-radius:7px;font-weight:700;font-size:.88rem;cursor:pointer;
+                  background:<%= _waOn ? '#25d366' : '#e5e7eb' %>; color:<%= _waOn ? '#fff' : '#374151' %>">
+                  <%= _waOn ? '✅ Attivo — clicca per disabilitare' : '○ Disabilitato — clicca per abilitare' %>
+                </button>
+              </form>
+            </div>
+          </div>
+          <% } %>
+
+          <% if (_waGroupId) { %>
+          <!-- Gruppo fallback -->
+          <div class="param-card" style="border-left-color:#25d366;">
+            <div class="param-key">Gruppo default <span style="font-size:.7rem;font-weight:400;color:#64748b;">(fallback)</span></div>
+            <div class="param-desc">Usato per i tipi di notifica senza gruppo specifico configurato.</div>
+            <% if (_hasGroups) { %>
+            <form class="param-form" action="/admin/parametri/<%= _waGroupId.id %>" method="POST">
+              <select name="valore" style="flex:1;padding:7px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:.85rem;">
+                <option value="">— nessuno —</option>
+                <% _waGroups.forEach(g => { %>
+                  <option value="<%= g.id %>" <%= _waGroupId.valore === g.id ? 'selected' : '' %>><%= g.name %> (<%= g.participants %> membri)</option>
+                <% }) %>
+              </select>
+              <button type="submit">💾</button>
+            </form>
+            <% } else { %>
+            <form class="param-form" action="/admin/parametri/<%= _waGroupId.id %>" method="POST">
+              <input type="text" name="valore" value="<%= _waGroupId.valore %>" placeholder="es. 120363XXXXXXXX@g.us">
+              <button type="submit">💾</button>
+            </form>
+            <% } %>
+          </div>
+          <% } %>
+
+          <%- _waCard(_waGroupOffertaMercato, '🤝', 'Offerta di mercato',                   'Offerta P2P accettata dalla controparte',                              '#3b82f6') %>
+          <%- _waCard(_waGroupAcquistoPp2,    '🔄', 'Acquisto P2P',                         'Trasferimento P2P completato · Riepilogo settimanale',                 '#6366f1') %>
+          <%- _waCard(_waGroupFineNomination, '🎯', 'Fine tempo massimo nomination',         'Nomination inviate dai presidenti · Chiusura finestra nomination',    '#f59e0b') %>
+          <%- _waCard(_waGroupAggiudicazioni, '🏆', 'Riepilogo aggiudicazioni offerte asta', 'Invio offerte asta da parte di un presidente',                        '#10b981') %>
+          <%- _waCard(_waGroupFineOfferte,    '🔐', 'Fine tempo offerte — password',         'Chiusura finestra offerte · Reminder comunicazione password',         '#ef4444') %>
+          <%- _waCard(_waGroupGestione,       '✂️', 'Gestione rosa',                         'Tagli · Svincoli',                                                    '#94a3b8') %>
+
+        </div>
+
+        <% if (!_waEnabled || !_waGroupId) { %>
+        <div style="margin-top:16px;padding:12px 16px;background:#fef3c7;border-radius:8px;border:1px solid #fcd34d;font-size:.83rem;color:#92400e;">
+          ⚠️ Parametri base non trovati nel DB.
+          Esegui: <code>node scripts/_add-whatsapp-params.js</code> poi <code>node scripts/_add-whatsapp-group-params.js</code> poi <code>node scripts/_update-whatsapp-group-params.js</code>
+        </div>
+        <% } else if (!_waGroupOffertaMercato) { %>
+        <div style="margin-top:16px;padding:12px 16px;background:#fef3c7;border-radius:8px;border:1px solid #fcd34d;font-size:.83rem;color:#92400e;">
+          ⚠️ Parametri gruppi per tipo non trovati.
+          Esegui: <code>node scripts/_update-whatsapp-group-params.js</code>
+        </div>
+        <% } %>
+
       </div>
     </details>
 

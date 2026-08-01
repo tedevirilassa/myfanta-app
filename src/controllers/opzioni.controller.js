@@ -15,21 +15,22 @@ async function showOpzioni(req, res) {
 
 // POST /fanta/opzioni
 async function saveOpzioni(req, res) {
-  const notifEmail  = req.body.notifEmail  === 'on';
-  const notifBanner = req.body.notifBanner === 'on';
+  const notifEmail    = req.body.notifEmail    === 'on';
+  const notifBanner   = req.body.notifBanner   === 'on';
+  const notifWhatsapp = req.body.notifWhatsapp === 'on';
 
-  const pre = { notifEmail: req.user.notifEmail, notifBanner: req.user.notifBanner };
+  const pre = { notifEmail: req.user.notifEmail, notifBanner: req.user.notifBanner, notifWhatsapp: req.user.notifWhatsapp };
 
   await prisma.user.update({
     where: { id: req.user.id },
-    data:  { notifEmail, notifBanner },
+    data:  { notifEmail, notifBanner, notifWhatsapp },
   });
 
   await logAction({
     azione:    'UPDATE',
     entita:    'utente',
     entitaId:  req.user.id,
-    dettaglio: { tipo: 'preferenze-notifiche', prima: pre, dopo: { notifEmail, notifBanner } },
+    dettaglio: { tipo: 'preferenze-notifiche', prima: pre, dopo: { notifEmail, notifBanner, notifWhatsapp } },
     adminId:   req.user.id,
   });
 

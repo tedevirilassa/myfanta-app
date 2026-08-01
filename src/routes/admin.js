@@ -148,4 +148,13 @@ router.post("/prelazioni/:id/crea-proposta",     ctrl.creaPropostaRiscatto);
 router.get ("/rose_mod_test",       ctrl.showRoseModTest);
 router.post("/rose_mod_test/save",  ctrl.saveRoseModCategorie);
 
+// ── WhatsApp ─────────────────────────────────────────────────────────────────
+router.get ("/whatsapp",                  ctrl.getWhatsappPage);
+router.get ("/whatsapp/status",           ctrl.getWhatsappStatus);
+router.get ("/whatsapp/groups",           ctrl.getWhatsappGroups);
+router.post("/whatsapp/reinit",           ctrl.reinitWhatsapp);
+router.post("/whatsapp/reset",            ctrl.resetWhatsappSession);
+router.post("/whatsapp/send-test",        ctrl.sendWhatsappTest);
+router.post("/whatsapp/refresh-groups",   ctrl.refreshWhatsappGroups);
+
 module.exports = router;

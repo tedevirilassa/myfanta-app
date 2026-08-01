@@ -137,6 +137,10 @@ async function _run() {
     const ids = tuttiPresidenti.map(u => u.id);
     await sendNotifEmailToMany(ids, subject, htmlContent);
 
+    require('../services/whatsapp.service')
+      .sendToGroup(`⏰ LE NOMINATION SONO CHIUSE!\n*${nominations.length} giocator${nominations.length === 1 ? 'e' : 'i'}* vanno all'asta! Preparate i portafogli — offerte entro *${scadenzaOfferte}* 🔥\nChi uscirà vincitore?!`, 'fine_nomination')
+      .catch(() => {});
+
     await _saveIdempotenza(auctionKey);
     console.log(`[riepilogo-nom] Email inviata per ${auctionKey}: ${nominations.length} nomination, ${ids.length} presidenti`);
 

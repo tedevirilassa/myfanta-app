@@ -149,6 +149,15 @@ async function tagliaGiocatore(req, res) {
 
     const { giocatoreNome, costo } = await _eseguiTaglioCore(contrattoId, req.user.id);
 
+    // WhatsApp: notifica al gruppo + messaggio diretto al presidente
+    try {
+      const whatsapp = require('../services/whatsapp.service');
+      const teamNome = contratto.fantaTeam?.nome || 'un team';
+      const costoStr = costo > 0 ? ` (penale: ${costo.toFixed(2)} M)` : ' (nessuna penale)';
+      whatsapp.sendToGroup(`✂️ TAGLIO! NOTIZIA BOMBA!\n*${teamNome}* taglia *${giocatoreNome}*${costoStr}!\nIl calciatore torna sul mercato 🔓`, 'gestione_rosa').catch(() => {});
+      whatsapp.sendToUser(req.user.id, `Hai tagliato ${giocatoreNome}${costoStr}.`).catch(() => {});
+    } catch { /* fire-and-forget */ }
+
     return res.redirect(
       `/fanta/rose/${contratto.fantaTeamId}?message=` +
       encodeURIComponent(

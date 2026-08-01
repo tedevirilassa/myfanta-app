@@ -90,6 +90,18 @@
           </div>
         </div>
 
+        <!-- WhatsApp notifiche -->
+        <div class="option-row">
+          <div class="option-info">
+            <div class="label">💬 WhatsApp</div>
+            <div class="desc">Ricevi messaggi WhatsApp diretti per eventi che ti riguardano (es. taglio giocatore). Richiede che l'admin abbia impostato il tuo numero.</div>
+          </div>
+          <div class="toggle-wrap">
+            <input type="checkbox" id="notifWhatsapp" name="notifWhatsapp" <%= currentUser.notifWhatsapp ? 'checked' : '' %>>
+            <label for="notifWhatsapp"></label>
+          </div>
+        </div>
+
         <button type="submit" class="btn-save">💾 Salva preferenze</button>
       </form>
 

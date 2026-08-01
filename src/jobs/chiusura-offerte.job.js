@@ -91,6 +91,10 @@ async function _run() {
     const ids = tuttiPresidenti.map(u => u.id);
     await sendNotifEmailToMany(ids, subject, htmlContent);
 
+    require('../services/whatsapp.service')
+      .sendToGroup(`� OFFERTE CHIUSE! *${numConOfferta}/${tuttiPresidenti.length}* presidenti hanno giocato le proprie carte.\nÈ il momento della verità — rivelate la password per scoprire chi ha osato di più! 🔓🔥`, 'fine_offerte')
+      .catch(() => {});
+
     // Salva idempotenza
     await prisma.parametro.upsert({
       where:  { chiave: PARAM_KEY },

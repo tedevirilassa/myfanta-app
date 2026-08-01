@@ -441,6 +441,10 @@ async function creaOfferta(req, res) {
     adminId: req.user.id,
   });
 
+  require('../services/whatsapp.service')
+    .sendToGroup(`🤫 NOTIZIA BOMBA! Una proposta di mercato è appena atterrata sul tavolo... qualcuno vuole comprare qualcuno! Chi sarà? 👀🔥`, 'offerta_mercato')
+    .catch(() => {});
+
   return res.status(201).json({ ok: true, trattativaId: trattativa.id, categoriaAssegnata: categoriaProposta });
 }
 
@@ -739,6 +743,11 @@ async function _eseguiTransferimento(trattativa, anniContratto, categoria, userI
       );
     }
   }
+
+  const _msgWa = immediato
+    ? `� UFFICIALE! *${nomGiocatore}* lascia *${trattativa.fantaTeamRicevente.nome}* e veste la maglia di *${trattativa.fantaTeamMittente.nome}* per ${importo.toFixed(2)} M! 🔥`
+    : `📅 AFFARE FATTO (con effetto futuro)! *${nomGiocatore}* → *${trattativa.fantaTeamMittente.nome}* per ${importo.toFixed(2)} M, decorrenza ${dataDecorrenza}. Segnate il calendario! 🗓️`;
+  require('../services/whatsapp.service').sendToGroup(_msgWa, 'acquisto_p2p').catch(() => {});
 
   return { contrattoNuovoId: nuovoContratto?.id, differito: !immediato };
 }

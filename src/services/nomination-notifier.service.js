@@ -106,6 +106,13 @@ async function _flush(key) {
     for (const uid of altriIds) {
       createNotificaBanner(uid, bannerMsg, '/fanta/nominations').catch(() => {});
     }
+
+    // WhatsApp al gruppo (fire-and-forget)
+    const whatsapp = require('./whatsapp.service');
+    const waMsg = multi
+      ? `� NOMINATION IN! *${nominatorTag}* ha messo sul piatto *${nomi.length} giocatori*: ${nomList}\nL'asta si avvicina — chi farà l'offerta migliore? ⚡`
+      : `🎯 NOMINATION IN! *${nominatorTag}* ha nominato *${nomi[0]}* per l'asta!\nL'asta si avvicina — chi farà l'offerta migliore? ⚡`;
+    whatsapp.sendToGroup(waMsg, 'fine_nomination').catch(() => {});
   } catch (err) {
     console.error('[nomination-notifier] _flush error:', err.message);
   }
@@ -174,6 +181,13 @@ async function _flush_data({ nominatorUserId, nominatorTag, teamNome, nomination
     for (const uid of altriIds) {
       createNotificaBanner(uid, bannerMsg, '/fanta/nominations').catch(() => {});
     }
+
+    // WhatsApp al gruppo (fire-and-forget)
+    const whatsapp = require('./whatsapp.service');
+    const waMsg2 = multi
+      ? `� NOMINATION IN! *${nominatorTag}* ha messo sul piatto *${nomi.length} giocatori*: ${nomList}\nL'asta si avvicina — chi farà l'offerta migliore? ⚡`
+      : `🎯 NOMINATION IN! *${nominatorTag}* ha nominato *${nomi[0]}* per l'asta!\nL'asta si avvicina — chi farà l'offerta migliore? ⚡`;
+    whatsapp.sendToGroup(waMsg2, 'fine_nomination').catch(() => {});
   } catch (err) {
     console.error('[nomination-notifier] _flush_data error:', err.message);
   }

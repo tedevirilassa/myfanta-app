@@ -217,13 +217,14 @@ async function saveEditProfile(req, res) {
 
   const nick = cleanNickname(req.body.nickname);
   const team = (req.body.teamName  || "").trim().slice(0, 60);
+  const whatsappNumber = (req.body.whatsappNumber || "").trim().slice(0, 20) || null;
 
   try {
-    const prima = { nickname: user.nickname, teamName: user.fantaTeam?.nome };
+    const prima = { nickname: user.nickname, teamName: user.fantaTeam?.nome, whatsappNumber: user.whatsappNumber };
 
     const updated = await prisma.user.update({
       where: { id },
-      data: { nickname: nick },
+      data: { nickname: nick, whatsappNumber },
       include: { fantaTeam: true },
     });
 
@@ -1763,7 +1764,58 @@ async function showAdminDashboard(req, res) {
   }
 }
 
-module.exports = { listUsers, toggleActive, resetPassword, showInvite, inviteUser, showEditProfile, saveEditProfile, showPannello, showAdminDashboard, inlineEditUser, runSeedGiocatori, showNuovoContratto, saveNuovoContratto, listContrattiRiepilogo, saveEditContratto, annullaContratto, listLog, rollbackLog, changeRole, createGiocatore, updateGiocatore, deleteGiocatore, deleteUser, assignFantaTeam, listSituazioneFinanziaria, assignFantaTeamToSituazione, adjustCrediti, saveUserFields, listParametri, saveParametro, saveSerieATeams, addSerieATeam, removeSerieATeam, initRuoliTM, listRosa, showRosa, saveRosa, syncQuotazioni, showSyncTransfermarkt, checkScrapingOggi, runScrapeTransfermarkt, importTransfermarkt, exportQuotazioniCsv, showPremi, savePremi, showPremiCombinati, showPremiClassifica, savePremiClassifica, showRealignRuoli, applyRealignRuoli, listSvincoliInattivi, approveSvincoliInattivi, startImpersonate, stopImpersonate, showCalendarioAzioni, saveCalendarioDate, saveNominationCalendario, listPrelazioni, decadiPrelazione, creaPropostaRiscatto, saveParametroRoseMod, showRoseModTest, saveRoseModCategorie };
+// ── GET /admin/whatsapp ───────────────────────────────────────────────────────
+async function getWhatsappPage(req, res) {
+  const whatsappService = require('../services/whatsapp.service');
+  const { status, qrDataURL, phone } = whatsappService.getStatus();
+  const groups = status === 'READY' ? await whatsappService.getGroups() : [];
+  const message = req.query.message ? decodeURIComponent(req.query.message) : null;
+  res.render('admin/whatsapp', { currentUser: req.user, status, qrDataURL, phone, groups, message });
+}
+
+async function getWhatsappStatus(req, res) {
+  const whatsappService = require('../services/whatsapp.service');
+  res.json(whatsappService.getStatus());
+}
+
+async function getWhatsappGroups(req, res) {
+  const whatsappService = require('../services/whatsapp.service');
+  res.json(await whatsappService.getGroups());
+}
+
+async function reinitWhatsapp(req, res) {
+  const whatsappService = require('../services/whatsapp.service');
+  whatsappService.reinitWhatsApp().catch(err => console.error('[whatsapp] reinit error:', err.message));
+  res.redirect('/admin/whatsapp?message=' + encodeURIComponent('Reinizializzazione avviata — attendi qualche secondo e ricarica.'));
+}
+
+async function resetWhatsappSession(req, res) {
+  const whatsappService = require('../services/whatsapp.service');
+  whatsappService.resetSession().catch(err => console.error('[whatsapp] reset error:', err.message));
+  res.redirect('/admin/whatsapp?message=' + encodeURIComponent('Sessione eliminata e reinizializzazione avviata — attendi e scansiona il nuovo QR.'));
+}
+
+async function sendWhatsappTest(req, res) {
+  const whatsappService = require('../services/whatsapp.service');
+  const { status } = whatsappService.getStatus();
+  if (status !== 'READY') {
+    return res.json({ ok: false, error: `Client non pronto (stato: ${status})` });
+  }
+  const msg = req.body?.message || `[Test] Messaggio di prova inviato il ${new Date().toLocaleString('it-IT')}`;
+  await whatsappService.sendToGroup(msg);
+  res.json({ ok: true, message: msg });
+}
+
+async function refreshWhatsappGroups(req, res) {
+  const whatsappService = require('../services/whatsapp.service');
+  if (!whatsappService.isReady()) {
+    return res.redirect('/admin/parametri?waerror=' + encodeURIComponent('Client WhatsApp non pronto. Connettiti prima.'));
+  }
+  const groups = await whatsappService.refreshGroups();
+  res.redirect('/admin/parametri?warefreshed=' + groups.length);
+}
+
+module.exports = { listUsers, toggleActive, resetPassword, showInvite, inviteUser, showEditProfile, saveEditProfile, showPannello, showAdminDashboard, inlineEditUser, runSeedGiocatori, showNuovoContratto, saveNuovoContratto, listContrattiRiepilogo, saveEditContratto, annullaContratto, listLog, rollbackLog, changeRole, createGiocatore, updateGiocatore, deleteGiocatore, deleteUser, assignFantaTeam, listSituazioneFinanziaria, assignFantaTeamToSituazione, adjustCrediti, saveUserFields, listParametri, saveParametro, saveSerieATeams, addSerieATeam, removeSerieATeam, initRuoliTM, listRosa, showRosa, saveRosa, syncQuotazioni, showSyncTransfermarkt, checkScrapingOggi, runScrapeTransfermarkt, importTransfermarkt, exportQuotazioniCsv, showPremi, savePremi, showPremiCombinati, showPremiClassifica, savePremiClassifica, showRealignRuoli, applyRealignRuoli, listSvincoliInattivi, approveSvincoliInattivi, startImpersonate, stopImpersonate, showCalendarioAzioni, saveCalendarioDate, saveNominationCalendario, listPrelazioni, decadiPrelazione, creaPropostaRiscatto, saveParametroRoseMod, showRoseModTest, saveRoseModCategorie, getWhatsappPage, getWhatsappStatus, getWhatsappGroups, reinitWhatsapp, resetWhatsappSession, sendWhatsappTest, refreshWhatsappGroups };
 
 // â”€â”€ POST /admin/users/:id/impersonate â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Genera un JWT in cui `sub` = utente target e `impersonator` = admin reale.
@@ -3631,17 +3683,36 @@ async function listParametri(req, res) {
   if (calResults[3].status === "fulfilled") contrattiValidi         = calResults[3].value;
   if (calResults[4].status === "fulfilled") ultimaQuotazione        = calResults[4].value;
 
-  const message = req.query.saved      ? "Parametro aggiornato."
-                : req.query.calsaved   ? "Date aggiornate con successo."
-                : req.query.teamsSaved ? "Squadre Serie A aggiornate."
-                : req.query.teamAdded  ? "Squadra aggiunta al catalogo."
-                : req.query.teamRemoved? "Squadra rimossa dal catalogo."
+  const message = req.query.saved         ? "Parametro aggiornato."
+                : req.query.calsaved      ? "Date aggiornate con successo."
+                : req.query.teamsSaved    ? "Squadre Serie A aggiornate."
+                : req.query.teamAdded     ? "Squadra aggiunta al catalogo."
+                : req.query.teamRemoved   ? "Squadra rimossa dal catalogo."
+                : req.query.warefreshed != null ? `Lista gruppi WhatsApp aggiornata (${req.query.warefreshed} gruppi trovati).`
                 : null;
-  const error = req.query.error ? decodeURIComponent(req.query.error) : null;
+  const error = req.query.error   ? decodeURIComponent(req.query.error)
+              : req.query.waerror ? decodeURIComponent(req.query.waerror)
+              : null;
 
   const nomAstaGiorno  = Number.isFinite(+params.nomination_asta_giorno)  ? +params.nomination_asta_giorno  : 1;
   const nomOraChiusura = Number.isFinite(+params.nomination_ora_chiusura) ? +params.nomination_ora_chiusura : 23;
   const nominationWindowOpen = isNominationWindowOpen(new Date(), nomAstaGiorno, nomOraChiusura);
+
+  const whatsappService = require('../services/whatsapp.service');
+  const whatsappStatus = whatsappService.getStatus();
+
+  // Se READY, fetch gruppi live e aggiorna cache; altrimenti usa cache DB
+  let waGroupsList = [];
+  if (whatsappStatus.status === 'READY') {
+    try {
+      waGroupsList = await whatsappService.refreshGroups();
+    } catch { /* ignora errori di fetch */ }
+  } else {
+    try {
+      const cacheRaw = params.whatsapp_groups_cache;
+      if (cacheRaw) waGroupsList = JSON.parse(cacheRaw);
+    } catch { /* cache malformata, ignora */ }
+  }
 
   res.render("admin/parametri", {
     parametri, currentUser: req.user, message, error, allTeams, activeTeams, catalogo: resolvedCatalogo,
@@ -3650,6 +3721,8 @@ async function listParametri(req, res) {
     proposteRinnovoPending, contrattiValidi,
     ultimaQuotazione: ultimaQuotazione ? ultimaQuotazione.createdAt : null,
     nominationWindowOpen,
+    whatsappStatus,
+    waGroupsList,
   });
 }
 

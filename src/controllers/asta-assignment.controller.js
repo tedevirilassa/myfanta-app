@@ -594,6 +594,31 @@ async function applyAssegna(req, res) {
       }
     } catch { /* fire-and-forget */ }
 
+    // WhatsApp riepilogo aggiudicazioni
+    try {
+      const whatsapp = require('../services/whatsapp.service');
+      const dataStr  = auctionDate.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' });
+      // Mappa giocatoreId → valore TM da nominationsWithUser
+      const valoriTM = new Map(nominationsWithUser.map(n => [n.giocatoreId, n.giocatore.valore ? Number(n.giocatore.valore) : null]));
+      const assegnate = nominationsWithUser
+        .filter(n => assignments.has(n.giocatoreId))
+        .sort((a, b) => {
+          const ord = { P: 0, D: 1, C: 2, A: 3 };
+          return (ord[a.giocatore.ruolo] ?? 9) - (ord[b.giocatore.ruolo] ?? 9) || a.giocatore.nome.localeCompare(b.giocatore.nome);
+        });
+      if (assegnate.length > 0) {
+        const righe = assegnate.map(n => {
+          const win = assignments.get(n.giocatoreId);
+          const pagato = win.importo.toFixed(2);
+          const tm     = valoriTM.get(n.giocatoreId);
+          const tmStr  = tm != null ? ` | TM: ${tm.toFixed(2)} M` : '';
+          return `• ${n.giocatore.nome} [${n.giocatore.ruolo}] → ${win.teamNome}  💸 ${pagato} M${tmStr}`;
+        });
+        const waMsg = `🏆 COLPI D'ASTA — ${dataStr}!\n*${assegnate.length} giocator${assegnate.length === 1 ? 'e' : 'i'}* trov${assegnate.length === 1 ? 'a' : 'ano'} una nuova casa:\n\n${righe.join('\n')}\n\nIl mercato ha parlato! 🎙️`;
+        whatsapp.sendToGroup(waMsg, 'aggiudicazioni_asta').catch(() => {});
+      }
+    } catch { /* fire-and-forget */ }
+
     // Snapshot automatico post-asta (fire-and-forget)
     try {
       const params   = await parametriService.getAll();

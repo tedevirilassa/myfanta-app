@@ -132,6 +132,13 @@ async function _run() {
       );
     }
 
+    // WhatsApp al gruppo
+    const whatsapp = require('../services/whatsapp.service');
+    const righeWA = trattative.map(t =>
+      `  • ${t.giocatore.nome} (${t.giocatore.ruolo}): ${t.fantaTeamMittente.nome} ← ${t.fantaTeamRicevente.nome}, ${_fmt(t.importoOfferta)}`
+    ).join('\n');
+    whatsapp.sendToGroup(`� FLASH MERCATO — Settimana in cifre!\n${n} trasferiment${n === 1 ? 'o' : 'i'} conclus${n === 1 ? 'o' : 'i'} in 7 giorni:\n\n${righeWA}\n\nIl mercato P2P non si ferma mai! 💼`, 'acquisto_p2p').catch(() => {});
+
     await _saveIdempotenza(weekKey);
     console.log(`[riepilogo-p2p] Inviato per ${weekKey}: ${n} trattative, ${ids.length} presidenti`);
 
