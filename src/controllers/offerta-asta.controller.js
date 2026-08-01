@@ -105,6 +105,9 @@ async function createOfferta(req, res) {
           `<p><strong>${nomTag}</strong> (${fantaTeam.nome}) ha appena inviato le sue offerte per l'asta di questa settimana.</p>
            <p>Vai alla <a href="/fanta/nominations">pagina nomination</a> per controllare chi ha già offerto.</p>`
         );
+        // WhatsApp al gruppo
+        const whatsapp = require('../services/whatsapp.service');
+        whatsapp.sendToGroup(`� BUSTA RICEVUTA!\n*${nomTag}* (${fantaTeam.nome}) ha consegnato le proprie offerte sigillate. Le buste si accumulano... 🕵️`, 'fine_offerte').catch(() => {});
       }
     } catch { /* fire-and-forget */ }
 

@@ -107,6 +107,20 @@
           <div class="form-hint">Max 60 caratteri.</div>
         </div>
 
+        <div class="form-group">
+          <label class="form-label" for="whatsappNumber">Numero WhatsApp</label>
+          <input
+            class="form-input"
+            type="tel"
+            id="whatsappNumber"
+            name="whatsappNumber"
+            maxlength="20"
+            placeholder="Es. +393331234567"
+            value="<%= editUser.whatsappNumber || '' %>"
+          >
+          <div class="form-hint">Formato internazionale. Lascia vuoto per disabilitare i messaggi diretti.</div>
+        </div>
+
         <div style="display: flex; gap: 12px;">
           <button type="submit" class="btn btn-primary" style="flex: 1; padding: 11px;">
             💾 Salva modifiche
