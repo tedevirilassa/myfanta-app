@@ -19,7 +19,7 @@ function calcDataFine(dataStipula, durata, params) {
   const [mm, yyyy] = dataStipula.split('-').map(Number);
   const meseInizio = parseInt((params.stagione_inizio || '01-07').split('-')[1], 10) || 7;
   const fineAnno = mm >= meseInizio ? yyyy + durata : yyyy + durata - 1;
-  return String(meseInizio).padStart(2, '0') + '-' + fineAnno;
+  return '06-' + fineAnno;
 }
 
 // ── Auto-expire proposte scadute ──────────────────────────────────────────────
