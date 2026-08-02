@@ -605,14 +605,9 @@
           // Prestito: scade a inizio prossima stagione
           const mesePad = String(MESE_INIZIO_STAGIONE).padStart(2, "0");
           fineStr = mm >= MESE_INIZIO_STAGIONE ? mesePad + "-" + (yyyy + 1) : mesePad + "-" + yyyy;
-        } else if (provenienza === "Pubblico") {
-          const mesePad = String(MESE_INIZIO_STAGIONE).padStart(2, "0");
-          const fineAnno = (mm === MESE_INIZIO_STAGIONE)
-            ? yyyy + durata
-            : yyyy + durata - 1;
-          fineStr = mesePad + "-" + fineAnno;
         } else {
-          fineStr = String(mm).padStart(2, "0") + "-" + (yyyy + durata);
+          const fineAnno = mm >= MESE_INIZIO_STAGIONE ? yyyy + durata : yyyy + durata - 1;
+          fineStr = "06-" + fineAnno;
         }
 
         dataFineDisplay.textContent = fineStr;

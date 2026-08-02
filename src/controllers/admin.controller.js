@@ -2742,11 +2742,8 @@ async function saveNuovoContratto(req, res) {
         : String(meseInizioStagione).padStart(2, "0") + "-" + yyyy;
     }
 
-    if (prov === "Pubblico") {
-      const fineAnno = (mm === meseInizioStagione) ? yyyy + durata : yyyy + durata - 1;
-      return String(meseInizioStagione).padStart(2, "0") + "-" + fineAnno;
-    }
-    return String(mm).padStart(2, "0") + "-" + (yyyy + durata);
+    const fineAnno = mm >= meseInizioStagione ? yyyy + durata : yyyy + durata - 1;
+    return "06-" + fineAnno;
   }
   const dataFineCalcolata = calcDataFineServer(dataStipula.trim(), durata, provenienza || null, tipo);
 

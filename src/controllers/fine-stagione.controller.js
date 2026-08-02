@@ -349,7 +349,7 @@ async function eseguiFineStagione(req, res) {
         });
 
         const annoFine = annoCorrente + p.nuovaDurata;
-        const dataFineNuovo = `${String(meseInizio).padStart(2, "0")}-${annoFine}`;
+        const dataFineNuovo = `06-${annoFine}`;
         const nuovo = await tx.contratto.create({
           data: {
             tipo:              "Acquisto",
@@ -843,7 +843,7 @@ async function _planStep4(client, ctx) {
     const ingaggio = Math.round(quotValore * ctx.pctStipendio * 100) / 100;
     const prezzo = Math.round(quotValore * 100) / 100;
     const annoFine = ctx.annoCorrente + p.nuovaDurata;
-    const dataFineNuovo = `${String(ctx.meseInizio).padStart(2, "0")}-${annoFine}`;
+    const dataFineNuovo = `06-${annoFine}`;
     enriched.push({
       propostaId: p.id, contrattoVecchioId: p.contrattoId,
       giocatoreId: p.giocatoreId, giocatoreNome: p.giocatore.nome,

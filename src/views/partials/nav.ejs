@@ -49,18 +49,57 @@
     padding: 0 4px; flex-shrink: 0;
   }
   .sidebar-notif-badge.info { background: var(--green-mid); }
+
+  /* ── BELL DROPDOWN ─────────────────────────────────────────────── */
+  .notif-bell-btn {
+    position: relative; background: none; border: none; cursor: pointer;
+    color: rgba(255,255,255,.75); font-size: 1.2rem; padding: 6px 8px;
+    border-radius: 6px; transition: background .15s, color .15s; flex-shrink: 0;
+  }
+  .notif-bell-btn:hover { background: rgba(255,255,255,.1); color: #fff; }
+  .notif-bell-count {
+    position: absolute; top: 2px; right: 2px;
+    background: #e53e3e; color: #fff;
+    font-size: .58rem; font-weight: 900; line-height: 1;
+    min-width: 16px; height: 16px; border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    padding: 0 3px; pointer-events: none;
+  }
+  .notif-dropdown {
+    display: none; position: absolute; bottom: calc(100% + 8px); left: 0; right: 0;
+    background: #1a2e22; border: 1px solid rgba(255,255,255,.15);
+    border-radius: 10px; overflow: hidden;
+    box-shadow: 0 -4px 20px rgba(0,0,0,.45); z-index: 200;
+    max-height: 340px; overflow-y: auto;
+  }
+  .notif-dropdown.open { display: block; }
+  .notif-dropdown-header {
+    padding: 10px 14px 7px; font-size: .7rem; text-transform: uppercase;
+    letter-spacing: .8px; color: rgba(255,255,255,.38); border-bottom: 1px solid rgba(255,255,255,.1);
+  }
+  .notif-dropdown-empty {
+    padding: 18px 14px; font-size: .83rem; color: rgba(255,255,255,.4); text-align: center;
+  }
+  .notif-item {
+    display: flex; align-items: flex-start; gap: 8px;
+    padding: 10px 14px; text-decoration: none;
+    color: rgba(255,255,255,.82); font-size: .83rem; line-height: 1.35;
+    border-bottom: 1px solid rgba(255,255,255,.07);
+    transition: background .12s;
+  }
+  .notif-item:last-child { border-bottom: none; }
+  .notif-item:hover { background: rgba(255,255,255,.08); color: #fff; }
+  .notif-item-badge {
+    flex-shrink: 0; background: #e53e3e; color: #fff;
+    font-size: .6rem; font-weight: 800;
+    min-width: 18px; height: 18px; border-radius: 9px;
+    display: inline-flex; align-items: center; justify-content: center;
+    padding: 0 4px; margin-top: 1px;
+  }
+  .notif-item-badge.info { background: var(--green-mid); }
   /* Label testuale della notifica: flex item esplicito per wrapping corretto */
   .notif-label {
     flex: 1; min-width: 0; word-break: break-word; line-height: 1.35;
-  }
-  /* Links con badge: badge ancorato in alto, separatore visibile tra item */
-  .sidebar-link:has(.sidebar-notif-badge) {
-    align-items: flex-start;
-    padding-bottom: 10px;
-    border-bottom: 1px solid rgba(255,255,255,.13);
-  }
-  .sidebar-link:has(.sidebar-notif-badge) .sidebar-notif-badge {
-    margin-top: 2px;
   }
 
   /* User block pushed to bottom */
@@ -173,18 +212,6 @@
   <a href="/mercato/inbox"        class="sidebar-link">🛒 Mercato</a>
   <a href="/fanta/regolamento"    class="sidebar-link">📖 Regolamento</a>
 
-  <% if (typeof notifItems !== 'undefined' && notifItems.length > 0) { %>
-  <div class="sidebar-sep">Notifiche</div>
-  <% notifItems.forEach(function(it) { %>
-  <a href="<%= it.href %>" class="sidebar-link">
-    <span class="notif-label"><%= it.label %></span>
-    <span class="sidebar-notif-badge <%= it.info ? 'info' : '' %>">
-      <%= it.count > 99 ? '99+' : it.count %>
-    </span>
-  </a>
-  <% }); %>
-  <% } %>
-
   <% if (currentUser.role === 'ADMIN') { %>
   <div class="sidebar-sep">Admin</div>
   <a href="/admin/pannello"             class="sidebar-link">⚙️ Admin</a>
@@ -195,13 +222,42 @@
 
   <%/* User block — pushed to bottom via margin-top:auto */%>
   <div class="sidebar-user">
-    <div class="sidebar-username">
-      👤 <strong><%= currentUser.nickname || currentUser.email.split('@')[0] %></strong>
-      <span class="badge <%= currentUser.role === 'ADMIN' ? 'badge-admin' : 'badge-user' %>"
-            style="font-size:.72rem; padding:2px 8px;">
-        <%= currentUser.role %>
+    <%/* Row: username + bell */%>
+    <div class="sidebar-username" style="position:relative;">
+      <span style="flex:1;min-width:0;">
+        👤 <strong><%= currentUser.nickname || currentUser.email.split('@')[0] %></strong>
+        <span class="badge <%= currentUser.role === 'ADMIN' ? 'badge-admin' : 'badge-user' %>"
+              style="font-size:.72rem; padding:2px 8px;">
+          <%= currentUser.role %>
+        </span>
       </span>
+      <%
+        const _notifAll = (typeof notifItems !== 'undefined') ? notifItems : [];
+        const _notifVisible = _notifAll.filter(it => it.count > 0);
+        const _notifTotal   = (typeof notifCount !== 'undefined') ? notifCount : _notifVisible.reduce((s,it) => s + it.count, 0);
+      %>
+      <button class="notif-bell-btn" id="notif-bell" aria-label="Notifiche" aria-expanded="false">
+        🔔
+        <% if (_notifTotal > 0) { %>
+        <span class="notif-bell-count"><%= _notifTotal > 99 ? '99+' : _notifTotal %></span>
+        <% } %>
+      </button>
+
+      <div class="notif-dropdown" id="notif-dropdown" role="menu">
+        <div class="notif-dropdown-header">Notifiche</div>
+        <% if (_notifVisible.length === 0) { %>
+        <div class="notif-dropdown-empty">Nessuna notifica attiva 🎉</div>
+        <% } else { %>
+          <% _notifVisible.forEach(function(it) { %>
+          <a href="<%= it.href %>" class="notif-item" role="menuitem">
+            <span class="notif-item-badge <%= it.info ? 'info' : '' %>"><%= it.count > 99 ? '99+' : it.count %></span>
+            <span class="notif-label"><%= it.label %></span>
+          </a>
+          <% }); %>
+        <% } %>
+      </div>
     </div>
+
     <a href="/profilo"              class="sidebar-link">✏️ Profilo</a>
     <a href="/auth/change-password" class="sidebar-link">🔑 Cambia password</a>
     <a href="/fanta/opzioni"        class="sidebar-link">⚙️ Notifiche</a>
@@ -226,5 +282,32 @@
       sidebar.classList.contains('open') ? closeSidebar() : openSidebar();
     });
     overlay.addEventListener('click', closeSidebar);
+  })();
+
+  (function () {
+    const bell     = document.getElementById('notif-bell');
+    const dropdown = document.getElementById('notif-dropdown');
+    if (!bell || !dropdown) return;
+
+    bell.addEventListener('click', function (e) {
+      e.stopPropagation();
+      const open = dropdown.classList.toggle('open');
+      bell.setAttribute('aria-expanded', open);
+    });
+
+    // Chiudi cliccando fuori
+    document.addEventListener('click', function (e) {
+      if (!bell.contains(e.target) && !dropdown.contains(e.target)) {
+        dropdown.classList.remove('open');
+        bell.setAttribute('aria-expanded', 'false');
+      }
+    });
+
+    // Chiudi navigando su un link del dropdown
+    dropdown.querySelectorAll('.notif-item').forEach(function (a) {
+      a.addEventListener('click', function () {
+        dropdown.classList.remove('open');
+      });
+    });
   })();
 </script>

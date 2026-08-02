@@ -103,6 +103,7 @@
           <label for="dataDecorrenza">Data decorrenza (MM-YYYY)</label>
           <input type="text" name="dataDecorrenza" id="dataDecorrenza"
                  pattern="\d{2}-\d{4}" placeholder="es. 01-2027" required
+                 value="<%= String(new Date().getMonth()+1).padStart(2,'0') %>-<%= new Date().getFullYear() %>"
                  style="width:100%; padding:10px 12px; border:1.5px solid var(--gray-200); border-radius:8px; font-size:.9rem; background:#fafdfa;">
           <div style="font-size:.72rem; color:var(--gray-400); margin-top:3px;">
             Mese in cui l'operazione diventerà effettiva. Deve rientrare nella finestra di mercato privato.

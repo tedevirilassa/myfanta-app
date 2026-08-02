@@ -16,6 +16,50 @@ const _state = {
 };
 
 let _client = null;
+let _watchdogTimer = null;
+
+const WATCHDOG_INTERVAL_MS = 15 * 60 * 1000; // 15 minuti
+
+function _startWatchdog() {
+  if (_watchdogTimer) clearInterval(_watchdogTimer);
+  _watchdogTimer = setInterval(async () => {
+    if (_state.status === 'READY' || _state.status === 'INITIALIZING') return;
+    console.warn(`[whatsapp] watchdog: stato ${_state.status} — avvio riconnessione automatica`);
+    try {
+      await reinitWhatsApp();
+    } catch (err) {
+      console.error('[whatsapp] watchdog reinit error:', err.message);
+    }
+  }, WATCHDOG_INTERVAL_MS);
+}
+
+// Coda messaggi in attesa che il client diventi READY
+const _queue = [];           // [{message, tipo, enqueuedAt}]
+const QUEUE_TTL_MS  = 10 * 60 * 1000; // scarta dopo 10 minuti
+const QUEUE_MAX     = 50;             // limite anti-spam
+
+function _enqueue(message, tipo) {
+  if (_queue.length >= QUEUE_MAX) {
+    console.warn('[whatsapp] queue piena — messaggio scartato:', tipo);
+    return;
+  }
+  _queue.push({ message, tipo, enqueuedAt: Date.now() });
+  console.log(`[whatsapp] messaggio in coda (${_queue.length} in attesa), tipo: ${tipo}`);
+}
+
+async function _flushQueue() {
+  const now = Date.now();
+  const stale = _queue.filter(m => now - m.enqueuedAt > QUEUE_TTL_MS);
+  if (stale.length) console.warn(`[whatsapp] scarto ${stale.length} messaggi scaduti dalla coda`);
+
+  const fresh = _queue.splice(0, _queue.length).filter(m => now - m.enqueuedAt <= QUEUE_TTL_MS);
+  if (!fresh.length) return;
+
+  console.log(`[whatsapp] flush coda: ${fresh.length} messaggi da inviare`);
+  for (const item of fresh) {
+    await sendToGroup(item.message, item.tipo);
+  }
+}
 
 function getStatus() {
   return { status: _state.status, qrDataURL: _state.qrDataURL, phone: _state.phone };
@@ -46,6 +90,8 @@ async function initWhatsApp() {
     _state.qrDataURL = null;
     _state.phone = _client.info?.wid?.user ?? null;
     console.log('[whatsapp] Client connesso. Numero:', _state.phone);
+    // Svuota la coda dei messaggi in attesa
+    setTimeout(_flushQueue, 1000);
   });
 
   _client.on('authenticated', () => {
@@ -67,6 +113,8 @@ async function initWhatsApp() {
     _state.status = 'DISCONNECTED';
     console.error('[whatsapp] Errore inizializzazione:', err.message);
   });
+
+  _startWatchdog();
 }
 
 /** Distrugge il client esistente e lo re-inizializza (mostra nuovo QR). */
@@ -74,6 +122,7 @@ async function reinitWhatsApp() {
   _state.status = 'INITIALIZING';
   _state.qrDataURL = null;
   _state.phone = null;
+  // Mantieni la coda: i messaggi fresh verranno inviati al reconnect
   if (_client) {
     try { await _client.destroy(); } catch (_) {}
     _client = null;
@@ -105,16 +154,27 @@ async function resetSession() {
  *                           Se omesso o il parametro specifico è vuoto, usa whatsapp_group_id.
  */
 async function sendToGroup(message, tipo = null) {
-  if (!isReady()) return;
+  if (!isReady()) {
+    console.warn(`[whatsapp] client non READY (${_state.status}) — messaggio in coda, tipo: ${tipo}`);
+    _enqueue(message, tipo);
+    return;
+  }
   try {
     const parametriService = require('./parametri.service');
     const params = await parametriService.getAll();
-    if (params.whatsapp_enabled !== 'true' && params.whatsapp_enabled !== true) return;
+    if (params.whatsapp_enabled !== 'true' && params.whatsapp_enabled !== true) {
+      console.warn('[whatsapp] sendToGroup skip — whatsapp_enabled non è true');
+      return;
+    }
     let groupId = tipo ? params[`whatsapp_group_${tipo}`] : null;
     if (!groupId || typeof groupId !== 'string' || !groupId.trim()) {
       groupId = params.whatsapp_group_id;
     }
-    if (!groupId || typeof groupId !== 'string' || !groupId.trim()) return;
+    if (!groupId || typeof groupId !== 'string' || !groupId.trim()) {
+      console.warn(`[whatsapp] sendToGroup skip — nessun group_id configurato (tipo: ${tipo})`);
+      return;
+    }
+    console.log(`[whatsapp] sendToGroup → ${groupId} (tipo: ${tipo})`);
     await _client.sendMessage(groupId.trim(), message);
   } catch (err) {
     console.error('[whatsapp] sendToGroup error:', err.message);

@@ -465,12 +465,16 @@ async function _eseguiTransferimento(trattativa, anniContratto, categoria, userI
     : dataDecorrenza;
 
   // dataFine: sempre un Date object per evitare che Prisma riceva una plain date string non valida
+  // La sessione invernale (gen-feb) consuma il 1° anno nella stagione corrente → -1 sull'anno
+  const estivoTx = isDecorrenzaEstiva(dataDecorrenza);
   let dataFine;
   if (immediato) {
-    dataFine = new Date(Date.UTC(oggi.getUTCFullYear() + anniContratto, 5, 30, 12, 0, 0));
+    const fineYear = estivoTx ? oggi.getUTCFullYear() + anniContratto : oggi.getUTCFullYear() + anniContratto - 1;
+    dataFine = new Date(Date.UTC(fineYear, 5, 30, 12, 0, 0));
   } else {
-    const [mm, yyyy] = dataDecorrenza.split("-").map(Number);
-    dataFine = new Date(Date.UTC(yyyy + anniContratto, 5, 30, 12, 0, 0));
+    const [, yyyy] = dataDecorrenza.split("-").map(Number);
+    const fineYear = estivoTx ? yyyy + anniContratto : yyyy + anniContratto - 1;
+    dataFine = new Date(Date.UTC(fineYear, 5, 30, 12, 0, 0));
   }
 
   let movimentoBuyer  = null;
@@ -823,6 +827,10 @@ async function rispondiOfferta(req, res) {
       dettaglio: { nuovoStato: "REJECTED", motivoRifiuto },
       adminId:   req.user.id,
     });
+    const _motivoWa = (motivoRifiuto && motivoRifiuto.trim()) ? motivoRifiuto.trim() : 'senza motivi apparenti';
+    require('../services/whatsapp.service')
+      .sendToGroup(`💔 Un'offerta di mercato è stata *rifiutata* — ${_motivoWa} 🚪`, 'offerta_mercato')
+      .catch(() => {});
     return res.json({ ok: true, stato: "REJECTED" });
   }
 
@@ -1250,8 +1258,10 @@ async function adminModificaDifferito(req, res) {
 
     // Ricalcola dataStipula e dataFine sul contratto pre-creato (Date objects)
     const [mm, yyyy] = dataDecorrenza.split("-").map(Number);
-    const dataStipula = new Date(Date.UTC(yyyy, mm - 1, 1, 12, 0, 0));
-    const dataFine    = new Date(Date.UTC(yyyy + anniContrattoProposti, 5, 30, 12, 0, 0));
+    const dataStipula  = new Date(Date.UTC(yyyy, mm - 1, 1, 12, 0, 0));
+    const estivoMod    = isDecorrenzaEstiva(dataDecorrenza);
+    const fineYearMod  = estivoMod ? yyyy + anniContrattoProposti : yyyy + anniContrattoProposti - 1;
+    const dataFine     = new Date(Date.UTC(fineYearMod, 5, 30, 12, 0, 0));
 
     await prisma.$transaction(async (tx) => {
       await tx.trattativaMercato.update({

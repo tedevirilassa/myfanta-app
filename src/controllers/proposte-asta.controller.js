@@ -18,7 +18,7 @@ function calcDataFine(dataStipula, durata, params) {
   const meseInizio = parseInt((params.stagione_inizio || '01-07').split('-')[1], 10) || 7;
   // Acquisto pubblico (asta): dataFine = meseInizio-(yyyy+durata) o (yyyy+durata-1)
   const fineAnno = mm >= meseInizio ? yyyy + durata : yyyy + durata - 1;
-  return String(meseInizio).padStart(2, '0') + '-' + fineAnno;
+  return '06-' + fineAnno;
 }
 
 // ── Auto-expire: processa proposte scadute (chiamato come middleware/job) ─────
