@@ -44,17 +44,21 @@ router.get('/:id/leggi', requireAuth, async (req, res) => {
   const id     = parseInt(req.params.id, 10);
   const userId = req.user.id;
 
-  if (!isNaN(id)) {
-    await prisma.notificaBanner.updateMany({
-      where: { id, userId },
-      data:  { letta: true },
-    }).catch(() => {});
-  }
-
   const notifica = await prisma.notificaBanner.findUnique({
     where:  { id },
     select: { href: true },
   }).catch(() => null);
+
+  // Segna come lette tutte le notifiche dello stesso utente che puntano allo stesso href
+  if (!isNaN(id)) {
+    const where = notifica?.href
+      ? { userId, href: notifica.href }
+      : { id, userId };
+    await prisma.notificaBanner.updateMany({
+      where,
+      data: { letta: true },
+    }).catch(() => {});
+  }
 
   res.redirect(notifica?.href || '/fanta/movimenti');
 });
