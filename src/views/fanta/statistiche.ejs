@@ -43,6 +43,43 @@
       .chart-card { padding: 16px 12px 14px; }
       .chart-card h2 { font-size: .82rem; }
     }
+
+    /* ── Tab system ───────────────────────────────────────────────── */
+    .page-tabs {
+      display: flex; gap: 0;
+      border-bottom: 2px solid var(--gray-200);
+      margin-bottom: 28px;
+    }
+    .page-tab-btn {
+      padding: 11px 28px; font-size: .88rem; font-weight: 700; cursor: pointer;
+      border: none; background: none; border-bottom: 3px solid transparent;
+      margin-bottom: -2px; color: var(--gray-500);
+      transition: color .15s, border-color .15s;
+    }
+    .page-tab-btn.active { color: var(--green-dark); border-bottom-color: var(--green-mid); }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+
+    /* ── Cruscotto personale (ex-plusvalenze) ─────────────────────── */
+    .section-title { font-size: .95rem; font-weight: 800; color: var(--green-dark); margin-bottom: 18px; text-transform: uppercase; letter-spacing: .6px; }
+    .sv  { font-size: 1.5rem; font-weight: 900; color: var(--green-dark); }
+    .sl  { font-size: .7rem; text-transform: uppercase; letter-spacing: .5px; color: var(--gray-400); margin-top: 3px; }
+    .sl-sub { font-size: .72rem; color: var(--gray-400); margin-top: 1px; }
+    .delta-pos { color: #15803d; font-weight: 700; }
+    .delta-neg { color: #b91c1c; font-weight: 700; }
+    .delta-zero { color: var(--gray-400); }
+    .fv-table th, .fv-table td { font-size: .82rem; }
+    .fv-table th { background: var(--green-dark); color: rgba(255,255,255,.85); }
+    .fv-footer { background: #f0fdf4; font-weight: 800; }
+    .fv-footer td { border-top: 2px solid var(--green-mid); padding: 12px 14px; font-size: .85rem; }
+    .ruolo-P { background: #dbeafe; color: #1d4ed8; padding: 2px 8px; border-radius: 99px; font-size: .68rem; font-weight: 800; }
+    .ruolo-D { background: #dcfce7; color: #166534; padding: 2px 8px; border-radius: 99px; font-size: .68rem; font-weight: 800; }
+    .ruolo-C { background: #fef9c3; color: #854d0e; padding: 2px 8px; border-radius: 99px; font-size: .68rem; font-weight: 800; }
+    .ruolo-A { background: #fee2e2; color: #991b1b; padding: 2px 8px; border-radius: 99px; font-size: .68rem; font-weight: 800; }
+    .pm-pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: .7rem; font-weight: 700; }
+    .pm-pill-vendita  { background: #d1fae5; color: #065f46; }
+    .pm-pill-acquisto { background: #dbeafe; color: #1d4ed8; }
+    .pm-pill-svincolo { background: #fdecea; color: var(--red); }
   </style>
 </head>
 <body>
@@ -58,6 +95,14 @@
   <% if (typeof error !== 'undefined' && error) { %>
   <div class="alert alert-error"><%= error %></div>
   <% } %>
+
+  <div class="page-tabs">
+    <button class="page-tab-btn" data-tab="lega">📊 Statistiche Lega</button>
+    <button class="page-tab-btn" data-tab="cruscotto">📈 Cruscotto Personale<% if (typeof pvTeam !== 'undefined' && pvTeam) { %> — <%= pvTeam.nome %><% } %></button>
+  </div>
+
+  <%/* ══ TAB: STATISTICHE LEGA ══════════════════════════════════════ */%>
+  <div id="tab-lega" class="tab-pane">
 
   <%/* ── KPI Globali ─────────────────────────────────────────────── */%>
   <div class="stat-grid" style="margin-bottom:24px;">
@@ -155,6 +200,281 @@
     <canvas id="chartEtaGiocatori" height="80"></canvas>
   </div>
 
+  </div><%/* /tab-lega */%>
+
+  <%/* ══ TAB: CRUSCOTTO PERSONALE ══════════════════════════════════ */%>
+  <div id="tab-cruscotto" class="tab-pane">
+
+  <% if (typeof pvTeam === 'undefined') { %>
+    <div class="chart-placeholder" style="padding:60px 20px; text-align:center; color:var(--gray-400); font-size:.95rem;">
+      ⚠️ Richiesto riavvio del server per caricare i dati del cruscotto.
+    </div>
+  <% } else if (!pvTeam) { %>
+    <div class="chart-placeholder" style="padding:60px 20px; text-align:center; color:var(--gray-400); font-size:.95rem;">
+      Non hai ancora un team associato a questo account.
+    </div>
+  <% } else { %>
+
+  <%/* ── KPI ────────────────────────────────────────────────────────── */%>
+  <div class="stat-grid" style="margin-bottom:24px;">
+    <div class="card card-sm">
+      <div class="sv"><%= pvSf.patrimonio.toLocaleString('it-IT') %> cr</div>
+      <div class="sl">Patrimonio totale</div>
+      <div class="sl-sub">Rosa + Crediti</div>
+    </div>
+    <div class="card card-sm">
+      <div class="sv"><%= pvSf.crediti.toLocaleString('it-IT') %> cr</div>
+      <div class="sl">Crediti disponibili</div>
+      <% const _cpct = pvSf.patrimonio > 0 ? Math.round(pvSf.crediti / pvSf.patrimonio * 100) : 0; %>
+      <div class="sl-sub"><%= _cpct %>% del patrimonio</div>
+    </div>
+    <div class="card card-sm">
+      <div class="sv"><%= pvSf.stipendi.toLocaleString('it-IT') %> cr</div>
+      <div class="sl">Monte stipendi</div>
+      <% const _spct = pvSf.patrimonio > 0 ? Math.round(pvSf.stipendi / pvSf.patrimonio * 100) : 0; %>
+      <div class="sl-sub"><%= _spct %>% del patrimonio</div>
+    </div>
+    <div class="card card-sm">
+      <div class="sv <%= pvPmNetto >= 0 ? 'delta-pos' : 'delta-neg' %>"><%= pvPmNetto >= 0 ? '+' : '' %><%= pvPmNetto.toLocaleString('it-IT') %> cr</div>
+      <div class="sl">P/M Realizzata netta</div>
+      <div class="sl-sub">Storico P2P + Svincoli</div>
+    </div>
+  </div>
+
+  <%/* ── Fair Value della Rosa ───────────────────────────────────────── */%>
+  <div class="card" style="padding:28px 28px 20px; margin-bottom:24px; overflow-x:auto;">
+    <h2 class="section-title">Fair Value della Rosa</h2>
+    <p style="font-size:.8rem; color:var(--gray-400); margin-bottom:16px; margin-top:-10px;">
+      Confronto tra il prezzo cartellino pagato all'acquisto e il valore TM attuale.
+    </p>
+    <% if (pvFairValue.length === 0) { %>
+    <div class="chart-placeholder">Nessun giocatore in rosa con contratto valido.</div>
+    <% } else { %>
+    <table class="fv-table">
+      <thead>
+        <tr>
+          <th>R.</th><th>Giocatore</th><th>Squadra</th>
+          <th style="text-align:right;">Pagato</th><th style="text-align:right;">Valore ora</th>
+          <th style="text-align:right;">Δ Valore</th><th style="text-align:right;">Δ %</th>
+          <th style="text-align:right;">Stipendio</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% pvFairValue.forEach(function(f) { %>
+        <tr>
+          <td><span class="ruolo-<%= f.giocatore.ruolo %>"><%= f.giocatore.ruolo %></span></td>
+          <td><strong><%= f.giocatore.nome %></strong></td>
+          <td style="color:var(--gray-400); font-size:.78rem;"><%= f.giocatore.squadra || '—' %></td>
+          <td style="text-align:right;"><%- f.prezzoAcquisto !== null ? f.prezzoAcquisto.toLocaleString('it-IT') + ' cr' : '<span style="color:var(--gray-300);">—</span>' %></td>
+          <td style="text-align:right;"><%- f.valoreOra > 0 ? f.valoreOra.toLocaleString('it-IT') + ' cr' : '<span style="color:var(--gray-300);">—</span>' %></td>
+          <% if (f.delta !== null) { %>
+          <td style="text-align:right;" class="<%= f.delta > 0 ? 'delta-pos' : (f.delta < 0 ? 'delta-neg' : 'delta-zero') %>"><%= f.delta >= 0 ? '+' : '' %><%= f.delta.toLocaleString('it-IT') %> cr</td>
+          <td style="text-align:right;" class="<%= f.deltaPct > 0 ? 'delta-pos' : (f.deltaPct < 0 ? 'delta-neg' : 'delta-zero') %>"><%= f.deltaPct >= 0 ? '+' : '' %><%= f.deltaPct.toLocaleString('it-IT') %>%</td>
+          <% } else { %>
+          <td style="text-align:right; color:var(--gray-300);">—</td><td style="text-align:right; color:var(--gray-300);">—</td>
+          <% } %>
+          <td style="text-align:right; color:var(--gray-400);"><%= f.importoOperazione > 0 ? f.importoOperazione.toLocaleString('it-IT') + ' cr' : '—' %></td>
+        </tr>
+        <% }); %>
+      </tbody>
+      <% if (pvFairValueTotale.totalePagato > 0) { %>
+      <tfoot>
+        <tr class="fv-footer">
+          <td colspan="3" style="font-weight:800;">Totale rosa (con cartellino)</td>
+          <td style="text-align:right;"><%= pvFairValueTotale.totalePagato.toLocaleString('it-IT') %> cr</td>
+          <td style="text-align:right;"><%= pvFairValueTotale.totaleValoreOra.toLocaleString('it-IT') %> cr</td>
+          <td style="text-align:right;" class="<%= pvFairValueTotale.delta >= 0 ? 'delta-pos' : 'delta-neg' %>"><%= pvFairValueTotale.delta >= 0 ? '+' : '' %><%= pvFairValueTotale.delta.toLocaleString('it-IT') %> cr</td>
+          <td colspan="2"></td>
+        </tr>
+      </tfoot>
+      <% } %>
+    </table>
+    <% } %>
+  </div>
+
+  <%/* ── Salary Efficiency + Conto Economico ──────────────────────── */%>
+  <div class="stats-grid-2col">
+    <div class="chart-card">
+      <h2>Salary Efficiency</h2>
+      <p style="font-size:.75rem; color:var(--gray-400); margin-top:-12px; margin-bottom:16px;">Stipendio per ogni milione di euro di valore TM (cr/M€)</p>
+      <% if (pvSalaryEff.length === 0) { %>
+      <div class="chart-placeholder">Dati insufficienti per calcolare l'efficienza salariale.</div>
+      <% } else { %>
+      <canvas id="chartSalary" height="<%- Math.min(Math.max(pvSalaryEff.length * 28, 180), 420) %>"></canvas>
+      <% } %>
+    </div>
+    <div class="chart-card">
+      <h2>Conto Economico Stagione</h2>
+      <p style="font-size:.75rem; color:var(--gray-400); margin-top:-12px; margin-bottom:16px;">
+        Entrate e uscite per categoria. Saldo:
+        <strong class="<%= pvContoEco.saldo >= 0 ? 'delta-pos' : 'delta-neg' %>"><%= pvContoEco.saldo >= 0 ? '+' : '' %><%= pvContoEco.saldo.toLocaleString('it-IT') %> cr</strong>
+      </p>
+      <% if (pvContoEco.categorie.length === 0) { %>
+      <div class="chart-placeholder">Nessun movimento registrato per la stagione corrente.</div>
+      <% } else { %>
+      <canvas id="chartContoEco" height="<%- Math.min(Math.max(pvContoEco.categorie.length * 48, 200), 380) %>"></canvas>
+      <% } %>
+    </div>
+  </div>
+
+  <%/* ── Trend Patrimonio ────────────────────────────────────────── */%>
+  <div class="chart-card" style="margin-bottom:24px;">
+    <h2>Trend Patrimonio</h2>
+    <% if (pvTrendPatrimonio.length < 2) { %>
+    <div class="chart-placeholder">Servono almeno 2 snapshot per visualizzare il trend.<% if (pvTrendPatrimonio.length === 1) { %><br><small>(1 punto disponibile — "Ora")</small><% } %></div>
+    <% } else { %>
+    <canvas id="chartTrend" height="90"></canvas>
+    <% } %>
+  </div>
+
+  <%/* ── Plus/Minusvalenze Realizzate ───────────────────────────── */%>
+  <div class="card" style="margin-bottom:24px; overflow-x:auto;">
+    <h2 class="section-title" style="padding:24px 28px 0;">Plus/Minusvalenze Realizzate</h2>
+    <p style="font-size:.8rem; color:var(--gray-400); padding:0 28px 16px; margin:0;">Operazioni di mercato chiuse (vendite P2P e rimborsi svincoli) con netto storico.</p>
+    <% const _tuttiDet = [...pvP2p.dettagli.map(d => ({ ...d, sez: 'p2p' })), ...pvSvincoli.dettagli.map(d => ({ tipo: 'svincolo', ...d, sez: 'svincolo' }))].sort((a, b) => new Date(b.data) - new Date(a.data)); %>
+    <% if (_tuttiDet.length === 0) { %>
+    <div class="chart-placeholder">Nessuna operazione di mercato registrata.</div>
+    <% } else { %>
+    <table style="min-width:100%;">
+      <thead><tr><th>Data</th><th>Tipo</th><th>Giocatore</th><th style="text-align:right;">Importo</th></tr></thead>
+      <tbody>
+        <% _tuttiDet.forEach(function(d) { %>
+        <tr>
+          <td style="color:var(--gray-400); font-size:.78rem; white-space:nowrap;"><%= new Date(d.data).toLocaleDateString('it-IT', { day:'2-digit', month:'short', year:'numeric' }) %></td>
+          <td>
+            <% if (d.tipo === 'vendita')  { %><span class="pm-pill pm-pill-vendita">Vendita P2P</span><% } %>
+            <% if (d.tipo === 'acquisto') { %><span class="pm-pill pm-pill-acquisto">Acquisto P2P</span><% } %>
+            <% if (d.tipo === 'svincolo') { %><span class="pm-pill pm-pill-svincolo">Svincolo</span><% } %>
+          </td>
+          <td><strong><%= d.ctx && d.ctx.giocatoreNome ? d.ctx.giocatoreNome : '—' %></strong></td>
+          <td style="text-align:right;" class="<%= d.imp >= 0 ? 'delta-pos' : 'delta-neg' %>"><strong><%= d.imp >= 0 ? '+' : '-' %><%= Math.abs(d.imp).toLocaleString('it-IT') %> cr</strong></td>
+        </tr>
+        <% }); %>
+      </tbody>
+      <tfoot>
+        <tr style="background:#f8fdf9; border-top:2px solid var(--green-mid);">
+          <td colspan="2" style="padding:12px 14px; font-size:.8rem; color:var(--gray-400);">
+            P2P: <strong class="<%= pvP2p.netto >= 0 ? 'delta-pos' : 'delta-neg' %>"><%= pvP2p.netto >= 0 ? '+' : '' %><%= pvP2p.netto.toLocaleString('it-IT') %> cr</strong>
+            &nbsp;|&nbsp;
+            Svincoli: <strong class="delta-pos">+<%= pvSvincoli.entrate.toLocaleString('it-IT') %> cr</strong>
+          </td>
+          <td style="padding:12px 14px; font-weight:800; font-size:.88rem;">Netto complessivo</td>
+          <td style="text-align:right; padding:12px 14px; font-size:1.1rem; font-weight:900;" class="<%= pvPmNetto >= 0 ? 'delta-pos' : 'delta-neg' %>"><%= pvPmNetto >= 0 ? '+' : '' %><%= pvPmNetto.toLocaleString('it-IT') %> cr</td>
+        </tr>
+      </tfoot>
+    </table>
+    <% } %>
+  </div>
+
+  <%/* ── Confronto Lega ─────────────────────────────────────────── */%>
+  <div style="margin-bottom:40px;">
+    <h2 class="section-title" style="padding:0 4px 10px; border-bottom:2px solid var(--green-mid); margin-bottom:24px; font-size:1rem;">Confronto Lega — Spending vs Valore TM</h2>
+
+    <div class="chart-card" style="margin-bottom:24px;">
+      <h2>Rivalutazione Latente per Team</h2>
+      <p style="font-size:.75rem; color:var(--gray-400); margin-top:-12px; margin-bottom:16px;">Σ(Valore TM live − Prezzo acquisto). Il tuo team è evidenziato con bordo scuro.</p>
+      <% if (pvRivalutazioneRanking.length === 0) { %>
+      <div class="chart-placeholder">Dati insufficienti.</div>
+      <% } else { %>
+      <canvas id="chartRivalutazione" height="<%= Math.min(Math.max(pvRivalutazioneRanking.length * 36, 180), 500) %>"></canvas>
+      <% } %>
+    </div>
+
+    <div class="card" style="padding:24px 28px 20px; margin-bottom:24px; overflow-x:auto;">
+      <h2 class="section-title">Efficienza Mercato P2P vs Valore TM</h2>
+      <p style="font-size:.8rem; color:var(--gray-400); margin-bottom:16px; margin-top:-10px;">Δ = Prezzo pagato − Valore TM. Δ negativo = acquirente sotto il TM (affare).</p>
+      <% if (pvTopAffariP2P.length === 0 && pvTopSopravvalutazioniP2P.length === 0) { %>
+      <div class="chart-placeholder">Nessuna trattativa P2P completata con TM disponibile.</div>
+      <% } else { %>
+      <div class="stats-grid-2col" style="margin-bottom:0;">
+        <div>
+          <p style="font-size:.8rem; font-weight:800; color:#166534; margin-bottom:10px;">Top 5 Acquisti Sottocosto</p>
+          <table style="min-width:100%; font-size:.8rem;">
+            <thead><tr><th>Giocatore</th><th>Acquirente</th><th style="text-align:right;">Pagato</th><th style="text-align:right;">TM ref.</th><th style="text-align:right;">Δ</th></tr></thead>
+            <tbody>
+              <% pvTopAffariP2P.forEach(function(t) { %>
+              <tr>
+                <td><strong><%= t.giocatoreNome %></strong> <span class="ruolo-<%= t.ruolo %>"><%= t.ruolo %></span></td>
+                <td style="color:var(--gray-400); font-size:.75rem;"><%= t.acquirente %></td>
+                <td style="text-align:right;"><%= t.importoOfferta.toLocaleString('it-IT') %> cr</td>
+                <td style="text-align:right;"><%= t.valoreRiferimento.toLocaleString('it-IT') %> cr</td>
+                <td style="text-align:right;" class="<%= t.delta <= 0 ? 'delta-pos' : 'delta-neg' %>"><strong><%= t.delta >= 0 ? '+' : '' %><%= t.delta.toLocaleString('it-IT') %> cr</strong></td>
+              </tr>
+              <% }); %>
+            </tbody>
+          </table>
+        </div>
+        <div>
+          <p style="font-size:.8rem; font-weight:800; color:#166534; margin-bottom:10px;">Top 5 Vendite Sopra TM</p>
+          <table style="min-width:100%; font-size:.8rem;">
+            <thead><tr><th>Giocatore</th><th>Venditore</th><th style="text-align:right;">Incassato</th><th style="text-align:right;">TM ref.</th><th style="text-align:right;">Δ</th></tr></thead>
+            <tbody>
+              <% pvTopSopravvalutazioniP2P.forEach(function(t) { %>
+              <tr>
+                <td><strong><%= t.giocatoreNome %></strong> <span class="ruolo-<%= t.ruolo %>"><%= t.ruolo %></span></td>
+                <td style="color:var(--gray-400); font-size:.75rem;"><%= t.venditore %></td>
+                <td style="text-align:right;"><%= t.importoOfferta.toLocaleString('it-IT') %> cr</td>
+                <td style="text-align:right;"><%= t.valoreRiferimento.toLocaleString('it-IT') %> cr</td>
+                <td style="text-align:right;" class="<%= t.delta >= 0 ? 'delta-pos' : 'delta-neg' %>"><strong><%= t.delta >= 0 ? '+' : '' %><%= t.delta.toLocaleString('it-IT') %> cr</strong></td>
+              </tr>
+              <% }); %>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <% } %>
+    </div>
+
+    <div class="card" style="padding:24px 28px 20px; overflow-x:auto;">
+      <h2 class="section-title">Efficienza Asta vs Valore TM</h2>
+      <p style="font-size:.8rem; color:var(--gray-400); margin-bottom:16px; margin-top:-10px;">Δ negativo = pagato meno del TM (affare); Δ positivo = sopravvalutato.</p>
+      <% if (pvTopAffariAsta.length === 0 && pvTopSopravvalutazioniAsta.length === 0) { %>
+      <div class="chart-placeholder">Nessun acquisto d'asta con TM disponibile.</div>
+      <% } else { %>
+      <div class="stats-grid-2col" style="margin-bottom:0;">
+        <div>
+          <p style="font-size:.8rem; font-weight:800; color:#166534; margin-bottom:10px;">Top 5 Affari d'Asta</p>
+          <table style="min-width:100%; font-size:.8rem;">
+            <thead><tr><th>Giocatore</th><th>Team</th><th style="text-align:right;">Pagato</th><th style="text-align:right;">TM asta</th><th style="text-align:right;">Δ</th></tr></thead>
+            <tbody>
+              <% pvTopAffariAsta.forEach(function(c) { %>
+              <tr>
+                <td><strong><%= c.giocatore.nome %></strong> <span class="ruolo-<%= c.giocatore.ruolo %>"><%= c.giocatore.ruolo %></span></td>
+                <td style="color:var(--gray-400); font-size:.75rem;"><%= c.fantaTeam.nome %></td>
+                <td style="text-align:right;"><%= c.prezzoAcquisto.toLocaleString('it-IT') %> cr</td>
+                <td style="text-align:right;"><%= c.valoreTMAsta.toLocaleString('it-IT') %> cr</td>
+                <td style="text-align:right;" class="<%= c.delta <= 0 ? 'delta-pos' : 'delta-neg' %>"><strong><%= c.delta >= 0 ? '+' : '' %><%= c.delta.toLocaleString('it-IT') %> cr</strong></td>
+              </tr>
+              <% }); %>
+            </tbody>
+          </table>
+        </div>
+        <div>
+          <p style="font-size:.8rem; font-weight:800; color:#166534; margin-bottom:10px;">Top 5 Sopravvalutazioni Asta</p>
+          <table style="min-width:100%; font-size:.8rem;">
+            <thead><tr><th>Giocatore</th><th>Team</th><th style="text-align:right;">Pagato</th><th style="text-align:right;">TM asta</th><th style="text-align:right;">Δ</th></tr></thead>
+            <tbody>
+              <% pvTopSopravvalutazioniAsta.forEach(function(c) { %>
+              <tr>
+                <td><strong><%= c.giocatore.nome %></strong> <span class="ruolo-<%= c.giocatore.ruolo %>"><%= c.giocatore.ruolo %></span></td>
+                <td style="color:var(--gray-400); font-size:.75rem;"><%= c.fantaTeam.nome %></td>
+                <td style="text-align:right;"><%= c.prezzoAcquisto.toLocaleString('it-IT') %> cr</td>
+                <td style="text-align:right;"><%= c.valoreTMAsta.toLocaleString('it-IT') %> cr</td>
+                <td style="text-align:right;" class="<%= c.delta <= 0 ? 'delta-pos' : 'delta-neg' %>"><strong><%= c.delta >= 0 ? '+' : '' %><%= c.delta.toLocaleString('it-IT') %> cr</strong></td>
+              </tr>
+              <% }); %>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <% } %>
+    </div>
+  </div>
+
+  <% } /* /pvTeam check */ %>
+
+  </div><%/* /tab-cruscotto */%>
+
 </div>
 
 <script>
@@ -174,6 +494,25 @@
 
   const FONT = { family: 'Rajdhani', size: 12 };
   const FONT_SM = { family: 'Rajdhani', size: 11 };
+
+  // ── Tab switching ────────────────────────────────────────────────────────
+  (function () {
+    const params   = new URLSearchParams(window.location.search);
+    const initTab  = params.get('tab') === 'cruscotto' ? 'cruscotto' : 'lega';
+    const panes    = document.querySelectorAll('.tab-pane');
+    const tabBtns  = document.querySelectorAll('.page-tab-btn');
+
+    function activate(name) {
+      panes.forEach(p => p.classList.toggle('active', p.id === 'tab-' + name));
+      tabBtns.forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+      const url = new URL(window.location);
+      name === 'lega' ? url.searchParams.delete('tab') : url.searchParams.set('tab', name);
+      history.replaceState(null, '', url);
+    }
+
+    tabBtns.forEach(b => b.addEventListener('click', () => activate(b.dataset.tab)));
+    activate(initTab);
+  })();
 
   // ── Chart 1: Evoluzione Patrimonio ─────────────────────────────────
   const ctxEv = document.getElementById('chartEvoluzione');
@@ -375,6 +714,77 @@
       },
     });
   }
+
+  // ── Cruscotto: Salary Efficiency ─────────────────────────────────────────
+  var ctxSal = document.getElementById('chartSalary');
+  if (ctxSal && _cd.salaryEff) {
+    var avg = _cd.salaryEff.avg;
+    new Chart(ctxSal, {
+      type: 'bar',
+      data: {
+        labels: _cd.salaryEff.labels,
+        datasets: [{ label: 'Stip/Valore (cr/M€)', data: _cd.salaryEff.data,
+          backgroundColor: _cd.salaryEff.data.map(function (v) { return v > avg ? 'rgba(234,88,12,.80)' : 'rgba(34,197,94,.72)'; }),
+          borderRadius: 3 }],
+      },
+      options: {
+        responsive: true, indexAxis: 'y',
+        plugins: {
+          legend: { display: false },
+          tooltip: { callbacks: { label: function (ctx) { return ctx.parsed.x.toFixed(2) + ' cr/M€' + (ctx.parsed.x > avg ? ' ⚠ sopra media' : ' ✓ sotto media'); }, afterLabel: function () { return 'Media: ' + avg.toFixed(2) + ' cr/M€'; } } },
+        },
+        scales: { x: { beginAtZero: true, ticks: { font: FONT_SM, callback: function (v) { return v.toFixed(1); } } }, y: { ticks: { font: FONT_SM } } },
+      },
+      plugins: [{ id: 'avgLine', afterDraw: function (chart) {
+        var ctx2 = chart.ctx; var xScale = chart.scales.x; var yScale = chart.scales.y;
+        var xPixel = xScale.getPixelForValue(avg);
+        ctx2.save(); ctx2.beginPath(); ctx2.moveTo(xPixel, yScale.top); ctx2.lineTo(xPixel, yScale.bottom);
+        ctx2.strokeStyle = 'rgba(192,53,53,.7)'; ctx2.lineWidth = 1.5; ctx2.setLineDash([5, 4]); ctx2.stroke();
+        ctx2.font = '700 10px Rajdhani'; ctx2.fillStyle = 'rgba(192,53,53,.9)'; ctx2.fillText('Media: ' + avg.toFixed(2), xPixel + 4, yScale.top + 12); ctx2.restore();
+      }}],
+    });
+  }
+
+  // ── Cruscotto: Conto Economico ────────────────────────────────────────────
+  var ctxCE = document.getElementById('chartContoEco');
+  if (ctxCE && _cd.contoEco) {
+    new Chart(ctxCE, {
+      type: 'bar',
+      data: { labels: _cd.contoEco.labels, datasets: [
+        { label: 'Entrate', data: _cd.contoEco.entrate, backgroundColor: 'rgba(34,197,94,.72)', borderRadius: 3 },
+        { label: 'Uscite',  data: _cd.contoEco.uscite,  backgroundColor: 'rgba(192,53,53,.75)', borderRadius: 3 },
+      ]},
+      options: { responsive: true, plugins: { legend: { labels: { font: FONT } }, tooltip: { callbacks: { label: function (ctx) { return ctx.dataset.label + ': ' + ctx.parsed.y.toLocaleString('it-IT') + ' cr'; } } } }, scales: { x: { ticks: { font: FONT_SM } }, y: { beginAtZero: true, ticks: { font: FONT_SM, callback: function (v) { return v.toLocaleString('it-IT') + ' cr'; } } } } },
+    });
+  }
+
+  // ── Cruscotto: Trend Patrimonio ───────────────────────────────────────────
+  var ctxTr = document.getElementById('chartTrend');
+  if (ctxTr && _cd.trend) {
+    new Chart(ctxTr, {
+      type: 'line',
+      data: { labels: _cd.trend.labels, datasets: [
+        { label: 'Valore Rosa', data: _cd.trend.valoreRose, backgroundColor: 'rgba(192,53,53,.25)', borderColor: 'rgba(192,53,53,.85)', borderWidth: 2, fill: 'origin', tension: 0.3, pointRadius: 5, spanGaps: true },
+        { label: 'Crediti',    data: _cd.trend.crediti,    backgroundColor: 'rgba(100,160,230,.30)', borderColor: 'rgba(37,99,235,.80)', borderWidth: 2, fill: '-1', tension: 0.3, pointRadius: 5, spanGaps: true },
+      ]},
+      options: { responsive: true, interaction: { mode: 'index', intersect: false }, plugins: { legend: { labels: { font: FONT } }, tooltip: { callbacks: { label: function (ctx) { return ctx.dataset.label + ': ' + ctx.parsed.y.toLocaleString('it-IT') + ' cr'; } } } }, scales: { x: { ticks: { font: FONT_SM } }, y: { beginAtZero: false, ticks: { font: FONT_SM, callback: function (v) { return v.toLocaleString('it-IT') + ' cr'; } } } } },
+    });
+  }
+
+  // ── Cruscotto: Rivalutazione Latente ─────────────────────────────────────
+  var ctxRiv = document.getElementById('chartRivalutazione');
+  if (ctxRiv && _cd.rivalutazione) {
+    var rivData = _cd.rivalutazione.data; var rivIsMyTeam = _cd.rivalutazione.isMyTeam;
+    new Chart(ctxRiv, {
+      type: 'bar',
+      data: { labels: _cd.rivalutazione.labels, datasets: [{ label: 'Rivalutazione latente (cr)', data: rivData,
+        backgroundColor: rivData.map(function (v, i) { return rivIsMyTeam[i] ? (v >= 0 ? 'rgba(21,128,61,.90)' : 'rgba(185,28,28,.90)') : (v >= 0 ? 'rgba(34,197,94,.65)' : 'rgba(192,53,53,.60)'); }),
+        borderColor: rivIsMyTeam.map(function (is) { return is ? '#111' : 'transparent'; }),
+        borderWidth: rivIsMyTeam.map(function (is) { return is ? 2 : 0; }), borderRadius: 3 }] },
+      options: { responsive: true, indexAxis: 'y', plugins: { legend: { display: false }, tooltip: { callbacks: { label: function (ctx) { var v = ctx.parsed.x; return (v >= 0 ? '+' : '') + v.toLocaleString('it-IT') + ' cr'; } } } }, scales: { x: { ticks: { font: FONT_SM, callback: function (v) { return v.toLocaleString('it-IT') + ' cr'; } } }, y: { ticks: { font: FONT_SM } } } },
+    });
+  }
+
 })();
 </script>
 </body>

@@ -1822,37 +1822,97 @@ async function showPlusvalenze(req, res) {
 // ── Statistiche ──────────────────────────────────────────────────────────────
 
 async function showStatistiche(req, res) {
+  const r2 = (n) => Math.round(n * 100) / 100;
+
+  const _emptyPv = () => ({
+    pvTeam: null,
+    pvSf: { crediti: 0, valoreRose: 0, patrimonio: 0, stipendi: 0 },
+    pvFairValue: [], pvFairValueTotale: { totalePagato: 0, totaleValoreOra: 0, delta: 0 },
+    pvSalaryEff: [], pvAvgCoefficienti: 0,
+    pvContoEco: { categorie: [], totalEntrate: 0, totalUscite: 0, saldo: 0 },
+    pvTrendPatrimonio: [],
+    pvP2p: { entrate: 0, uscite: 0, netto: 0, dettagli: [] },
+    pvSvincoli: { entrate: 0, netto: 0, dettagli: [] },
+    pvPmNetto: 0,
+    pvRivalutazioneRanking: [],
+    pvTopAffariP2P: [], pvTopSopravvalutazioniP2P: [],
+    pvTopAffariAsta: [], pvTopSopravvalutazioniAsta: [],
+  });
+
   try {
-    // Stagione corrente (es. "2025/26")
     const now   = new Date();
     const year  = now.getFullYear();
     const month = now.getMonth() + 1;
     const stagione = month >= 7
       ? `${year}/${String(year + 1).slice(2)}`
       : `${year - 1}/${String(year).slice(2)}`;
+    const [annoInizio] = stagione.split('/');
+    const inizioStagione = new Date(`${annoInizio}-07-01T00:00:00Z`);
 
-    // Snapshot storici ordinati cronologicamente (listSnapshots → DESC, inverto)
-    const snapshotsDesc = await snapshotSvc.listSnapshots(stagione);
-    const snapshots = [...snapshotsDesc].reverse();
+    const myTeam = await prisma.fantaTeam.findFirst({
+      where: { userId: req.user.id },
+      select: { id: true, nome: true },
+    });
 
-    // Situazione live — stesso pattern di showClassifica
-    const rawRecords = await prisma.situazioneFinanziaria.findMany({
-      orderBy: { patrimonio: "desc" },
-      include: {
-        fantaTeam: {
-          include: {
-            contratti: {
-              where: { valido: true },
-              select: {
-                id: true, tipo: true, importoOperazione: true,
-                giocatore: { select: { id: true, valore: true, eta: true } },
+    // Tutte le query in parallelo (league + personal)
+    const [
+      snapshotsDesc,
+      rawRecords,
+      movRaw,
+      sfRecord,
+      contrattiValidi,
+      movimentiTutti,
+      movimentiStagioneRaw,
+    ] = await Promise.all([
+      snapshotSvc.listSnapshots(stagione),
+      prisma.situazioneFinanziaria.findMany({
+        orderBy: { patrimonio: 'desc' },
+        include: {
+          fantaTeam: {
+            include: {
+              contratti: {
+                where: { valido: true },
+                select: {
+                  id: true, tipo: true, importoOperazione: true,
+                  giocatore: { select: { id: true, valore: true, eta: true } },
+                },
               },
             },
           },
         },
-      },
-    });
+      }),
+      prisma.movimentoFinanziario.groupBy({
+        by: ['causale'],
+        _sum: { importo: true },
+        where: { importo: { lt: 0 }, createdAt: { gte: inizioStagione } },
+      }),
+      myTeam ? prisma.situazioneFinanziaria.findFirst({
+        where: { fantaTeamId: myTeam.id },
+        select: { id: true, crediti: true },
+      }) : Promise.resolve(null),
+      myTeam ? prisma.contratto.findMany({
+        where: { fantaTeamId: myTeam.id, valido: true, tipo: 'Acquisto' },
+        select: {
+          prezzoAcquisto: true, importoOperazione: true,
+          giocatore: { select: { id: true, nome: true, ruolo: true, squadra: true, valore: true } },
+        },
+        orderBy: { giocatore: { nome: 'asc' } },
+      }) : Promise.resolve([]),
+      myTeam ? prisma.movimentoFinanziario.findMany({
+        where: { fantaTeamId: myTeam.id },
+        select: { causale: true, importo: true, contesto: true, createdAt: true },
+        orderBy: { createdAt: 'desc' },
+      }) : Promise.resolve([]),
+      myTeam ? prisma.movimentoFinanziario.groupBy({
+        by: ['causale'],
+        _sum: { importo: true },
+        where: { fantaTeamId: myTeam.id, createdAt: { gte: inizioStagione } },
+      }) : Promise.resolve([]),
+    ]);
 
+    const snapshots = [...snapshotsDesc].reverse();
+
+    // ── League stats ──────────────────────────────────────────────────────────
     const classifica = rawRecords.map((p) => {
       const contratti = p.fantaTeam?.contratti ?? [];
       const seen = new Set();
@@ -1860,33 +1920,23 @@ async function showStatistiche(req, res) {
       for (const c of contratti) {
         if (seen.has(c.giocatore.id)) continue;
         seen.add(c.giocatore.id);
-        if (c.tipo === "Acquisto") {
+        if (c.tipo === 'Acquisto') {
           valoreRose += c.giocatore.valore ? +c.giocatore.valore : 0;
           stipendi   += c.importoOperazione ? +c.importoOperazione : 0;
-        } else if (c.tipo === "Prestito") {
+        } else if (c.tipo === 'Prestito') {
           montePrestiti += c.importoOperazione ? +c.importoOperazione : 0;
         }
         if (c.giocatore.eta != null) { etaSomma += c.giocatore.eta; etaCount++; }
       }
       const crediti    = +p.crediti;
-      valoreRose       = Math.round(valoreRose * 100) / 100;
-      stipendi         = Math.round(stipendi * 100) / 100;
-      montePrestiti    = Math.round(montePrestiti * 100) / 100;
-      const patrimonio = Math.round((valoreRose + crediti) * 100) / 100;
+      valoreRose       = r2(valoreRose);
+      stipendi         = r2(stipendi);
+      montePrestiti    = r2(montePrestiti);
+      const patrimonio = r2(valoreRose + crediti);
       const giocatoriTesserati = seen.size;
-      const etaMedia = etaCount > 0 ? Math.round((etaSomma / etaCount) * 100) / 100 : 0;
+      const etaMedia = etaCount > 0 ? r2(etaSomma / etaCount) : 0;
       return { nomePresidente: p.nomePresidente, valoreRose, crediti, patrimonio, giocatoriTesserati, etaMedia, stipendi, montePrestiti };
     }).sort((a, b) => b.patrimonio - a.patrimonio);
-
-    // Movimenti raggruppati per causale (solo uscite della stagione corrente)
-    const [annoInizio] = stagione.split('/');
-    const inizioStagione = new Date(`${annoInizio}-07-01T00:00:00Z`);
-
-    const movRaw = await prisma.movimentoFinanziario.groupBy({
-      by: ['causale'],
-      _sum: { importo: true },
-      where: { importo: { lt: 0 }, createdAt: { gte: inizioStagione } },
-    });
 
     const macroLabel = {
       ACQUISTO_ASTA:                   'Acquisti Asta',
@@ -1902,21 +1952,15 @@ async function showStatistiche(req, res) {
     for (const row of movRaw) {
       const label  = macroLabel[row.causale] || 'Altro';
       const valore = Math.abs(Number(row._sum.importo));
-      movPerCausale[label] = (movPerCausale[label] || 0) + valore;
-    }
-    // Arrotonda i totali per macro-categoria
-    for (const k of Object.keys(movPerCausale)) {
-      movPerCausale[k] = Math.round(movPerCausale[k] * 100) / 100;
+      movPerCausale[label] = r2((movPerCausale[label] || 0) + valore);
     }
 
-    // KPI globali
-    const totPatrimonio = Math.round(classifica.reduce((s, t) => s + t.patrimonio, 0) * 100) / 100;
-    const totStipendi   = Math.round(classifica.reduce((s, t) => s + t.stipendi,   0) * 100) / 100;
+    const totPatrimonio = r2(classifica.reduce((s, t) => s + t.patrimonio, 0));
+    const totStipendi   = r2(classifica.reduce((s, t) => s + t.stipendi,   0));
     const avgCrediti    = classifica.length
-      ? Math.round(classifica.reduce((s, t) => s + t.crediti, 0) / classifica.length * 100) / 100
+      ? r2(classifica.reduce((s, t) => s + t.crediti, 0) / classifica.length)
       : 0;
 
-    // Delta primo ↔ ultimo snapshot
     let deltaSnapshot = [];
     if (snapshots.length >= 2) {
       const primo  = snapshots[0];
@@ -1926,13 +1970,178 @@ async function showStatistiche(req, res) {
       const nomi = [...new Set([...Object.keys(primoMap), ...Object.keys(ultimoMap)])];
       deltaSnapshot = nomi.map(nome => ({
         nomePresidente:   nome,
-        patrimonioInizio: Math.round((primoMap[nome]  ?? 0) * 100) / 100,
-        patrimonioFine:   Math.round((ultimoMap[nome] ?? 0) * 100) / 100,
-        delta: Math.round(((ultimoMap[nome] ?? 0) - (primoMap[nome] ?? 0)) * 100) / 100,
+        patrimonioInizio: r2(primoMap[nome]  ?? 0),
+        patrimonioFine:   r2(ultimoMap[nome] ?? 0),
+        delta: r2((ultimoMap[nome] ?? 0) - (primoMap[nome] ?? 0)),
       })).sort((a, b) => b.delta - a.delta);
     }
 
-    // Dati per i grafici (valori Decimal già convertiti in number)
+    // ── Personal cruscotto (pv*) ──────────────────────────────────────────────
+    let {
+      pvTeam, pvSf, pvFairValue, pvFairValueTotale,
+      pvSalaryEff, pvAvgCoefficienti, pvContoEco, pvTrendPatrimonio,
+      pvP2p, pvSvincoli, pvPmNetto,
+      pvRivalutazioneRanking, pvTopAffariP2P, pvTopSopravvalutazioniP2P,
+      pvTopAffariAsta, pvTopSopravvalutazioniAsta,
+    } = _emptyPv();
+
+    if (myTeam) {
+      pvTeam = myTeam;
+
+      // sf
+      const seenLive = new Set();
+      let _vr = 0, _st = 0;
+      for (const c of contrattiValidi) {
+        if (seenLive.has(c.giocatore.id)) continue;
+        seenLive.add(c.giocatore.id);
+        _vr += c.giocatore.valore ? +c.giocatore.valore : 0;
+        _st += c.importoOperazione ? +c.importoOperazione : 0;
+      }
+      const _cr = sfRecord ? +sfRecord.crediti : 0;
+      pvSf = { crediti: _cr, valoreRose: r2(_vr), patrimonio: r2(r2(_vr) + _cr), stipendi: r2(_st) };
+
+      // fairValue
+      const seenFV = new Set();
+      for (const c of contrattiValidi) {
+        if (seenFV.has(c.giocatore.id)) continue;
+        seenFV.add(c.giocatore.id);
+        const valoreOra = c.giocatore.valore ? +c.giocatore.valore : 0;
+        const prezzoAcq = c.prezzoAcquisto  ? +c.prezzoAcquisto  : null;
+        const delta     = prezzoAcq !== null ? r2(valoreOra - prezzoAcq) : null;
+        const deltaPct  = (prezzoAcq !== null && prezzoAcq > 0) ? r2(((valoreOra - prezzoAcq) / prezzoAcq) * 100) : null;
+        pvFairValue.push({ giocatore: c.giocatore, prezzoAcquisto: prezzoAcq, importoOperazione: c.importoOperazione ? +c.importoOperazione : 0, valoreOra, delta, deltaPct });
+      }
+      pvFairValue.sort((a, b) => {
+        if (a.delta === null && b.delta === null) return 0;
+        if (a.delta === null) return 1;
+        if (b.delta === null) return -1;
+        return b.delta - a.delta;
+      });
+      const fvConDelta = pvFairValue.filter(f => f.delta !== null);
+      pvFairValueTotale = {
+        totalePagato:    r2(fvConDelta.reduce((s, f) => s + f.prezzoAcquisto, 0)),
+        totaleValoreOra: r2(fvConDelta.reduce((s, f) => s + f.valoreOra, 0)),
+        delta:           r2(fvConDelta.reduce((s, f) => s + f.delta, 0)),
+      };
+
+      // salaryEff
+      const seenSE = new Set();
+      for (const c of contrattiValidi) {
+        if (seenSE.has(c.giocatore.id)) continue;
+        seenSE.add(c.giocatore.id);
+        const stip = c.importoOperazione ? +c.importoOperazione : 0;
+        const val  = c.giocatore.valore ? +c.giocatore.valore : 0;
+        if (stip > 0 && val > 0) pvSalaryEff.push({ nome: c.giocatore.nome, ruolo: c.giocatore.ruolo, stipendio: stip, valore: val, coefficiente: r2(stip / val * 100) });
+      }
+      pvSalaryEff.sort((a, b) => b.coefficiente - a.coefficiente);
+      pvAvgCoefficienti = pvSalaryEff.length ? r2(pvSalaryEff.reduce((s, e) => s + e.coefficiente, 0) / pvSalaryEff.length) : 0;
+
+      // contoEco
+      const causaleLabel = {
+        ACQUISTO_ASTA: 'Acquisti Asta', TRASFERIMENTO_P2P_ACQUISTO: 'Acquisti P2P', ATTIVAZIONE_DIFFERITO: 'Acquisti P2P',
+        PAGAMENTO_STIPENDIO_RINNOVO: 'Stipendi', PAGAMENTO_STIPENDIO_P2P: 'Stipendi', PAGAMENTO_STIPENDIO_PLURIENNALE: 'Stipendi',
+        STORNO_STIPENDIO_P2P: 'Stipendi', STORNO_STIPENDIO_INATTIVO: 'Stipendi',
+        PENALE_TAGLIO: 'Penali', TRASFERIMENTO_P2P_VENDITA: 'Vendite P2P',
+        SVINCOLO_RIMBORSO: 'Svincoli', SVINCOLO_RIMBORSO_CLAUSOLA: 'Svincoli',
+        PREMIO_CLASSIFICA: 'Premi', AGGIUSTAMENTO_MANUALE: 'Aggiustamenti',
+      };
+      const ceMap = {};
+      for (const row of movimentiStagioneRaw) {
+        const label = causaleLabel[row.causale] || 'Altro';
+        const imp   = Number(row._sum.importo);
+        if (!ceMap[label]) ceMap[label] = { entrate: 0, uscite: 0 };
+        if (imp >= 0) ceMap[label].entrate += imp; else ceMap[label].uscite += Math.abs(imp);
+      }
+      const ORDINE_CONTO = ['Acquisti Asta','Acquisti P2P','Stipendi','Penali','Vendite P2P','Svincoli','Premi','Aggiustamenti','Altro'];
+      const categorie = ORDINE_CONTO.filter(l => ceMap[l]).map(l => ({ label: l, entrate: r2(ceMap[l].entrate), uscite: r2(ceMap[l].uscite) }));
+      pvContoEco = { categorie, totalEntrate: r2(categorie.reduce((s, c) => s + c.entrate, 0)), totalUscite: r2(categorie.reduce((s, c) => s + c.uscite, 0)), saldo: r2(categorie.reduce((s, c) => s + c.entrate - c.uscite, 0)) };
+
+      // trendPatrimonio
+      const sfId = sfRecord?.id;
+      pvTrendPatrimonio = snapshots.map(s => {
+        const riga = s.righe.find(r => r.fantaTeamId === myTeam.id || (sfId && r.sfId === sfId));
+        if (!riga) return null;
+        const d = new Date(s.createdAt);
+        const ds = d.toLocaleDateString('it-IT', { day: '2-digit', month: 'short', year: '2-digit' });
+        return { label: s.label ? `${s.label} (${ds})` : (s.trigger !== 'manuale' ? `${s.trigger} (${ds})` : ds), patrimonio: r2(Number(riga.patrimonio)), crediti: r2(Number(riga.crediti)), valoreRose: r2(Number(riga.valoreRose)) };
+      }).filter(Boolean);
+      pvTrendPatrimonio.push({ label: 'Ora', patrimonio: pvSf.patrimonio, crediti: pvSf.crediti, valoreRose: pvSf.valoreRose });
+
+      // p2p + svincoli
+      let _p2pE = 0, _p2pU = 0, _svE = 0;
+      const _dP2p = [], _dSv = [];
+      for (const m of movimentiTutti) {
+        const imp = Number(m.importo);
+        let ctx = {};
+        try { ctx = m.contesto ? JSON.parse(m.contesto) : {}; } catch { /* ignore */ }
+        if (m.causale === 'TRASFERIMENTO_P2P_VENDITA')  { _p2pE += imp;           _dP2p.push({ tipo: 'vendita',  imp,             ctx, data: m.createdAt }); }
+        if (m.causale === 'TRASFERIMENTO_P2P_ACQUISTO') { _p2pU += Math.abs(imp); _dP2p.push({ tipo: 'acquisto', imp: Math.abs(imp), ctx, data: m.createdAt }); }
+        if (m.causale === 'SVINCOLO_RIMBORSO' || m.causale === 'SVINCOLO_RIMBORSO_CLAUSOLA') { _svE += imp; _dSv.push({ imp, ctx, data: m.createdAt }); }
+      }
+      pvPmNetto = r2(_p2pE - _p2pU + _svE);
+      pvP2p     = { entrate: r2(_p2pE), uscite: r2(_p2pU), netto: r2(_p2pE - _p2pU), dettagli: _dP2p };
+      pvSvincoli = { entrate: r2(_svE), netto: r2(_svE), dettagli: _dSv };
+
+      // Confronto lega
+      try {
+        const [contrattiTuttiTeam, trattatativeP2P, movimentiAstaStagione] = await Promise.all([
+          prisma.contratto.findMany({
+            where: { valido: true, tipo: 'Acquisto', prezzoAcquisto: { not: null } },
+            select: { prezzoAcquisto: true, fantaTeamId: true, fantaTeam: { select: { nome: true } }, giocatore: { select: { valore: true } } },
+          }),
+          prisma.trattativaMercato.findMany({
+            where: { stato: 'COMPLETED' },
+            select: { importoOfferta: true, valoreRiferimento: true, createdAt: true, fantaTeamMittente: { select: { id: true, nome: true } }, fantaTeamRicevente: { select: { id: true, nome: true } }, giocatore: { select: { nome: true, ruolo: true } } },
+            orderBy: { createdAt: 'desc' },
+          }),
+          prisma.movimentoFinanziario.findMany({
+            where: { causale: 'ACQUISTO_ASTA', createdAt: { gte: inizioStagione } },
+            select: { contesto: true },
+          }),
+        ]);
+
+        const rivMap = {};
+        for (const c of contrattiTuttiTeam) {
+          const val = c.giocatore?.valore != null ? Number(c.giocatore.valore) : null;
+          if (val === null) continue;
+          if (!rivMap[c.fantaTeamId]) rivMap[c.fantaTeamId] = { nome: c.fantaTeam.nome, totale: 0 };
+          rivMap[c.fantaTeamId].totale += val - Number(c.prezzoAcquisto);
+        }
+        pvRivalutazioneRanking = Object.entries(rivMap)
+          .map(([id, d]) => ({ id: Number(id), nome: d.nome, totale: r2(d.totale), isMyTeam: Number(id) === myTeam.id }))
+          .sort((a, b) => b.totale - a.totale);
+
+        const tratConDelta = trattatativeP2P
+          .filter(t => t.valoreRiferimento != null && Number(t.valoreRiferimento) > 0)
+          .map(t => ({ giocatoreNome: t.giocatore.nome, ruolo: t.giocatore.ruolo, acquirente: t.fantaTeamMittente?.nome || '—', venditore: t.fantaTeamRicevente?.nome || '—', importoOfferta: Number(t.importoOfferta), valoreRiferimento: Number(t.valoreRiferimento), delta: r2(Number(t.importoOfferta) - Number(t.valoreRiferimento)) }));
+        pvTopAffariP2P = [...tratConDelta].sort((a, b) => a.delta - b.delta).slice(0, 5);
+        pvTopSopravvalutazioniP2P = [...tratConDelta].sort((a, b) => b.delta - a.delta).slice(0, 5);
+
+        const idsAsta = [...new Set(movimentiAstaStagione.map(m => { try { const cid = JSON.parse(m.contesto)?.contrattoId; return cid ? Number(cid) : null; } catch { return null; } }).filter(Boolean))];
+        const contrattiAstaRaw = idsAsta.length > 0
+          ? await prisma.contratto.findMany({ where: { id: { in: idsAsta } }, select: { id: true, giocatoreId: true, prezzoAcquisto: true, dataStipula: true, fantaTeam: { select: { nome: true } }, giocatore: { select: { nome: true, ruolo: true } } } })
+          : [];
+        const contrattiAsta = await Promise.all(contrattiAstaRaw.map(async (c) => {
+          if (!c.prezzoAcquisto || !c.dataStipula) return null;
+          const parts = String(c.dataStipula).split('-');
+          if (parts.length !== 2) return null;
+          const [mm, yyyy] = parts;
+          const dataRef = new Date(`${yyyy}-${mm}-01T00:00:00Z`);
+          if (isNaN(dataRef.getTime())) return null;
+          const q = await prisma.quotazione.findFirst({ where: { giocatoreId: c.giocatoreId, fonte: 'transfermarkt', createdAt: { lte: dataRef } }, orderBy: { createdAt: 'desc' } });
+          if (!q) return null;
+          const valoreTMAsta = r2(Number(q.valore));
+          return { giocatore: c.giocatore, fantaTeam: c.fantaTeam, prezzoAcquisto: r2(Number(c.prezzoAcquisto)), valoreTMAsta, delta: r2(Number(c.prezzoAcquisto) - valoreTMAsta) };
+        }));
+        const astaConDelta = contrattiAsta.filter(Boolean);
+        pvTopAffariAsta = [...astaConDelta].sort((a, b) => a.delta - b.delta).slice(0, 5);
+        pvTopSopravvalutazioniAsta = [...astaConDelta].sort((a, b) => b.delta - a.delta).slice(0, 5);
+      } catch (errLega) {
+        console.error('showStatistiche cruscotto lega error:', errLega.message);
+      }
+    }
+
+    // ── Chart JSON (dati lega + cruscotto unificati) ──────────────────────────
     const allNomi = [...new Set(snapshots.flatMap(s => s.righe.map(r => r.nomePresidente)))];
     const chartDataObj = {
       evoluzione: {
@@ -1943,10 +2152,7 @@ async function showStatistiche(req, res) {
         }),
         datasets: allNomi.map(nome => ({
           label: nome,
-          data: snapshots.map(snap => {
-            const riga = snap.righe.find(row => row.nomePresidente === nome);
-            return riga ? Math.round(Number(riga.patrimonio) * 100) / 100 : null;
-          }),
+          data: snapshots.map(snap => { const riga = snap.righe.find(row => row.nomePresidente === nome); return riga ? r2(Number(riga.patrimonio)) : null; }),
         })),
       },
       classifica: {
@@ -1957,36 +2163,38 @@ async function showStatistiche(req, res) {
         etaMedia:  classifica.map(t => t.etaMedia),
         giocatori: classifica.map(t => t.giocatoriTesserati),
       },
-      distribuzione: {
-        labels: Object.keys(movPerCausale),
-        data:   Object.values(movPerCausale),
-      },
+      distribuzione: { labels: Object.keys(movPerCausale), data: Object.values(movPerCausale) },
+      salaryEff: pvSalaryEff.length ? { labels: pvSalaryEff.map(e => e.nome), data: pvSalaryEff.map(e => e.coefficiente), avg: pvAvgCoefficienti } : null,
+      contoEco:  pvContoEco.categorie.length ? { labels: pvContoEco.categorie.map(c => c.label), entrate: pvContoEco.categorie.map(c => c.entrate), uscite: pvContoEco.categorie.map(c => c.uscite) } : null,
+      trend:     pvTrendPatrimonio.length >= 2 ? { labels: pvTrendPatrimonio.map(t => t.label), patrimonio: pvTrendPatrimonio.map(t => t.patrimonio), crediti: pvTrendPatrimonio.map(t => t.crediti), valoreRose: pvTrendPatrimonio.map(t => t.valoreRose) } : null,
+      rivalutazione: pvRivalutazioneRanking.length ? { labels: pvRivalutazioneRanking.map(r => r.nome), data: pvRivalutazioneRanking.map(r => r.totale), isMyTeam: pvRivalutazioneRanking.map(r => r.isMyTeam) } : null,
     };
-    // JSON sicuro per inclusione inline in <script> (evita </script> injection)
     const chartJson = JSON.stringify(chartDataObj).replace(/<\//g, '<\\/');
 
-    res.render("fanta/statistiche", {
-      title: "Statistiche",
+    res.render('fanta/statistiche', {
+      title: 'Statistiche',
       currentUser: req.user,
       stagione,
       numSnapshot: snapshots.length,
-      totPatrimonio,
-      totStipendi,
-      avgCrediti,
-      deltaSnapshot,
+      totPatrimonio, totStipendi, avgCrediti, deltaSnapshot,
+      pvTeam, pvSf, pvFairValue, pvFairValueTotale,
+      pvSalaryEff, pvAvgCoefficienti, pvContoEco, pvTrendPatrimonio,
+      pvP2p, pvSvincoli, pvPmNetto,
+      pvRivalutazioneRanking, pvTopAffariP2P, pvTopSopravvalutazioniP2P,
+      pvTopAffariAsta, pvTopSopravvalutazioniAsta,
       chartJson,
       error: null,
     });
   } catch (err) {
-    console.error("showStatistiche error:", err.message);
-    res.status(500).render("fanta/statistiche", {
-      title: "Statistiche",
-      currentUser: req.user,
-      stagione: "",
-      numSnapshot: 0,
-      totPatrimonio: 0, totStipendi: 0, avgCrediti: 0,
-      deltaSnapshot: [], chartJson: "{}",
-      error: "Errore nel caricamento: " + err.message,
+    console.error('showStatistiche error:', err.message);
+    const pv = _emptyPv();
+    res.status(500).render('fanta/statistiche', {
+      title: 'Statistiche', currentUser: req.user,
+      stagione: '', numSnapshot: 0,
+      totPatrimonio: 0, totStipendi: 0, avgCrediti: 0, deltaSnapshot: [],
+      ...pv,
+      chartJson: '{}',
+      error: 'Errore nel caricamento: ' + err.message,
     });
   }
 }

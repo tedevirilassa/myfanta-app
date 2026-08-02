@@ -4,12 +4,13 @@
     background: #fff;
     border-bottom: 2px solid var(--gray-200);
     box-shadow: 0 2px 8px rgba(92,15,15,.06);
-    padding: 14px 0 10px;
+    padding: 10px 0 8px;
   }
   .admin-nav-grid {
     display: flex;
     flex-wrap: wrap;
-    gap: 7px;
+    align-items: center;
+    gap: 5px;
     max-width: 1400px;
     margin: 0 auto;
     padding: 0 16px;
@@ -18,8 +19,8 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    padding: 10px 14px;
-    min-height: 44px;
+    padding: 8px 13px;
+    min-height: 36px;
     font-size: .82rem;
     font-weight: 600;
     color: var(--gray-600);
@@ -41,30 +42,63 @@
     border-color: var(--green-dark);
     box-shadow: 0 2px 8px rgba(140,26,26,.25);
   }
+  /* separatore verticale tra gruppi */
+  .admin-nav-sep {
+    width: 1px;
+    height: 28px;
+    background: var(--gray-200);
+    margin: 0 4px;
+    flex-shrink: 0;
+  }
 </style>
 
 <div class="admin-nav-wrap">
   <div class="admin-nav-grid" id="admin-nav-grid">
-    <a href="/admin/pannello"                class="admin-nav-btn" data-path="/admin/pannello">Pannello</a>
-    <a href="/admin/contratti/riepilogo"     class="admin-nav-btn" data-path="/admin/contratti/riepilogo">Contratti</a>
-    <a href="/admin/contratti/nuovo"         class="admin-nav-btn" data-path="/admin/contratti/nuovo">Nuovo Contratto</a>
-    <a href="/admin/users"                   class="admin-nav-btn" data-path="/admin/users">Utenti</a>
-    <a href="/admin/situazione-finanziaria"  class="admin-nav-btn" data-path="/admin/situazione-finanziaria">Finanze</a>
-    <a href="/admin/snapshots-finanziari"    class="admin-nav-btn" data-path="/admin/snapshots-finanziari">Snapshot SF</a>
-    <a href="/admin/prelazioni"              class="admin-nav-btn" data-path="/admin/prelazioni">Prelazioni</a>
-    <a href="/admin/rinnovi"                 class="admin-nav-btn" data-path="/admin/rinnovi">Rinnovi</a>
-    <a href="/admin/premi"                   class="admin-nav-btn" data-path="/admin/premi">Premi</a>
-    <a href="/admin/premi/classifica"        class="admin-nav-btn" data-path="/admin/premi/classifica">Classifica</a>
-    <a href="/admin/rosa"                    class="admin-nav-btn" data-path="/admin/rosa">Modifica Rose</a>
-    <a href="/admin/rose_mod_test"           class="admin-nav-btn" data-path="/admin/rose_mod_test">Riordina Rose</a>
-    <a href="/admin/richieste-taglio"        class="admin-nav-btn" data-path="/admin/richieste-taglio">Richieste Taglio</a>
-    <a href="/admin/svincoli-inattivi"       class="admin-nav-btn" data-path="/admin/svincoli-inattivi">Svincoli</a>
-    <a href="/admin/mercato/differiti"       class="admin-nav-btn" data-path="/admin/mercato/differiti">Differiti</a>
-    <a href="/admin/fine-stagione"           class="admin-nav-btn" data-path="/admin/fine-stagione">Fine Stagione</a>
-    <a href="/admin/sync-transfermarkt"      class="admin-nav-btn" data-path="/admin/sync-transfermarkt">Sync TM</a>
-    <a href="/admin/realign-ruoli"           class="admin-nav-btn" data-path="/admin/realign-ruoli">Riallinea Ruoli</a>
-    <a href="/admin/parametri"               class="admin-nav-btn" data-path="/admin/parametri">Parametri</a>
-    <a href="/admin/log"                     class="admin-nav-btn" data-path="/admin/log">Log</a>
+
+    <a href="/admin/pannello" class="admin-nav-btn" data-path="/admin/pannello">🏠 Pannello</a>
+
+    <div class="admin-nav-sep"></div>
+
+    <%/* Gruppo: Contratti */%>
+    <a href="/admin/contratti/riepilogo"  class="admin-nav-btn" data-path="/admin/contratti/riepilogo">Contratti</a>
+    <a href="/admin/mercato/differiti"    class="admin-nav-btn" data-path="/admin/mercato/differiti">Trasferimenti Differiti</a>
+    <a href="/admin/rinnovi"              class="admin-nav-btn" data-path="/admin/rinnovi">Rinnovi</a>
+    <a href="/admin/richieste-taglio"     class="admin-nav-btn" data-path="/admin/richieste-taglio">Richieste Taglio</a>
+    <a href="/admin/svincoli-inattivi"    class="admin-nav-btn" data-path="/admin/svincoli-inattivi">Svincoli</a>
+
+    <div class="admin-nav-sep"></div>
+
+    <%/* Gruppo: Rosa */%>
+    <a href="/admin/rosa"          class="admin-nav-btn" data-path="/admin/rosa">Rose</a>
+    <a href="/admin/rose_mod_test" class="admin-nav-btn" data-path="/admin/rose_mod_test">Ordine Rose</a>
+    <a href="/admin/prelazioni"    class="admin-nav-btn" data-path="/admin/prelazioni">Prelazioni</a>
+
+    <div class="admin-nav-sep"></div>
+
+    <%/* Gruppo: Finanze */%>
+    <a href="/admin/situazione-finanziaria" class="admin-nav-btn" data-path="/admin/situazione-finanziaria">Finanze</a>
+    <a href="/admin/snapshots-finanziari"   class="admin-nav-btn" data-path="/admin/snapshots-finanziari">Snapshot Finanze</a>
+    <a href="/admin/premi"                  class="admin-nav-btn" data-path="/admin/premi">Premi</a>
+    <a href="/admin/premi/classifica"       class="admin-nav-btn" data-path="/admin/premi/classifica">Premi Classifica</a>
+
+    <div class="admin-nav-sep"></div>
+
+    <%/* Gruppo: Lega */%>
+    <a href="/admin/users"              class="admin-nav-btn" data-path="/admin/users">Utenti</a>
+    <a href="/admin/parametri"          class="admin-nav-btn" data-path="/admin/parametri">Parametri</a>
+    <a href="/admin/calendario-azioni"  class="admin-nav-btn" data-path="/admin/calendario-azioni">Calendario</a>
+
+    <div class="admin-nav-sep"></div>
+
+    <%/* Gruppo: Dati */%>
+    <a href="/admin/sync-transfermarkt" class="admin-nav-btn" data-path="/admin/sync-transfermarkt">Quotazioni TM</a>
+    <a href="/admin/realign-ruoli"      class="admin-nav-btn" data-path="/admin/realign-ruoli">Riallinea Ruoli</a>
+
+    <div class="admin-nav-sep"></div>
+
+    <a href="/admin/fine-stagione" class="admin-nav-btn" data-path="/admin/fine-stagione">⏩ Fine Stagione</a>
+    <a href="/admin/log"           class="admin-nav-btn" data-path="/admin/log">Log</a>
+
   </div>
 </div>
 

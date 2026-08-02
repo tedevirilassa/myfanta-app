@@ -31,7 +31,7 @@ router.get("/archivio-mercato",  ctrl.showArchivioMercato);
 router.get("/rinnovi",                  rinnoviCtrl.showMieProposte);
 router.get("/rinnovi/check",            ctrl.showRinnoviCheck);
 router.get("/movimenti",                ctrl.showMovimenti);
-router.get("/plusvalenze",              ctrl.showPlusvalenze);
+router.get("/plusvalenze",              (req, res) => res.redirect(301, '/fanta/statistiche?tab=cruscotto'));
 router.get("/statistiche",             ctrl.showStatistiche);
 router.get("/rinnovi/pubblico",         rinnoviCtrl.showRinnoviPubblico);
 router.post("/rinnovi/proposte",        rinnoviCtrl.createProposta);
