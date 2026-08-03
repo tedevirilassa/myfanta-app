@@ -1858,7 +1858,7 @@ async function refreshWhatsappGroups(req, res) {
   res.redirect('/admin/parametri?warefreshed=' + groups.length);
 }
 
-module.exports = { listUsers, toggleActive, resetPassword, showInvite, inviteUser, showEditProfile, saveEditProfile, showPannello, showAdminDashboard, showManualOld, inlineEditUser, showNuovoContratto, saveNuovoContratto, listContrattiRiepilogo, saveEditContratto, annullaContratto, listLog, rollbackLog, changeRole, createGiocatore, updateGiocatore, deleteGiocatore, deleteUser, assignFantaTeam, listSituazioneFinanziaria, assignFantaTeamToSituazione, adjustCrediti, saveUserFields, listParametri, saveParametro, saveSerieATeams, addSerieATeam, removeSerieATeam, initRuoliTM, listRosa, showRosa, saveRosa, syncQuotazioni, showSyncTransfermarkt, checkScrapingOggi, runScrapeTransfermarkt, importTransfermarkt, exportQuotazioniCsv, showPremi, savePremi, showPremiCombinati, showPremiClassifica, savePremiClassifica, showRealignRuoli, applyRealignRuoli, listSvincoliInattivi, approveSvincoliInattivi, startImpersonate, stopImpersonate, showCalendarioAzioni, saveCalendarioDate, saveNominationCalendario, listPrelazioni, decadiPrelazione, creaPropostaRiscatto, saveParametroRoseMod, showRoseModTest, saveRoseModCategorie, getWhatsappPage, getWhatsappStatus, getWhatsappGroups, reinitWhatsapp, resetWhatsappSession, sendWhatsappTest, refreshWhatsappGroups, resendWhatsapp };
+module.exports = { listUsers, toggleActive, resetPassword, showInvite, inviteUser, showEditProfile, saveEditProfile, showPannello, showAdminDashboard, showManualOld, inlineEditUser, showNuovoContratto, saveNuovoContratto, listContrattiRiepilogo, saveEditContratto, annullaContratto, listLog, rollbackLog, changeRole, createGiocatore, updateGiocatore, deleteGiocatore, deleteUser, assignFantaTeam, listSituazioneFinanziaria, assignFantaTeamToSituazione, adjustCrediti, saveUserFields, listParametri, saveParametro, saveSerieATeams, addSerieATeam, removeSerieATeam, initRuoliTM, listRosa, showRosa, saveRosa, syncQuotazioni, showSyncTransfermarkt, checkScrapingOggi, runScrapeTransfermarkt, importTransfermarkt, exportQuotazioniCsv, showPremi, savePremi, showPremiCombinati, showPremiClassifica, savePremiClassifica, showRealignRuoli, applyRealignRuoli, listSvincoliInattivi, approveSvincoliInattivi, startImpersonate, stopImpersonate, showCalendarioAzioni, saveCalendarioDate, saveNominationCalendario, listPrelazioni, decadiPrelazione, creaPropostaRiscatto, saveParametroRoseMod, showRoseModTest, saveRoseModCategorie, getWhatsappPage, getWhatsappStatus, getWhatsappGroups, reinitWhatsapp, resetWhatsappSession, sendWhatsappTest, refreshWhatsappGroups, resendWhatsapp, showRegolamentoAdmin, uploadRegolamento };
 
 // ── GET /admin/manual-old ─────────────────────────────────────────────────────
 async function showManualOld(req, res) {
@@ -4336,5 +4336,71 @@ async function saveRoseModCategorie(req, res) {
   } catch (err) {
     console.error("[saveRoseModCategorie]", err);
     return res.status(500).json({ ok: false, error: err.message });
+  }
+}
+
+// ── GET /admin/regolamento ────────────────────────────────────────────────────
+async function showRegolamentoAdmin(req, res) {
+  const row = await prisma.parametro.findUnique({ where: { chiave: 'regolamento_html' } }).catch(() => null);
+  const aggiornato = await prisma.parametro.findUnique({ where: { chiave: 'regolamento_aggiornato_il' } }).catch(() => null);
+  res.render('admin/regolamento', {
+    currentUser:  req.user,
+    hasContent:   !!row?.valore,
+    aggiornato:   aggiornato?.valore ? new Date(aggiornato.valore).toLocaleString('it-IT') : null,
+    message:      req.query.message ? decodeURIComponent(req.query.message) : null,
+    error:        req.query.error   ? decodeURIComponent(req.query.error)   : null,
+  });
+}
+
+// ── POST /admin/regolamento/upload ────────────────────────────────────────────
+async function uploadRegolamento(req, res) {
+  const redir = (q) => res.redirect('/admin/regolamento?' + q);
+  try {
+    if (!req.file) return redir('error=' + encodeURIComponent('Nessun file ricevuto.'));
+
+    const mammoth = require('mammoth');
+    const result  = await mammoth.convertToHtml({ buffer: req.file.buffer });
+
+    if (result.messages.some(m => m.type === 'error')) {
+      console.warn('[regolamento] mammoth warnings:', result.messages.map(m => m.message).join('; '));
+    }
+
+    // Post-processing: aggiunge id agli h2, inserisce "Torna all'indice", sanitizza
+    let html = result.value;
+    let sectionCount = 0;
+    html = html.replace(/<h2>([^<]+)<\/h2>/g, (_, title) => {
+      const id = title.trim()
+        .toLowerCase()
+        .replace(/[àáâãä]/g, 'a').replace(/[èéêë]/g, 'e').replace(/[ìíîï]/g, 'i')
+        .replace(/[òóôõö]/g, 'o').replace(/[ùúûü]/g, 'u')
+        .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+      sectionCount++;
+      return `<h2 id="${id}">${title}</h2>`;
+    });
+    // Rimuove attributi on* e tag script per sicurezza
+    html = html.replace(/\s+on\w+="[^"]*"/g, '').replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '');
+
+    await prisma.parametro.upsert({
+      where:  { chiave: 'regolamento_html' },
+      update: { valore: html },
+      create: { chiave: 'regolamento_html', valore: html, descrizione: 'Contenuto HTML del regolamento (generato da DOCX)' },
+    });
+    await prisma.parametro.upsert({
+      where:  { chiave: 'regolamento_aggiornato_il' },
+      update: { valore: new Date().toISOString() },
+      create: { chiave: 'regolamento_aggiornato_il', valore: new Date().toISOString(), descrizione: 'Data ultimo upload regolamento' },
+    });
+    parametriService.invalidateCache();
+
+    await logAction({
+      azione: 'UPDATE', entita: 'parametro', entitaId: null,
+      dettaglio: { chiave: 'regolamento_html', bytes: req.file.size, originalname: req.file.originalname },
+      adminId: req.user.id,
+    });
+
+    return redir('message=' + encodeURIComponent(`Regolamento aggiornato (${sectionCount} sezioni rilevate).`));
+  } catch (err) {
+    console.error('[uploadRegolamento]', err.message);
+    return redir('error=' + encodeURIComponent('Errore conversione: ' + err.message));
   }
 }

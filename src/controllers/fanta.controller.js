@@ -2362,8 +2362,13 @@ async function showRosaDettaglio(req, res) {
 }
 
 // ── GET /fanta/regolamento ────────────────────────────────────────────────────
-function showRegolamento(req, res) {
-  res.render("fanta/regolamento", { currentUser: req.user });
+async function showRegolamento(req, res) {
+  try {
+    const row = await prisma.parametro.findUnique({ where: { chiave: 'regolamento_html' } });
+    res.render("fanta/regolamento", { currentUser: req.user, htmlContent: row?.valore || null });
+  } catch {
+    res.render("fanta/regolamento", { currentUser: req.user, htmlContent: null });
+  }
 }
 
 // ── GET / (Dashboard del fantapresidente loggato) ─────────────────────────────

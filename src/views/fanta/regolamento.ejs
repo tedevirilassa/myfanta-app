@@ -95,6 +95,33 @@
   <%- include('../partials/nav') %>
 
   <div class="reg-container" style="margin-top:32px; margin-bottom:40px;">
+
+    <% if (typeof htmlContent !== 'undefined' && htmlContent) { %>
+    <%
+      // Auto-genera indice dagli h2 nell'HTML dinamico
+      const _h2matches = [];
+      const _h2re = /<h2\s+id="([^"]+)">([^<]+)<\/h2>/g;
+      let _m;
+      while ((_m = _h2re.exec(htmlContent)) !== null) {
+        _h2matches.push({ id: _m[1], label: _m[2] });
+      }
+    %>
+    <div class="reg-indice" id="indice">
+      <h2>Indice</h2>
+      <ul>
+        <% _h2matches.forEach(s => { %>
+        <li><a href="#<%= s.id %>"><%= s.label %></a></li>
+        <% }) %>
+      </ul>
+    </div>
+    <h1>Regolamento</h1>
+    <div class="reg-search">
+      <input type="text" id="reg-search-input" placeholder="Cerca nel regolamento… (es. prestito, stipendio, VMR)">
+      <div class="reg-search-info" id="reg-search-info"></div>
+    </div>
+    <%- htmlContent %>
+
+    <% } else { %>
     <div class="reg-indice" id="indice">
       <h2>Indice</h2>
       <ul>
@@ -236,6 +263,7 @@
     <p><strong>Art. 41</strong> È istituita l'Europa League, consistente in una finale secca tra il quinto e il sesto classificato della stagione precedente. Il botteghino dell'Europa League è fissato in 2M per ciascuna finalista.</p>
     <p><strong>Art. 42</strong> È istituita la Supercoppa di Lega, consistente in una finale secca tra il vincitore del campionato e il vincitore della coppa di lega della stagione precedente. Qualora la medesima squadra abbia vinto entrambe le competizioni, la finale sarà disputata tra il vincitore del campionato e la finalista della coppa di lega.</p>
     <p class="top-link"><a href="#indice">Torna all'indice</a></p>
+  <% } %>
   </div>
 
   <script>

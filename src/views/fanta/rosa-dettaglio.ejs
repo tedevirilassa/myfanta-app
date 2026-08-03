@@ -111,6 +111,7 @@
       const cntA = inRosaPlayers.filter(g => g.ruolo === 'A').length;
       const maxFR = parseInt((typeof params !== 'undefined' && params.rosa_max_fuorirosa)|| 5, 10);
       const maxU21 = parseInt((typeof params !== 'undefined' && params.rosa_max_under21) || 2, 10);
+      const maxInRosa = parseInt((typeof params !== 'undefined' && params.rosa_max_giocatori) || 25, 10);
     %>
     <div class="rosa-stats-row">
       <div class="rosa-stat-card warn">Giocatori<strong><%= giocatori.length %></strong></div>
@@ -267,7 +268,6 @@
             <% } %>
           </tr>
           <% }) %>
-          <% } %>
         </tbody>
       </table>
     </div>
