@@ -161,5 +161,6 @@ router.post("/whatsapp/reinit",           ctrl.reinitWhatsapp);
 router.post("/whatsapp/reset",            ctrl.resetWhatsappSession);
 router.post("/whatsapp/send-test",        ctrl.sendWhatsappTest);
 router.post("/whatsapp/refresh-groups",   ctrl.refreshWhatsappGroups);
+router.post("/whatsapp/resend",           ctrl.resendWhatsapp);
 
 module.exports = router;

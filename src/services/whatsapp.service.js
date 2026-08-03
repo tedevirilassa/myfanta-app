@@ -35,6 +35,19 @@ function _startWatchdog() {
 
 // Coda messaggi in attesa che il client diventi READY
 const _queue = [];           // [{message, tipo, enqueuedAt}]
+
+// Storico ultimi messaggi inviati (in-memory, reset a ogni restart)
+const _history = [];         // [{message, tipo, sentAt}]
+const HISTORY_MAX = 5;
+
+function _addToHistory(message, tipo) {
+  _history.unshift({ message, tipo: tipo || null, sentAt: new Date().toISOString() });
+  if (_history.length > HISTORY_MAX) _history.length = HISTORY_MAX;
+}
+
+function getHistory() {
+  return [..._history];
+}
 const QUEUE_TTL_MS  = 10 * 60 * 1000; // scarta dopo 10 minuti
 const QUEUE_MAX     = 50;             // limite anti-spam
 
@@ -176,6 +189,7 @@ async function sendToGroup(message, tipo = null) {
     }
     console.log(`[whatsapp] sendToGroup → ${groupId} (tipo: ${tipo})`);
     await _client.sendMessage(groupId.trim(), message);
+    _addToHistory(message, tipo);
   } catch (err) {
     console.error('[whatsapp] sendToGroup error:', err.message);
   }
@@ -253,4 +267,4 @@ async function getGroups() {
   }
 }
 
-module.exports = { initWhatsApp, reinitWhatsApp, resetSession, getStatus, isReady, sendToGroup, sendToUser, sendToMany, getGroups, refreshGroups };
+module.exports = { initWhatsApp, reinitWhatsApp, resetSession, getStatus, isReady, sendToGroup, sendToUser, sendToMany, getGroups, refreshGroups, getHistory };

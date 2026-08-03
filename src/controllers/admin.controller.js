@@ -1786,8 +1786,23 @@ async function getWhatsappPage(req, res) {
   const whatsappService = require('../services/whatsapp.service');
   const { status, qrDataURL, phone } = whatsappService.getStatus();
   const groups = status === 'READY' ? await whatsappService.getGroups() : [];
+  const history = whatsappService.getHistory();
   const message = req.query.message ? decodeURIComponent(req.query.message) : null;
-  res.render('admin/whatsapp', { currentUser: req.user, status, qrDataURL, phone, groups, message });
+  res.render('admin/whatsapp', { currentUser: req.user, status, qrDataURL, phone, groups, history, message });
+}
+
+async function resendWhatsapp(req, res) {
+  const whatsappService = require('../services/whatsapp.service');
+  const { status } = whatsappService.getStatus();
+  if (status !== 'READY') {
+    return res.json({ ok: false, error: `Client non pronto (stato: ${status})` });
+  }
+  const { message, tipo } = req.body || {};
+  if (!message || typeof message !== 'string') {
+    return res.json({ ok: false, error: 'Messaggio mancante' });
+  }
+  await whatsappService.sendToGroup(message, tipo || null);
+  res.json({ ok: true });
 }
 
 async function getWhatsappStatus(req, res) {
@@ -1832,7 +1847,7 @@ async function refreshWhatsappGroups(req, res) {
   res.redirect('/admin/parametri?warefreshed=' + groups.length);
 }
 
-module.exports = { listUsers, toggleActive, resetPassword, showInvite, inviteUser, showEditProfile, saveEditProfile, showPannello, showAdminDashboard, showManualOld, inlineEditUser, showNuovoContratto, saveNuovoContratto, listContrattiRiepilogo, saveEditContratto, annullaContratto, listLog, rollbackLog, changeRole, createGiocatore, updateGiocatore, deleteGiocatore, deleteUser, assignFantaTeam, listSituazioneFinanziaria, assignFantaTeamToSituazione, adjustCrediti, saveUserFields, listParametri, saveParametro, saveSerieATeams, addSerieATeam, removeSerieATeam, initRuoliTM, listRosa, showRosa, saveRosa, syncQuotazioni, showSyncTransfermarkt, checkScrapingOggi, runScrapeTransfermarkt, importTransfermarkt, exportQuotazioniCsv, showPremi, savePremi, showPremiCombinati, showPremiClassifica, savePremiClassifica, showRealignRuoli, applyRealignRuoli, listSvincoliInattivi, approveSvincoliInattivi, startImpersonate, stopImpersonate, showCalendarioAzioni, saveCalendarioDate, saveNominationCalendario, listPrelazioni, decadiPrelazione, creaPropostaRiscatto, saveParametroRoseMod, showRoseModTest, saveRoseModCategorie, getWhatsappPage, getWhatsappStatus, getWhatsappGroups, reinitWhatsapp, resetWhatsappSession, sendWhatsappTest, refreshWhatsappGroups };
+module.exports = { listUsers, toggleActive, resetPassword, showInvite, inviteUser, showEditProfile, saveEditProfile, showPannello, showAdminDashboard, showManualOld, inlineEditUser, showNuovoContratto, saveNuovoContratto, listContrattiRiepilogo, saveEditContratto, annullaContratto, listLog, rollbackLog, changeRole, createGiocatore, updateGiocatore, deleteGiocatore, deleteUser, assignFantaTeam, listSituazioneFinanziaria, assignFantaTeamToSituazione, adjustCrediti, saveUserFields, listParametri, saveParametro, saveSerieATeams, addSerieATeam, removeSerieATeam, initRuoliTM, listRosa, showRosa, saveRosa, syncQuotazioni, showSyncTransfermarkt, checkScrapingOggi, runScrapeTransfermarkt, importTransfermarkt, exportQuotazioniCsv, showPremi, savePremi, showPremiCombinati, showPremiClassifica, savePremiClassifica, showRealignRuoli, applyRealignRuoli, listSvincoliInattivi, approveSvincoliInattivi, startImpersonate, stopImpersonate, showCalendarioAzioni, saveCalendarioDate, saveNominationCalendario, listPrelazioni, decadiPrelazione, creaPropostaRiscatto, saveParametroRoseMod, showRoseModTest, saveRoseModCategorie, getWhatsappPage, getWhatsappStatus, getWhatsappGroups, reinitWhatsapp, resetWhatsappSession, sendWhatsappTest, refreshWhatsappGroups, resendWhatsapp };
 
 // ── GET /admin/manual-old ─────────────────────────────────────────────────────
 async function showManualOld(req, res) {
