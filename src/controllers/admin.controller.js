@@ -551,7 +551,14 @@ async function runScrapeTransfermarkt(req, res) {
           (p.eta != null && existing.eta       !== p.eta)        ||
           (dnTM  && dnDB !== dnTM)                               ||
           !existing.active;
-        preview.push({ tipo: isChanged ? 'update' : 'invariato', dbId: existing.id, ...p, stagione: STAGIONE_CORRENTE });
+        // rilevante = solo dati tecnici cambiati (esclude squadra e riattivazioni)
+        const isRilevante =
+          valDB               !== valTM ||
+          (p.ruolo      && existing.ruolo      !== p.ruolo)      ||
+          (p.ruoloEsteso && existing.ruoloEsteso !== p.ruoloEsteso) ||
+          (p.eta != null && existing.eta       !== p.eta)        ||
+          (dnTM  && dnDB !== dnTM);
+        preview.push({ tipo: isChanged ? 'update' : 'invariato', rilevante: isRilevante, dbId: existing.id, ...p, stagione: STAGIONE_CORRENTE });
       } else {
         preview.push({ tipo: "nuovo", dbId: null, ...p, stagione: STAGIONE_CORRENTE });
       }
@@ -668,7 +675,7 @@ async function importTransfermarkt(req, res) {
           data: { giocatoreId: p.dbId, valore: p.valore, fonte: "transfermarkt" },
         });
         await logAction({ azione: "UPDATE", entita: "giocatore", entitaId: p.dbId, dettaglio: { dopo: updateData }, adminId: req.user.id });
-        stats.aggiornati++;
+        if (p.rilevante) stats.aggiornati++;
         stats.quotazioni++;
         // Traccia rientri (era inattivo, ora torna active=true)
         if (eranoInativiSet.has(p.dbId)) {
