@@ -1,5 +1,4 @@
 // src/controllers/fanta.controller.js
-const sheets = require("../services/sheets.service");
 const prisma  = require("../lib/prisma");
 const parametriService = require("../services/parametri.service");
 const { getRemainingContractYears } = require("../utils/contractUtils");
@@ -373,157 +372,6 @@ async function showClassifica(req, res) {
       salaryCapPct: 0.25,
       error: "Errore nel caricamento dei dati: " + err.message,
     });
-  }
-}
-
-async function showRiepilogo(req, res) {
-  try {
-    const data = await sheets.getRiepilogo();
-    // Override quotaRinnovi con calcolo live da DB (la versione da Sheets è
-    // statica). Stessa formula di /fanta/classifica: (max+min)/2 * 25%.
-    try {
-      const live = await calcQuotaRinnoviLive();
-      if (live != null) data.quotaRinnovi = live;
-    } catch (e) { /* fallback: mantieni quotaRinnovi da sheet */ }
-    res.render("fanta/riepilogo", { ...data, currentUser: req.user, error: null });
-  } catch (err) {
-    console.error("Sheets error:", err.message);
-    res.render("fanta/riepilogo", {
-      presidenti: [], reparti: {}, quotaRinnovi: 0,
-      pmHdrCols: [], pmHistory: [], patHdrCols: [], patHistory: [],
-      currentUser: req.user, error: err.message,
-    });
-  }
-}
-
-// Calcola quotaRinnovi = (max + min)/2 * 25% sulle rose live della stagione
-// corrente. Stessa logica usata da showClassifica.
-async function calcQuotaRinnoviLive() {
-  const params = await parametriService.getAll();
-  const sfs = await prisma.situazioneFinanziaria.findMany({});
-  if (sfs.length === 0) return null;
-
-  const users = await prisma.user.findMany({
-    where:  { fantaTeam: { isNot: null } },
-    select: { nickname: true, email: true, fantaTeam: { select: { id: true } } },
-  });
-  const norm = (s) => (s || "").trim().toLowerCase();
-  const isValid = (n) => n && norm(n) !== "null" && norm(n) !== "";
-  function resolveTeamId(nomePresidente) {
-    const nN = norm(nomePresidente);
-    if (!nN) return null;
-    for (const u of users) if (isValid(u.nickname) && norm(u.nickname) === nN) return u.fantaTeam.id;
-    for (const u of users) if (u.email && norm(u.email.split("@")[0]) === nN) return u.fantaTeam.id;
-    for (const u of users) if (u.email && norm(u.email).includes(nN)) return u.fantaTeam.id;
-    return null;
-  }
-
-  const valori = [];
-  for (const s of sfs) {
-    const tid = s.fantaTeamId || resolveTeamId(s.nomePresidente);
-    let valore;
-    if (tid) {
-      const contratti = await prisma.contratto.findMany({
-        where: { fantaTeamId: tid, valido: true, tipo: "Acquisto" },
-        include: { giocatore: { select: { id: true, valore: true } } },
-      });
-      const seen = new Set();
-      let rosa = 0;
-      for (const c of contratti) {
-        if (seen.has(c.giocatoreId)) continue;
-        seen.add(c.giocatoreId);
-        rosa += c.giocatore.valore ? Number(c.giocatore.valore) : 0;
-      }
-      valore = Math.round(rosa * 100) / 100;
-    } else {
-      valore = Number(s.valoreRose);
-    }
-    valori.push(valore);
-  }
-  const max = Math.max(...valori);
-  const min = Math.min(...valori);
-  const salaryCapPct = parseFloat(params.rinnovi_salary_cap_pct || "0.25");
-  return Math.round(((max + min) / 2) * salaryCapPct * 100) / 100;
-}
-
-async function showPresidente(req, res) {
-  try {
-    const { nome } = req.params;
-    const data = await sheets.getRiepilogo();
-    const presidente = data.presidenti.find(
-      p => p.nome.toLowerCase() === nome.toLowerCase()
-    );
-    if (!presidente) return res.redirect("/fanta/classifica");
-
-    const reparto = data.reparti[presidente.nome] || null;
-    const pm      = data.pmHistory.find(p => p.nome === presidente.nome) || null;
-    const pat     = data.patHistory.find(p => p.nome === presidente.nome) || null;
-
-    res.render("fanta/presidente", {
-      presidente, reparto, pm, pat,
-      pmHdrCols: data.pmHdrCols,
-      currentUser: req.user, error: null,
-    });
-  } catch (err) {
-    console.error("Sheets error:", err.message);
-    res.redirect("/fanta/classifica");
-  }
-}
-
-async function showRose(req, res) {
-  try {
-    const players = await sheets.getRose();
-    res.render("fanta/rose", { players, currentUser: req.user, error: null });
-  } catch (err) {
-    console.error("Sheets error:", err.message);
-    res.render("fanta/rose", { players: [], currentUser: req.user, error: err.message });
-  }
-}
-
-async function showFinanze(req, res) {
-  try {
-    const finanze = await sheets.getFinanze();
-    res.render("fanta/finanze", { finanze, currentUser: req.user, error: null });
-  } catch (err) {
-    console.error("Sheets error:", err.message);
-    res.render("fanta/finanze", { finanze: [], currentUser: req.user, error: err.message });
-  }
-}
-
-async function showDiario(req, res) {
-  try {
-    const diario = await sheets.getDiario();
-    res.render("fanta/diario", { diario, currentUser: req.user, error: null });
-  } catch (err) {
-    console.error("Sheets error:", err.message);
-    res.render("fanta/diario", { diario: [], currentUser: req.user, error: err.message });
-  }
-}
-
-async function showLog(req, res) {
-  try {
-    const logs = await sheets.getLog();
-    res.render("fanta/log", { logs, currentUser: req.user, error: null });
-  } catch (err) {
-    console.error("Sheets error:", err.message);
-    res.render("fanta/log", { logs: [], currentUser: req.user, error: err.message });
-  }
-}
-
-async function showGiocatori(req, res) {
-  try {
-    const giocatori = await sheets.getGiocatori();
-    // raggruppa per presidente
-    const byPresidente = {};
-    for (const g of giocatori) {
-      if (!byPresidente[g.presidente]) byPresidente[g.presidente] = [];
-      byPresidente[g.presidente].push(g);
-    }
-    const presidenti = Object.keys(byPresidente).sort();
-    res.render("fanta/giocatori", { giocatori, byPresidente, presidenti, currentUser: req.user, error: null });
-  } catch (err) {
-    console.error("Sheets error:", err.message);
-    res.render("fanta/giocatori", { giocatori: [], byPresidente: {}, presidenti: [], currentUser: req.user, error: err.message });
   }
 }
 
@@ -2155,6 +2003,17 @@ async function showStatistiche(req, res) {
           data: snapshots.map(snap => { const riga = snap.righe.find(row => row.nomePresidente === nome); return riga ? r2(Number(riga.patrimonio)) : null; }),
         })),
       },
+      evoluzioneRose: {
+        labels: snapshots.map(s => {
+          const d = new Date(s.createdAt);
+          const dateStr = d.toLocaleDateString('it-IT', { day: '2-digit', month: 'short', year: '2-digit' });
+          return s.label ? `${s.label} (${dateStr})` : (s.trigger !== 'manuale' ? `${s.trigger} (${dateStr})` : dateStr);
+        }),
+        datasets: allNomi.map(nome => ({
+          label: nome,
+          data: snapshots.map(snap => { const riga = snap.righe.find(row => row.nomePresidente === nome); return riga ? r2(Number(riga.valoreRose)) : null; }),
+        })),
+      },
       classifica: {
         nomi:      classifica.map(t => t.nomePresidente),
         rosa:      classifica.map(t => t.valoreRose),
@@ -2171,6 +2030,24 @@ async function showStatistiche(req, res) {
     };
     const chartJson = JSON.stringify(chartDataObj).replace(/<\//g, '<\\/');
 
+    // dati rose passati separatamente per isolarli da potenziali problemi con chartJson
+    const _roseNomi = [...new Set(snapshots.flatMap(s => s.righe.map(r => r.nomePresidente)))];
+    const _roseData = {
+      labels: snapshots.map(s => {
+        const d = new Date(s.createdAt);
+        const ds = d.toLocaleDateString('it-IT', { day: '2-digit', month: 'short', year: '2-digit' });
+        return s.label ? `${s.label} (${ds})` : (s.trigger !== 'manuale' ? `${s.trigger} (${ds})` : ds);
+      }),
+      datasets: _roseNomi.map(nome => ({
+        label: nome,
+        data: snapshots.map(snap => {
+          const riga = snap.righe.find(r => r.nomePresidente === nome);
+          return riga ? r2(Number(riga.valoreRose)) : null;
+        }),
+      })),
+    };
+    const evoluzioneRoseJson = JSON.stringify(_roseData).replace(/<\//g, '<\\/');
+
     res.render('fanta/statistiche', {
       title: 'Statistiche',
       currentUser: req.user,
@@ -2183,6 +2060,7 @@ async function showStatistiche(req, res) {
       pvRivalutazioneRanking, pvTopAffariP2P, pvTopSopravvalutazioniP2P,
       pvTopAffariAsta, pvTopSopravvalutazioniAsta,
       chartJson,
+      evoluzioneRoseJson,
       error: null,
     });
   } catch (err) {
@@ -2194,6 +2072,7 @@ async function showStatistiche(req, res) {
       totPatrimonio: 0, totStipendi: 0, avgCrediti: 0, deltaSnapshot: [],
       ...pv,
       chartJson: '{}',
+      evoluzioneRoseJson: '{"labels":[],"datasets":[]}',
       error: 'Errore nel caricamento: ' + err.message,
     });
   }
@@ -2237,7 +2116,7 @@ async function showArchivioMercato(req, res) {
   }
 }
 
-module.exports = { showClassifica, showRiepilogo, showPresidente, showFinanze, showDiario, showLog, showGiocatori, showListaGiocatori, showRose, showRosaDettaglio, showRegolamento, showDashboard, showRinnoviCheck, showMovimenti, showStoricoAste, showPlusvalenze, showStatistiche, showModificaRosa, saveModificaRosa, showArchivioMercato };
+module.exports = { showClassifica, showListaGiocatori, showRose, showRosaDettaglio, showRegolamento, showDashboard, showRinnoviCheck, showMovimenti, showStoricoAste, showPlusvalenze, showStatistiche, showModificaRosa, saveModificaRosa, showArchivioMercato };
 
 // ── GET /fanta/rose ───────────────────────────────────────────────────────────
 async function showRose(req, res) {

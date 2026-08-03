@@ -1,0 +1,135 @@
+# Changelog — Lega Manageriale
+
+---
+
+## [2026-08-02] `task/improvement_2ago2026` *(branch corrente)*
+
+### Automazione cron job
+
+- **Nuovo job `cron-sync-tm`** — Sync Transfermarkt automatico ogni 2 giorni alle 03:00; scrive nel DB solo se ci sono variazioni reali; riallinea i ruoli dei giocatori liberi (senza contratto) come tail del sync. Email di riepilogo a `mrdownload@gmail.com` con log completo ed eventuali errori.
+- **Nuovo job `cron-svincoli-alert`** — Ogni mercoledì alle 10:00 notifica gli admin via banner se esistono contratti validi su giocatori diventati inattivi. I rimborsi restano manuali.
+- **Nuovo job `cron-prelazioni-decay`** — Ogni giorno alle 01:00 marca `DECADUTA` le prelazioni scadute (stesso codice già in `listPrelazioni`, ora eseguito anche senza che l'admin apra la pagina).
+- **Nuovo job `cron-snapshot-weekly`** — Ogni domenica alle 23:00 crea uno snapshot finanziario come baseline settimanale con idempotenza su parametro DB.
+- **Nuovo job `cron-fine-stagione-step2`** — 30 giugno 05:00: esegue la decisione rinnovi (APPROVED/REJECTED) in base al salary cap, setta il parametro `fine_stagione_rollover_pronto`, invia email con tabella completa rinnovi/bocciati.
+- **Nuovo job `cron-fine-stagione-rollover`** — 1° luglio 02:00: esegue step 3 (svincoli) + step 4 (rinnovi contratti) in transazione atomica, solo se lo step 2 è stato completato e il rollover non è stato bloccato dall'admin.
+- **Nuovo job `cron-anteprima-giornaliera`** — Ogni giorno alle 09:00 invia agli admin una email con la preview delle attività significative previste per il giorno successivo (sync TM, svincoli alert, riepilogo P2P, snapshot, fine stagione step 2/rollover/2B).
+
+### Meccanismo veto rollover automatico
+
+- Aggiunta route `POST /admin/fine-stagione/rollover/blocca` e `/sblocca` per bloccare/riattivare il rollover automatico del 1° luglio.
+- Widget di stato nella pagina Fine Stagione con pulsante `⛔ Blocca rollover` / `✅ Sblocca rollover`.
+- Parametri DB introdotti: `fine_stagione_rollover_pronto`, `fine_stagione_rollover_bloccato`, `fine_stagione_rollover_eseguito`, `fine_stagione_step2_auto_enabled`, `fine_stagione_rollover_auto_enabled`.
+
+### Audit azioni su finanze e rose
+
+- **Fix `decadiPrelazione`**: aggiunto `logAction` con `stato_precedente`/`stato_successivo`; l'operazione è ora reversibile dal pannello Log.
+- **Fix `rollbackLog`**: aggiunto `prelazione` in `ENTITA_MAP` — le prelazioni decadute possono essere ripristinate con il meccanismo rollback generico.
+- `fine-stagione.controller.js`: esportati `_planStep2`, `_planStep3`, `_planStep4`, `_executeStep2Core`, `_executeRolloverCore` per i cron job.
+- `sync-quotazioni.service.js`: aggiunto `opts.skipUnchanged` e campo `realChanges` nelle statistiche restituite.
+- `prisma/seed-parametri.js`: aggiunto parametro `sync_tm_auto_enabled = true`.
+
+---
+
+## [2026-08-02] `task/UI_optimization`
+
+### Admin nav — riorganizzazione menu
+
+- `src/views/admin/_tabs.ejs`: nav riscritta con **5 gruppi tematici** separati da divisori visivi (Contratti, Rosa, Finanze, Lega, Dati).
+- Rimossa voce **"Nuovo Contratto"** (ridondante — accessibile da Contratti e dal Pannello).
+- Aggiunta voce **"Calendario"** (pagina esistente ma assente dal nav).
+- Voci rinominate per chiarezza: `Differiti → Trasferimenti Differiti`, `Snapshot SF → Snapshot Finanze`, `Sync TM → Quotazioni TM`, `Classifica → Premi Classifica`, `Modifica Rose → Rose`, `Riordina Rose → Ordine Rose`.
+
+### Cruscotto finanziario integrato in Statistiche
+
+- `src/views/fanta/statistiche.ejs`: aggiunto sistema a tab **"Statistiche Lega" / "Cruscotto Personale"**; il secondo tab incorpora tutto il contenuto della pagina plusvalenze (KPI, Fair Value, Salary Efficiency, Conto Economico, Trend, P/M Realizzate, Confronto Lega).
+- `src/controllers/fanta.controller.js` (`showStatistiche`): carica in parallelo dati lega + dati personali; `chartJson` unificato con chiavi di entrambe le pagine.
+- `src/routes/fanta.js`: `/fanta/plusvalenze` redirige (301) a `/fanta/statistiche?tab=cruscotto`.
+- `src/views/partials/nav.ejs`: rimosso link "Plusvalenze", aggiunto "Cruscotto Fin." che punta al tab corretto.
+- URL `?tab=cruscotto` attiva il tab corretto al caricamento; `history.replaceState` mantiene l'URL sincronizzato.
+
+---
+
+## [2026-08-02] `task/fix_notifiche`
+
+- `src/routes/notifiche.js`: fix bug nel sistema di notifiche (gestione corretta degli stati letti/non letti).
+
+---
+
+## [2026-08-02] `task/UI_fix`
+
+- Fix errore `pvTeam is not defined` in `src/views/fanta/statistiche.ejs` causato da cache del controller pre-aggiornamento (guard `typeof pvTeam !== 'undefined'` aggiunta).
+- Riavvio forzato del server nodemon dopo modifiche non rilevate.
+
+---
+
+## [2026-08-01] `task/whatsapp`
+
+- `src/services/whatsapp.service.js`: miglioramenti client WhatsApp Web (gestione sessione, invio per tipo di evento con gruppi configurabili).
+- `src/views/partials/nav.ejs`: ottimizzazioni sidebar mobile, miglioramento responsività.
+- `src/controllers/mercato.controller.js`: fix bug doppia vendita su trattativa — `creaOfferta` e `rispondiOfferta` ora controllano trattative `COMPLETED_DEFERRED` attive prima di procedere.
+- `src/controllers/fine-stagione.controller.js`: fix `annullaContratto` per contratti differiti (`valido=false`).
+- `src/services/riscatto-rientro.service.js`: fix prelazione notificata anche a chi aveva venduto il giocatore.
+- Fix minori in `asta-assignment`, `proposte-asta`, `proposte-riscatto`.
+
+---
+
+## [2026-07-31] `task/snapshot`
+
+- `src/jobs/snapshot-assenza-nomination.job.js`: nuovo job cron (09:00 ogni giorno) che crea uno snapshot automatico se non ci sono nomination nelle ultime 2 settimane.
+- `src/views/fanta/plusvalenze.ejs`: nuova pagina "Cruscotto Finanziario" con KPI patrimonio, fair value della rosa, salary efficiency, conto economico, trend patrimonio, plus/minusvalenze e confronto lega.
+- `src/controllers/fanta.controller.js` (`showPlusvalenze`): controller completo per il cruscotto.
+- `src/controllers/admin.controller.js` e `asta-assignment`: aggiornamenti minori.
+
+---
+
+## [2026-07-29] `task/temp`
+
+- Fix `src/controllers/mercato.controller.js`: gestione corretta categorie proposta nelle offerte P2P.
+- Fix `src/controllers/offerta-asta.controller.js` e `proposte-asta.controller.js`: correzioni validazione e scadenze.
+- `src/jobs/riepilogo-mercato-p2p.job.js`: fix calcolo settimana ISO.
+- `src/views/fanta/archivio-mercato.ejs`: miglioramenti statistiche rapide e filtri.
+- `scripts/_fix-rosa-orfani.js`: script one-off per pulizia record `rosa_giocatori` orfani.
+
+---
+
+## [2026-07-27] `task/browserUI`
+
+- `src/views/partials/nav.ejs`: ottimizzazioni layout sidebar per browser desktop (spaziature, gerarchia visiva, collapse sezioni).
+
+---
+
+## [2026-07-27] `task/smartphoneUI`
+
+- Ottimizzazione responsive per mobile su ~15 template (admin e area fanta): layout card, tabelle overflow-x, form mobile-friendly.
+- File aggiornati: `_tabs.ejs`, `asta-assegna.ejs`, `contratti-riepilogo.ejs`, `dashboard.ejs`, `log.ejs`, `mercato-differiti.ejs`, `parametri.ejs`, `richieste-taglio.ejs`, `snapshots-finanziari.ejs`, `classifica.ejs`, `finanze.ejs`, `giocatori.ejs`, `lista-giocatori.ejs`, `nominations.ejs`.
+
+---
+
+## [2026-07-27] `task/fix_mercatop2p`
+
+- `src/controllers/mercato.controller.js`: fix logica P2P — validazione corretta stato `COMPLETED_DEFERRED` nei controlli pre-offerta.
+- `src/controllers/proposte-riscatto.controller.js`: fix flow conferma riscatto prelazione.
+- `src/controllers/admin.controller.js`: cleanup impersonazione e aggiustamenti finanziari.
+
+---
+
+## [2026-07-22] `task/storico_p2p`
+
+- `src/views/fanta/archivio-mercato.ejs`: nuova pagina archivio storico trattative P2P con filtri per team e settimana, statistiche aggregate.
+- `src/controllers/fanta.controller.js` (`showArchivioMercato`): controller per la pagina archivio.
+- `src/routes/fanta.js`: aggiunta route `GET /fanta/archivio-mercato`.
+- `src/views/partials/nav.ejs`: aggiunto link "Archivio Mercato" nella sidebar.
+
+---
+
+## [2026-07-22] `task/visual_rose`
+
+- Ottimizzazioni visuali minori alla gestione rose (nessuna modifica funzionale rilevante).
+
+---
+
+## [2026-07-22] `task/trasferimenti`
+
+- Implementazione differimento trasferimenti P2P con `dataDecorrenza` futura.
+- `src/controllers/mercato.controller.js`: logica `COMPLETED_DEFERRED`, contratto pre-creato con `valido=false`, crediti non movimentati fino all'attivazione.
+- Job `attivaTrattativeDifferite` chiamato come middleware ogni ora nel router admin.

@@ -70,6 +70,9 @@ const DEFAULTS = [
   // ── Stagione ──
   { chiave: "stagione_inizio", valore: "01-07", descrizione: "Data inizio stagione (GG-MM)" },
   { chiave: "stagione_fine",   valore: "15-06", descrizione: "Data fine stagione (GG-MM)" },
+
+  // ── Job automatici ──
+  { chiave: "sync_tm_auto_enabled", valore: "true", descrizione: "Abilita sync Transfermarkt automatico (cron ogni 2 giorni 03:00) — 'false' o '0' per disabilitare" },
 ];
 
 async function main() {

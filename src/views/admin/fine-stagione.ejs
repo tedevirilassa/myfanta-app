@@ -36,7 +36,35 @@
     </div>
 
     <% if (message) { %><div class="alert alert-success">✔ <%= message %></div><% } %>
+    <% if (typeof req !== 'undefined' && req.query && req.query.msg) { %><div class="alert alert-success">✔ <%= req.query.msg %></div><% } %>
     <% if (error)   { %><div class="alert alert-error">❌ <%= error %></div><% } %>
+
+    <%/* ── Widget stato rollover automatico ──────────────────────────────── */%>
+    <% const _prontoParam = params && params['fine_stagione_rollover_pronto']; %>
+    <% const _bloccatoParam = params && params['fine_stagione_rollover_bloccato']; %>
+    <% const _rolloverPronto = _prontoParam === stagioneOld; %>
+    <% const _rolloverBloccato = _bloccatoParam === 'true'; %>
+    <div style="background:<%= _rolloverBloccato ? '#fef3c7' : (_rolloverPronto ? '#f0fdf4' : '#f1f5f9') %>;border:1.5px solid <%= _rolloverBloccato ? '#f59e0b' : (_rolloverPronto ? '#86efac' : '#cbd5e1') %>;border-radius:10px;padding:14px 20px;margin-bottom:20px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+      <div>
+        <div style="font-weight:800;font-size:.95rem;color:<%= _rolloverBloccato ? '#92400e' : (_rolloverPronto ? '#15803d' : '#475569') %>;">
+          <% if (_rolloverBloccato) { %>⛔ Rollover automatico BLOCCATO<% } else if (_rolloverPronto) { %>✅ Step 2 completato — rollover del 1° luglio ore 02:00 attivo<% } else { %>🕐 Step 2 automatico non ancora eseguito (30 giugno 05:00)<% } %>
+        </div>
+        <div style="font-size:.8rem;color:var(--gray-500);margin-top:3px;">
+          <% if (_rolloverBloccato) { %>Il cron del 1° luglio non eseguirà step 3+4. Sblocca per riattivarlo.<% } else if (_rolloverPronto) { %>Per impedire l'esecuzione automatica usa il pulsante di blocco →<% } else { %>Il job automatico del 30 giugno eseguirà la decisione rinnovi e preparerà il rollover.<% } %>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;">
+        <% if (!_rolloverBloccato) { %>
+        <form action="/admin/fine-stagione/rollover/blocca" method="POST" style="margin:0;">
+          <button type="submit" class="btn btn-sm" style="background:#dc2626;color:#fff;border:none;" onclick="return confirm('Bloccare il rollover automatico del 1° luglio?')">⛔ Blocca rollover</button>
+        </form>
+        <% } else { %>
+        <form action="/admin/fine-stagione/rollover/sblocca" method="POST" style="margin:0;">
+          <button type="submit" class="btn btn-sm btn-success">✅ Sblocca rollover</button>
+        </form>
+        <% } %>
+      </div>
+    </div>
 
     <div class="preview-grid">
       <div class="card"><div class="lbl">Stagione corrente</div><div class="num"><%= stagioneOld %></div></div>

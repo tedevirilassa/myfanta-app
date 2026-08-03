@@ -42,16 +42,20 @@ function normalizeName(str) {
  *
  * @param {Function} onEvent  - callback per eventi SSE { type, msg, stats? }
  * @param {string|null} squadraFiltro - se valorizzato, scrapa solo questa squadra
- * @returns {Promise<object>} statistiche finali
+ * @param {number|null} adminId
+ * @param {{ skipUnchanged?: boolean }} opts - se skipUnchanged=true salta scritture senza variazioni reali
+ * @returns {Promise<object>} statistiche finali + realChanges
  */
-async function syncQuotazioni(onEvent = console.log, squadraFiltro = null, adminId = null) {
+async function syncQuotazioni(onEvent = console.log, squadraFiltro = null, adminId = null, opts = {}) {
+  const { skipUnchanged = false } = opts;
   const stats = {
-    squadreOk:  0,
-    squadreKo:  0,
-    aggiornati: 0,
-    nuovi:      0,
-    inattivi:   0,
-    erroriRiga: 0,
+    squadreOk:   0,
+    squadreKo:   0,
+    aggiornati:  0,
+    nuovi:       0,
+    inattivi:    0,
+    erroriRiga:  0,
+    realChanges: 0, // variazioni effettive (prezzo/squadra/ruolo/inattivazioni/nuovi)
   };
 
   // ── 1. Scraping ─────────────────────────────────────────────────────────
@@ -94,7 +98,6 @@ async function syncQuotazioni(onEvent = console.log, squadraFiltro = null, admin
 
         if (existing) {
           // ── Aggiorna giocatore esistente ──────────────────────────────
-          // Nota: transfermarktId NON viene più scritto.
           const updateData = {
             squadra:         g.squadra,
             valore:          g.valore,
@@ -104,25 +107,42 @@ async function syncQuotazioni(onEvent = console.log, squadraFiltro = null, admin
             ...(g.dataNascita   && { dataNascita: g.dataNascita }),
             ...(g.eta != null    && { eta: g.eta }),
           };
-          await prisma.giocatore.update({ where: { id: existing.id }, data: updateData });
 
-          // Storico quotazione
-          await prisma.quotazione.create({
-            data: {
-              giocatoreId: existing.id,
-              valore:      g.valore,
-              fonte:       'transfermarkt',
-            },
-          });
+          // Quando skipUnchanged, confronta i campi chiave prima di scrivere
+          let fieldChanged = true;
+          if (skipUnchanged) {
+            const cur = await prisma.giocatore.findUnique({
+              where:  { id: existing.id },
+              select: { squadra: true, valore: true, active: true, ruolo: true, ruoloEsteso: true },
+            });
+            const lastQ = await prisma.quotazione.findFirst({
+              where:   { giocatoreId: existing.id },
+              orderBy: { createdAt: 'desc' },
+              select:  { valore: true },
+            });
+            const valoreDb = lastQ?.valore != null ? Number(lastQ.valore) : null;
+            const valoreTm = g.valore != null ? Number(g.valore) : null;
+            fieldChanged = !cur || !cur.active ||
+              cur.squadra !== g.squadra ||
+              valoreDb !== valoreTm ||
+              (g.ruolo && cur.ruolo !== g.ruolo) ||
+              (g.ruoloEsteso && cur.ruoloEsteso !== g.ruoloEsteso);
+          }
 
-          if (adminId) await logAction({ azione: 'UPDATE', entita: 'giocatore', entitaId: existing.id, dettaglio: { dopo: updateData }, adminId });
+          if (fieldChanged) {
+            await prisma.giocatore.update({ where: { id: existing.id }, data: updateData });
+            await prisma.quotazione.create({
+              data: { giocatoreId: existing.id, valore: g.valore, fonte: 'transfermarkt' },
+            });
+            if (adminId) await logAction({ azione: 'UPDATE', entita: 'giocatore', entitaId: existing.id, dettaglio: { dopo: updateData }, adminId });
+            stats.realChanges++;
+          }
 
           idScrapati.add(existing.id);
           stats.aggiornati++;
 
         } else {
           // ── Crea nuovo giocatore + prima quotazione ───────────────────
-          // Nota: transfermarktId NON viene più scritto.
           const nuovo = await prisma.giocatore.create({
             data: {
               nome:            g.nome,
@@ -137,17 +157,14 @@ async function syncQuotazioni(onEvent = console.log, squadraFiltro = null, admin
           });
 
           await prisma.quotazione.create({
-            data: {
-              giocatoreId: nuovo.id,
-              valore:      g.valore,
-              fonte:       'transfermarkt',
-            },
+            data: { giocatoreId: nuovo.id, valore: g.valore, fonte: 'transfermarkt' },
           });
 
           if (adminId) await logAction({ azione: 'CREATE', entita: 'giocatore', entitaId: nuovo.id, dettaglio: { dopo: { nome: g.nome, ruolo: g.ruolo, squadra: g.squadra, valore: g.valore } }, adminId });
 
           idScrapati.add(nuovo.id);
           stats.nuovi++;
+          stats.realChanges++;
         }
 
       } catch (err) {
@@ -174,6 +191,7 @@ async function syncQuotazioni(onEvent = console.log, squadraFiltro = null, admin
         }
       }
       stats.inattivi += daInattivare.length;
+      stats.realChanges += daInattivare.length;
       onEvent({
         type: 'warn',
         msg:  `  ↓ ${teamNome}: ${daInattivare.length} inattivati (${daInattivare.map(g => g.nome).join(', ')})`,
