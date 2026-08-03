@@ -235,7 +235,9 @@ async function confermaProposta(req, res) {
     const totale      = inRosa + fuoriRosa + u21;
 
     if (totale >= maxTotale) {
-      return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent(`Rosa piena (${totale}/${maxTotale}). Impossibile accettare.`));
+      return res.redirect('/fanta/esuberi?error=' + encodeURIComponent(
+        `Rosa piena (${totale}/${maxTotale}). Richiedi il taglio di un giocatore prima di confermare questo acquisto.`
+      ));
     }
     if (categoria === 'FuoriRosa' && fuoriRosa >= maxFuoriRosa) {
       return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent(`Slot Fuori Rosa pieni (${fuoriRosa}/${maxFuoriRosa}).`));

@@ -19,12 +19,26 @@ let _client = null;
 let _watchdogTimer = null;
 
 const WATCHDOG_INTERVAL_MS = 15 * 60 * 1000; // 15 minuti
+const WATCHDOG_INITIALIZING_MAX_MS = 5 * 60 * 1000; // 5 minuti max in INITIALIZING
+
+let _initializingStartedAt = null;
 
 function _startWatchdog() {
   if (_watchdogTimer) clearInterval(_watchdogTimer);
   _watchdogTimer = setInterval(async () => {
-    if (_state.status === 'READY' || _state.status === 'INITIALIZING') return;
-    console.warn(`[whatsapp] watchdog: stato ${_state.status} — avvio riconnessione automatica`);
+    if (_state.status === 'READY') return;
+
+    if (_state.status === 'INITIALIZING') {
+      // Considera stuck se INITIALIZING dura più di 5 minuti
+      if (!_initializingStartedAt) { _initializingStartedAt = Date.now(); return; }
+      if (Date.now() - _initializingStartedAt < WATCHDOG_INITIALIZING_MAX_MS) return;
+      console.warn('[whatsapp] watchdog: bloccato in INITIALIZING da >5 min — reinit automatico');
+      _initializingStartedAt = null;
+    } else {
+      _initializingStartedAt = null;
+      console.warn(`[whatsapp] watchdog: stato ${_state.status} — avvio riconnessione automatica`);
+    }
+
     try {
       await reinitWhatsApp();
     } catch (err) {
@@ -36,20 +50,80 @@ function _startWatchdog() {
 // Coda messaggi in attesa che il client diventi READY
 const _queue = [];           // [{message, tipo, enqueuedAt}]
 
-// Storico ultimi messaggi inviati (in-memory, reset a ogni restart)
+// Storico ultimi messaggi inviati — persisto su DB (chiave whatsapp_history)
 const _history = [];         // [{message, tipo, sentAt}]
-const HISTORY_MAX = 5;
+const HISTORY_MAX = 15;
+const QUEUE_MAX   = 20;
+const QUEUE_TTL_MS = 30 * 60 * 1000; // 30 minuti
+
+const WA_HISTORY_KEY = 'whatsapp_history';
+const WA_QUEUE_KEY   = 'whatsapp_queue';
+
+async function _persistHistory() {
+  try {
+    const prisma = require('../lib/prisma');
+    const val = JSON.stringify(_history);
+    await prisma.parametro.upsert({
+      where:  { chiave: WA_HISTORY_KEY },
+      update: { valore: val },
+      create: { chiave: WA_HISTORY_KEY, valore: val, descrizione: 'Storico ultimi messaggi WA inviati (JSON)' },
+    });
+  } catch { /* non bloccante */ }
+}
+
+async function _persistQueue() {
+  try {
+    const prisma = require('../lib/prisma');
+    const val = JSON.stringify(_queue);
+    await prisma.parametro.upsert({
+      where:  { chiave: WA_QUEUE_KEY },
+      update: { valore: val },
+      create: { chiave: WA_QUEUE_KEY, valore: val, descrizione: 'Coda messaggi WA in attesa (JSON)' },
+    });
+  } catch { /* non bloccante */ }
+}
+
+async function _loadFromDB() {
+  try {
+    const prisma = require('../lib/prisma');
+    const [hRow, qRow] = await Promise.all([
+      prisma.parametro.findUnique({ where: { chiave: WA_HISTORY_KEY } }),
+      prisma.parametro.findUnique({ where: { chiave: WA_QUEUE_KEY } }),
+    ]);
+    if (hRow?.valore) {
+      const loaded = JSON.parse(hRow.valore);
+      _history.length = 0;
+      _history.push(...loaded.slice(0, HISTORY_MAX));
+      console.log(`[whatsapp] storico caricato dal DB (${_history.length} messaggi)`);
+    }
+    if (qRow?.valore) {
+      const now = Date.now();
+      const loaded = JSON.parse(qRow.valore);
+      const fresh = loaded.filter(m => now - m.enqueuedAt <= QUEUE_TTL_MS).slice(0, QUEUE_MAX);
+      _queue.push(...fresh);
+      if (fresh.length) {
+        console.log(`[whatsapp] coda ripristinata dal DB (${fresh.length} messaggi in attesa)`);
+        _persistQueue(); // aggiorna DB rimuovendo gli scaduti
+      }
+    }
+  } catch (err) {
+    console.warn('[whatsapp] _loadFromDB error:', err.message);
+  }
+}
 
 function _addToHistory(message, tipo) {
   _history.unshift({ message, tipo: tipo || null, sentAt: new Date().toISOString() });
   if (_history.length > HISTORY_MAX) _history.length = HISTORY_MAX;
+  _persistHistory(); // fire-and-forget
 }
 
 function getHistory() {
   return [..._history];
 }
-const QUEUE_TTL_MS  = 10 * 60 * 1000; // scarta dopo 10 minuti
-const QUEUE_MAX     = 50;             // limite anti-spam
+
+function getQueue() {
+  return _queue.map(m => ({ ...m }));
+}
 
 function _enqueue(message, tipo) {
   if (_queue.length >= QUEUE_MAX) {
@@ -58,6 +132,7 @@ function _enqueue(message, tipo) {
   }
   _queue.push({ message, tipo, enqueuedAt: Date.now() });
   console.log(`[whatsapp] messaggio in coda (${_queue.length} in attesa), tipo: ${tipo}`);
+  _persistQueue(); // fire-and-forget
 }
 
 async function _flushQueue() {
@@ -66,7 +141,10 @@ async function _flushQueue() {
   if (stale.length) console.warn(`[whatsapp] scarto ${stale.length} messaggi scaduti dalla coda`);
 
   const fresh = _queue.splice(0, _queue.length).filter(m => now - m.enqueuedAt <= QUEUE_TTL_MS);
-  if (!fresh.length) return;
+  if (!fresh.length) {
+    _persistQueue(); // aggiorna DB anche se vuota
+    return;
+  }
 
   console.log(`[whatsapp] flush coda: ${fresh.length} messaggi da inviare`);
   for (const item of fresh) {
@@ -95,6 +173,7 @@ async function initWhatsApp() {
   _client.on('qr', async (qrString) => {
     _state.status = 'QR_PENDING';
     _state.qrDataURL = await QRCode.toDataURL(qrString);
+    _initializingStartedAt = null;
     console.log('[whatsapp] QR code pronto — visita /admin/whatsapp per scansionarlo');
   });
 
@@ -102,8 +181,9 @@ async function initWhatsApp() {
     _state.status = 'READY';
     _state.qrDataURL = null;
     _state.phone = _client.info?.wid?.user ?? null;
+    _initializingStartedAt = null;
     console.log('[whatsapp] Client connesso. Numero:', _state.phone);
-    // Svuota la coda dei messaggi in attesa
+    // Svuota la coda dei messaggi in attesa (anche quelli ripristinati dal DB)
     setTimeout(_flushQueue, 1000);
   });
 
@@ -126,6 +206,9 @@ async function initWhatsApp() {
     _state.status = 'DISCONNECTED';
     console.error('[whatsapp] Errore inizializzazione:', err.message);
   });
+
+  // Carica storico e coda persistiti dal DB (non-blocking)
+  _loadFromDB();
 
   _startWatchdog();
 }
@@ -250,21 +333,44 @@ async function sendToMany(userIds, message) {
 
 /**
  * Ritorna la lista dei gruppi WhatsApp a cui il client è iscritto.
+ * Ritenta fino a 3 volte con 2s di attesa se il risultato è vuoto
+ * (WhatsApp Web può non aver ancora caricato i modelli delle chat).
  */
 async function getGroups() {
   if (!isReady()) return [];
+
+  // Verifica che il client sia effettivamente connesso a livello WA (non solo READY in stato locale)
   try {
-    return await _client.pupPage.evaluate(() => {
-      const col = window.require('WAWebCollections');
-      const all = col?.Chat?.getModelsArray?.() || [];
-      return all
-        .filter(c => c.id?._serialized?.endsWith('@g.us'))
-        .map(c => ({ id: c.id._serialized, name: c.name || c.attributes?.name, participants: c.groupMetadata?.participants?.length ?? '?' }));
-    });
+    const waState = await _client.getState();
+    if (waState !== 'CONNECTED') {
+      console.warn(`[whatsapp] getGroups skip — WAState: ${waState} (atteso CONNECTED)`);
+      return [];
+    }
   } catch (err) {
-    console.error('[whatsapp] getGroups error:', err.message);
+    console.warn('[whatsapp] getGroups: getState() fallito:', err.message);
     return [];
   }
+
+  const MAX_ATTEMPTS = 3;
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    try {
+      const groups = await _client.pupPage.evaluate(() => {
+        const col = window.require('WAWebCollections');
+        const all = col?.Chat?.getModelsArray?.() || [];
+        return all
+          .filter(c => c.id?._serialized?.endsWith('@g.us'))
+          .map(c => ({ id: c.id._serialized, name: c.name || c.attributes?.name, participants: c.groupMetadata?.participants?.length ?? '?' }));
+      });
+      if (groups.length > 0 || attempt === MAX_ATTEMPTS) return groups;
+      // Gruppi non ancora caricati: attendi e riprova
+      console.log(`[whatsapp] getGroups: tentativo ${attempt}/${MAX_ATTEMPTS} — 0 gruppi, riprovo in 2s…`);
+      await new Promise(r => setTimeout(r, 2000));
+    } catch (err) {
+      console.error('[whatsapp] getGroups error:', err.message);
+      return [];
+    }
+  }
+  return [];
 }
 
-module.exports = { initWhatsApp, reinitWhatsApp, resetSession, getStatus, isReady, sendToGroup, sendToUser, sendToMany, getGroups, refreshGroups, getHistory };
+module.exports = { initWhatsApp, reinitWhatsApp, resetSession, getStatus, isReady, sendToGroup, sendToUser, sendToMany, getGroups, refreshGroups, getHistory, getQueue };

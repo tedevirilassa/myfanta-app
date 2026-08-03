@@ -263,6 +263,26 @@ async function getNotifiche(user) {
   if (teamId) {
     const { astaGiorno, oraChiusura } = cal;
 
+    // Esubero rosa: priorità massima, mostra sempre se il team è sopra limite
+    tasks.push((async () => {
+      const maxInRosa = parseInt(params.rosa_max_giocatori || '25', 10);
+      const maxFuori  = parseInt(params.rosa_max_fuorirosa || '5',  10);
+      const maxU21    = parseInt(params.rosa_max_under21   || '2',  10);
+      const maxTotale = maxInRosa + maxFuori + maxU21;
+      const totale    = await prisma.contratto.count({ where: { fantaTeamId: teamId, tipo: 'Acquisto', valido: true } });
+      const esubero   = totale - maxTotale;
+      if (esubero <= 0) return { key: 'esubero', label: '', count: 0, href: '/fanta/esuberi' };
+      // Controlla se ci sono già richieste pendenti per tutti gli esuberi
+      const richPending = await prisma.richiestaTaglio.count({
+        where: { fantaTeamId: teamId, stato: { in: ['PENDING', 'CONDIZIONALE'] } },
+      });
+      const daRisolvere = esubero - richPending;
+      const label = daRisolvere > 0
+        ? `❗ Rosa in esubero: ${esubero} giocator${esubero === 1 ? 'e' : 'i'} in eccesso — invia richiesta di taglio`
+        : `⏳ Esubero in attesa di approvazione admin (${richPending} richiesta/e pendente/i)`;
+      return { key: 'esubero', label, count: esubero, href: '/fanta/esuberi' };
+    })());
+
     // 10. Nomination degli altri per l'asta corrente (finestra nomination aperta o chiusa-offerte)
     tasks.push((async () => {
       const nextAsta = getNextAstaDay(oggi, astaGiorno);

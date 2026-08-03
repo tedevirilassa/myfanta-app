@@ -6,7 +6,7 @@
     .wa-card {
       background: #fff; border-radius: 12px;
       box-shadow: 0 2px 10px rgba(0,0,0,.08);
-      padding: 28px 32px; max-width: 640px; margin: 0 auto 24px;
+      padding: 24px 28px; max-width: 900px; margin: 0 auto 20px;
     }
     .wa-badge {
       display: inline-block; padding: 4px 14px; border-radius: 20px;
@@ -20,12 +20,54 @@
     .wa-qr { text-align: center; margin: 20px 0; }
     .wa-qr img { max-width: 240px; border: 1px solid #e5e7eb; border-radius: 8px; }
 
-    .groups-table { width: 100%; border-collapse: collapse; font-size: .88rem; }
-    .groups-table th { background: #1a3a2a; color: #fff; padding: 8px 12px; text-align: left; }
-    .groups-table td { padding: 8px 12px; border-bottom: 1px solid #e5e7eb; }
+    /* Tabella generica per la pagina WA */
+    .wa-table {
+      width: 100%; border-collapse: collapse; font-size: .85rem;
+      table-layout: fixed;
+    }
+    .wa-table thead tr { background: #1a3a2a; }
+    .wa-table th {
+      color: #fff; padding: 10px 14px; text-align: left;
+      font-size: .78rem; font-weight: 700; letter-spacing: .3px; text-transform: uppercase;
+    }
+    .wa-table td { padding: 10px 14px; border-bottom: 1px solid #f3f4f6; vertical-align: middle; }
+    .wa-table tbody tr:last-child td { border-bottom: none; }
+    .wa-table tbody tr:hover { background: #f9fafb; }
+
+    /* Colonne gruppi */
+    .wa-table.groups-tbl th:nth-child(1),
+    .wa-table.groups-tbl td:nth-child(1) { width: 22%; }
+    .wa-table.groups-tbl th:nth-child(2),
+    .wa-table.groups-tbl td:nth-child(2) { width: 46%; }
+    .wa-table.groups-tbl th:nth-child(3),
+    .wa-table.groups-tbl td:nth-child(3) { width: 12%; text-align: center; }
+    .wa-table.groups-tbl th:nth-child(4),
+    .wa-table.groups-tbl td:nth-child(4) { width: 10%; text-align: center; }
+
+    /* Colonne storico messaggi */
+    .wa-table.history-tbl th:nth-child(1),
+    .wa-table.history-tbl td:nth-child(1) { width: 14%; white-space: nowrap; }
+    .wa-table.history-tbl th:nth-child(2),
+    .wa-table.history-tbl td:nth-child(2) { width: 18%; }
+    .wa-table.history-tbl th:nth-child(3),
+    .wa-table.history-tbl td:nth-child(3) { width: 54%; }
+    .wa-table.history-tbl th:nth-child(4),
+    .wa-table.history-tbl td:nth-child(4) { width: 14%; text-align: center; }
+
+    .wa-id-chip {
+      display: inline-block; font-family: monospace; font-size: .76rem;
+      background: #f3f4f6; border: 1px solid #e5e7eb; border-radius: 4px;
+      padding: 2px 7px; word-break: break-all;
+    }
+    .wa-tipo-chip {
+      display: inline-block; font-family: monospace; font-size: .76rem;
+      background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 4px;
+      padding: 2px 7px; color: #166534;
+    }
+    .wa-tipo-chip.default-chip { background: #f3f4f6; border-color: #e5e7eb; color: #6b7280; }
     .copy-btn {
-      font-size: .75rem; padding: 3px 10px; border: 1px solid #d1d5db;
-      border-radius: 5px; cursor: pointer; background: #f9fafb; font-family: monospace;
+      font-size: .75rem; padding: 4px 12px; border: 1px solid #d1d5db;
+      border-radius: 6px; cursor: pointer; background: #f9fafb; font-weight: 600;
     }
     .copy-btn:hover { background: #e5e7eb; }
   </style>
@@ -105,6 +147,64 @@
       <% } %>
     </div>
 
+    <!-- Invia messaggio personalizzato (solo se READY) -->
+    <% if (status === 'READY') { %>
+    <div class="wa-card">
+      <h3 style="margin: 0 0 12px; color: var(--green-dark);">Invia messaggio personalizzato</h3>
+      <textarea id="custom-msg" rows="4" placeholder="Testo del messaggio..."
+        style="width:100%;padding:10px;border:1px solid #d1d5db;border-radius:8px;font-size:.88rem;resize:vertical;box-sizing:border-box;"></textarea>
+      <div style="display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap;">
+        <select id="custom-tipo" style="padding:8px 12px;border:1px solid #d1d5db;border-radius:8px;font-size:.85rem;">
+          <option value="">Gruppo default</option>
+          <option value="fine_nomination">fine_nomination (nomination/asta)</option>
+          <option value="acquisto_p2p">acquisto_p2p</option>
+          <option value="offerta_mercato">offerta_mercato</option>
+          <option value="gestione_rosa">gestione_rosa</option>
+          <option value="fine_offerte">fine_offerte</option>
+        </select>
+        <button onclick="inviaPersonalizzato()"
+          style="padding:9px 20px;background:var(--green-dark);color:#fff;border:none;border-radius:8px;font-weight:700;font-size:.85rem;cursor:pointer;">
+          📤 Invia
+        </button>
+        <span id="custom-result" style="font-size:.85rem;"></span>
+      </div>
+    </div>
+    <% } %>
+
+    <!-- Coda messaggi in attesa -->
+    <% const _queue = typeof queue !== 'undefined' ? queue : []; %>
+    <% if (_queue.length > 0) { %>
+    <div class="wa-card" style="border-left: 4px solid #f59e0b;">
+      <h3 style="margin: 0 0 12px; color: #92400e;">⏳ Coda messaggi in attesa (<%= _queue.length %>)</h3>
+      <p style="font-size:.82rem;color:#6b7280;margin-bottom:12px;">
+        Questi messaggi sono stati accodati mentre il client non era READY e verranno inviati automaticamente alla prossima connessione (TTL: 30 min).
+      </p>
+      <table style="width:100%;border-collapse:collapse;font-size:.85rem;">
+        <thead><tr style="background:#fef3c7;">
+          <th style="padding:7px 12px;text-align:left;color:#92400e;">Accodato alle</th>
+          <th style="padding:7px 12px;text-align:left;color:#92400e;">Gruppo</th>
+          <th style="padding:7px 12px;text-align:left;color:#92400e;">Messaggio</th>
+        </tr></thead>
+        <tbody>
+          <% _queue.forEach(m => { %>
+          <tr style="border-bottom:1px solid #fde68a;">
+            <td style="padding:7px 12px;white-space:nowrap;color:#6b7280;font-size:.8rem;">
+              <%= new Date(m.enqueuedAt).toLocaleTimeString('it-IT') %>
+            </td>
+            <td style="padding:7px 12px;">
+              <% if (m.tipo) { %><code style="font-size:.78rem;background:#fef9c3;padding:2px 6px;border-radius:4px;"><%= m.tipo %></code>
+              <% } else { %><span style="color:#9ca3af;font-size:.82rem;">default</span><% } %>
+            </td>
+            <td style="padding:7px 12px;max-width:340px;word-break:break-word;color:#374151;">
+              <%= m.message.length > 100 ? m.message.substring(0, 100) + '…' : m.message %>
+            </td>
+          </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+    <% } %>
+
     <!-- Gruppi disponibili (solo se READY) -->
     <% if (status === 'READY') { %>
     <div class="wa-card">
@@ -114,7 +214,7 @@
       </p>
       <div id="groupsContainer">
         <% if (groups && groups.length) { %>
-        <table class="groups-table">
+        <table class="wa-table groups-tbl">
           <thead>
             <tr>
               <th>Nome gruppo</th>
@@ -127,9 +227,9 @@
             <% groups.forEach(g => { %>
             <tr>
               <td><strong><%= g.name %></strong></td>
-              <td><code style="font-size:.78rem;"><%= g.id %></code></td>
+              <td><span class="wa-id-chip"><%= g.id %></span></td>
               <td style="text-align:center;"><%= g.participants %></td>
-              <td>
+              <td style="text-align:center;">
                 <button class="copy-btn" onclick="copyId('<%= g.id %>', this)">Copia</button>
               </td>
             </tr>
@@ -144,37 +244,37 @@
     <% } %>
 
     <!-- Storico ultimi messaggi inviati -->
-    <% if (typeof history !== 'undefined' && history.length > 0) { %>
     <div class="wa-card">
       <h3 style="margin: 0 0 12px; color: var(--green-dark);">Ultimi messaggi inviati</h3>
-      <table style="width:100%;border-collapse:collapse;font-size:.85rem;">
+      <% if (typeof history !== 'undefined' && history.length > 0) { %>
+      <table class="wa-table history-tbl">
         <thead>
-          <tr style="background:#1a3a2a;color:#fff;">
-            <th style="padding:8px 12px;text-align:left;white-space:nowrap;">Orario</th>
-            <th style="padding:8px 12px;text-align:left;">Gruppo</th>
-            <th style="padding:8px 12px;text-align:left;">Messaggio</th>
-            <th style="padding:8px 12px;"></th>
+          <tr>
+            <th>Orario</th>
+            <th>Gruppo</th>
+            <th>Messaggio</th>
+            <th></th>
           </tr>
         </thead>
         <tbody>
           <% history.forEach((h, i) => { %>
-          <tr style="border-bottom:1px solid #e5e7eb;">
-            <td style="padding:8px 12px;white-space:nowrap;color:#6b7280;font-size:.8rem;">
+          <tr>
+            <td style="color:#6b7280;font-size:.8rem;">
               <%= new Date(h.sentAt).toLocaleString('it-IT') %>
             </td>
-            <td style="padding:8px 12px;">
+            <td>
               <% if (h.tipo) { %>
-                <code style="font-size:.78rem;background:#f3f4f6;padding:2px 6px;border-radius:4px;"><%= h.tipo %></code>
+                <span class="wa-tipo-chip"><%= h.tipo %></span>
               <% } else { %>
-                <span style="color:#9ca3af;font-size:.82rem;">default</span>
+                <span class="wa-tipo-chip default-chip">default</span>
               <% } %>
             </td>
-            <td style="padding:8px 12px;max-width:320px;word-break:break-word;">
+            <td style="word-break:break-word;">
               <span title="<%= h.message %>" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">
                 <%= h.message %>
               </span>
             </td>
-            <td style="padding:8px 12px;white-space:nowrap;">
+            <td style="text-align:center;">
               <button
                 id="reinvia-btn-<%= i %>"
                 onclick="reinvia(<%= i %>)"
@@ -187,8 +287,10 @@
           <% }) %>
         </tbody>
       </table>
+      <% } else { %>
+      <p style="color:#9ca3af;font-size:.87rem;">Nessun messaggio inviato in questa sessione. Lo storico si popola automaticamente ad ogni invio.</p>
+      <% } %>
     </div>
-    <% } %>
 
   </div>
 
@@ -218,6 +320,24 @@
         alert('❌ Errore di rete');
         if (btn) { btn.disabled = false; btn.textContent = 'Reinvia'; btn.style.background = ''; }
       }
+    }
+
+    async function inviaPersonalizzato() {
+      const msg  = document.getElementById('custom-msg').value.trim();
+      const tipo = document.getElementById('custom-tipo').value || null;
+      const res_el = document.getElementById('custom-result');
+      if (!msg) { res_el.textContent = '⚠ Testo vuoto'; return; }
+      res_el.textContent = '…';
+      try {
+        const r = await fetch('/admin/whatsapp/resend', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: msg, tipo }),
+        });
+        const d = await r.json();
+        res_el.textContent = d.ok ? '✅ Inviato' : '❌ ' + d.error;
+        res_el.style.color = d.ok ? '#166534' : '#dc2626';
+      } catch { res_el.textContent = '❌ Errore di rete'; }
     }
 
     function copyId(id, btn) {

@@ -56,6 +56,12 @@
       border-radius: 6px; cursor: pointer; white-space: nowrap;
     }
     .btn-taglia:hover { background: #fca5a5; }
+    .btn-sposta {
+      padding: 3px 9px; font-size: .72rem; font-weight: 700;
+      background: #dbeafe; color: #1e40af; border: 1px solid #bfdbfe;
+      border-radius: 6px; cursor: pointer; white-space: nowrap; margin-left: 4px;
+    }
+    .btn-sposta:hover { background: #bfdbfe; }
     .alert-success { background: #dcfce7; color: #166534; border-left: 4px solid #16a34a; border-radius: 6px; padding: 10px 16px; margin-bottom: 14px; font-weight: 600; }
 
     .rosa-stats-row {
@@ -166,9 +172,16 @@
                   ? 'Tagliare ' + g.nome + '? Penale: ' + _penale.toFixed(2) + ' M (' + (g.anniContratto - 1) + ' ann' + (g.anniContratto - 1 === 1 ? 'o' : 'i') + ' x ' + g.stipendio.toFixed(2) + ' M)'
                   : 'Tagliare ' + g.nome + '? Ultimo anno: nessuna penale.';
               %>
-              <form method="POST" action="/fanta/contratti/<%= g.contrattoId %>/taglia" style="margin:0;">
+              <form method="POST" action="/fanta/contratti/<%= g.contrattoId %>/taglia" style="margin:0;display:inline;">
                 <button type="submit" class="btn-taglia" onclick="return confirm(this.dataset.msg)" data-msg="<%= _msg %>">&#9986; Taglia</button>
               </form>
+              <% if (countU21 < maxU21 && g.eta != null && g.eta <= 21) { %>
+              <form method="POST" action="/fanta/rose/sposta-categoria" style="margin:0;display:inline;" onsubmit="return confirm('Spostare <%= g.nome %> in U21?')">
+                <input type="hidden" name="giocatoreId" value="<%= g.id %>">
+                <input type="hidden" name="nuovaCategoria" value="U21">
+                <button type="submit" class="btn-sposta">→ U21</button>
+              </form>
+              <% } %>
               <% } %>
             </td>
             <% } %>
@@ -199,16 +212,22 @@
                   ? 'Tagliare ' + g.nome + '? Penale: ' + _penaleF.toFixed(2) + ' M (' + (g.anniContratto - 1) + ' ann' + (g.anniContratto - 1 === 1 ? 'o' : 'i') + ' x ' + g.stipendio.toFixed(2) + ' M)'
                   : 'Tagliare ' + g.nome + '? Ultimo anno: nessuna penale.';
               %>
-              <form method="POST" action="/fanta/contratti/<%= g.contrattoId %>/taglia" style="margin:0;">
+              <form method="POST" action="/fanta/contratti/<%= g.contrattoId %>/taglia" style="margin:0;display:inline;">
                 <button type="submit" class="btn-taglia" onclick="return confirm(this.dataset.msg)" data-msg="<%= _msgF %>">&#9986; Taglia</button>
               </form>
+              <% if (countU21 < maxU21 && g.eta != null && g.eta <= 21) { %>
+              <form method="POST" action="/fanta/rose/sposta-categoria" style="margin:0;display:inline;" onsubmit="return confirm('Spostare <%= g.nome %> in U21?')">
+                <input type="hidden" name="giocatoreId" value="<%= g.id %>">
+                <input type="hidden" name="nuovaCategoria" value="U21">
+                <button type="submit" class="btn-sposta">→ U21</button>
+              </form>
+              <% } %>
               <% } %>
             </td>
             <% } %>
           </tr>
           <% }) %>
           <% } %>
-          <% if (u21.length > 0) { %>
           <tr class="section-separator">
             <td colspan="<%= isOwner ? 9 : 8 %>" style="background:#dbeafe; font-weight:800; font-size:.78rem; color:#1e40af; padding:8px 12px; border-top:2px solid #bfdbfe;">
               U21 (<%= u21.length %>)
@@ -233,9 +252,16 @@
                   ? 'Tagliare ' + g.nome + '? Penale: ' + _penaleU.toFixed(2) + ' M (' + (g.anniContratto - 1) + ' ann' + (g.anniContratto - 1 === 1 ? 'o' : 'i') + ' x ' + g.stipendio.toFixed(2) + ' M)'
                   : 'Tagliare ' + g.nome + '? Ultimo anno: nessuna penale.';
               %>
-              <form method="POST" action="/fanta/contratti/<%= g.contrattoId %>/taglia" style="margin:0;">
+              <form method="POST" action="/fanta/contratti/<%= g.contrattoId %>/taglia" style="margin:0;display:inline;">
                 <button type="submit" class="btn-taglia" onclick="return confirm(this.dataset.msg)" data-msg="<%= _msgU %>">&#9986; Taglia</button>
               </form>
+              <% if (inRosa.length < maxInRosa || fuoriRosa.length < maxFR) { %>
+              <form method="POST" action="/fanta/rose/sposta-categoria" style="margin:0;display:inline;" onsubmit="return confirm('Spostare <%= g.nome %> in rosa principale?')">
+                <input type="hidden" name="giocatoreId" value="<%= g.id %>">
+                <input type="hidden" name="nuovaCategoria" value="<%= fuoriRosa.length < maxFR ? 'FuoriRosa' : 'InRosa' %>">
+                <button type="submit" class="btn-sposta" style="background:#dcfce7;color:#166534;border-color:#bbf7d0;">→ Rosa</button>
+              </form>
+              <% } %>
               <% } %>
             </td>
             <% } %>
