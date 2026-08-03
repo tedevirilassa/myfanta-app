@@ -105,16 +105,25 @@ async function _processTeamPlayers({
           ...addTmId,
         };
 
+        // C1: confronto con dati cached — nessuna query extra al DB
+        const vDb = existing.valore != null ? Math.round(Number(existing.valore) * 100) : null;
+        const vTm = g.valore        != null ? Math.round(Number(g.valore)        * 100) : null;
+        const dnDb = existing.dataNascita ? new Date(existing.dataNascita).toISOString().slice(0, 10) : null;
+        const dnTm = g.dataNascita ? String(g.dataNascita).slice(0, 10) : null;
+
+        // dataCambiata = criteri reportistica: dati tecnici del giocatore variati
+        const dataCambiata =
+          vDb !== vTm ||
+          (g.ruolo       && existing.ruolo      !== g.ruolo) ||
+          (g.ruoloEsteso && existing.ruoloEsteso !== g.ruoloEsteso) ||
+          (g.eta != null && existing.eta        !== g.eta) ||
+          (dnTm          && dnDb               !== dnTm);
+
         let changed = true;
         if (skipUnchanged) {
-          // C1: confronto con dati cached — nessuna query extra al DB
-          const vDb = existing.valore != null ? Math.round(Number(existing.valore) * 100) : null;
-          const vTm = g.valore        != null ? Math.round(Number(g.valore)        * 100) : null;
           changed = !existing.active ||
             existing.squadra !== g.squadra ||
-            vDb !== vTm ||
-            (g.ruolo       && existing.ruolo      !== g.ruolo) ||
-            (g.ruoloEsteso && existing.ruoloEsteso !== g.ruoloEsteso) ||
+            dataCambiata ||
             !!addTmId.transfermarktId;
         }
 
@@ -128,15 +137,18 @@ async function _processTeamPlayers({
         existing.squadra = g.squadra;
         existing.valore  = g.valore;
         existing.active  = true;
-        if (g.ruolo)       existing.ruolo       = g.ruolo;
-        if (g.ruoloEsteso) existing.ruoloEsteso = g.ruoloEsteso;
+        if (g.ruolo)           existing.ruolo       = g.ruolo;
+        if (g.ruoloEsteso)     existing.ruoloEsteso = g.ruoloEsteso;
+        if (g.eta != null)     existing.eta         = g.eta;
+        if (dnTm)              existing.dataNascita = toDate(g.dataNascita);
         if (addTmId.transfermarktId) {
           existing.transfermarktId = g.transfermarktId;
           playerByTmId.set(g.transfermarktId, existing);
         }
 
         idScrapati.add(existing.id);
-        stats.aggiornati++;
+        if (dataCambiata) stats.aggiornati++;
+        else              stats.invariati++;
       } else {
         toCreate.push(g);
       }
@@ -232,7 +244,8 @@ async function syncQuotazioni(onEvent = console.log, squadraFiltro = null, admin
   const stats = {
     squadreOk:      0,
     squadreKo:      0,
-    aggiornati:     0,
+    aggiornati:     0, // dati tecnici cambiati (valore/ruolo/eta/dataNascita)
+    invariati:      0, // trovati nel DB ma nessun dato tecnico cambiato
     nuovi:          0,
     inattivi:       0,
     erroriRiga:     0,
@@ -262,7 +275,7 @@ async function syncQuotazioni(onEvent = console.log, squadraFiltro = null, admin
   // C1: Precarica TUTTI i giocatori in memoria (1 sola query per l'intero sync)
   onEvent({ type: 'log', msg: '📦 Caricamento giocatori dal DB…' });
   const allPlayers   = await prisma.giocatore.findMany({
-    select: { id: true, nome: true, squadra: true, valore: true, active: true, ruolo: true, ruoloEsteso: true, transfermarktId: true },
+    select: { id: true, nome: true, squadra: true, valore: true, active: true, ruolo: true, ruoloEsteso: true, transfermarktId: true, eta: true, dataNascita: true },
   });
   const playerByNome = new Map(allPlayers.map(p => [normalizeName(p.nome), p]));
   const playerByTmId = new Map(
