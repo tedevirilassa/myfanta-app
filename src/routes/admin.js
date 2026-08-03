@@ -1,11 +1,15 @@
 // src/routes/admin.js
 const express = require("express");
 const router = express.Router();
+const multer = require('multer');
 const { requireAuth, requireAdmin } = require("../middleware/auth.middleware");
 const ctrl = require("../controllers/admin.controller");
 const rinnoviCtrl = require("../controllers/rinnovi.controller");
 const { attivaTrattativeDifferite, showAdminDifferiti, adminModificaDifferito, adminAnnullaDifferito } = require("../controllers/mercato.controller");
 const richiestaTaglioCtrl = require("../controllers/richiesta-taglio.controller");
+
+// multer in-memory per upload DOCX (max 10MB)
+const _upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 
 // ── Stop impersonate (PRIMA di requireAdmin!) ────────────
 // Accessibile anche all'utente impersonato (potrebbe non essere admin):
@@ -162,5 +166,9 @@ router.post("/whatsapp/reset",            ctrl.resetWhatsappSession);
 router.post("/whatsapp/send-test",        ctrl.sendWhatsappTest);
 router.post("/whatsapp/refresh-groups",   ctrl.refreshWhatsappGroups);
 router.post("/whatsapp/resend",           ctrl.resendWhatsapp);
+
+// ── Regolamento ────────────────────────────────────────────────────────────────
+router.get ("/regolamento",         ctrl.showRegolamentoAdmin);
+router.post("/regolamento/upload",  _upload.single('docx'), ctrl.uploadRegolamento);
 
 module.exports = router;
