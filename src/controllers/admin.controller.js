@@ -1354,7 +1354,12 @@ async function rollbackLog(req, res) {
 // Restituisce le squadre giÃ  scrapate oggi (basato sul parametro DB aggiornato live).
 async function checkScrapingOggi(req, res) {
   const squadre = await parametriService.getSquadreScrapeOggi();
-  res.json({ squadre: squadre.sort() });
+  let jobStatus = null;
+  try {
+    const row = await prisma.parametro.findUnique({ where: { chiave: 'sync_tm_status' } });
+    if (row) jobStatus = JSON.parse(row.valore);
+  } catch { /* ignore */ }
+  res.json({ squadre: squadre.sort(), jobStatus });
 }
 
 // â”€â”€ GET /admin/prelazioni â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€

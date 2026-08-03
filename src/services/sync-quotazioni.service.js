@@ -1,14 +1,21 @@
 'use strict';
 
 // src/services/sync-quotazioni.service.js
-// Orchestrazione dello scraping Transfermarkt + upsert DB
+// Orchestrazione scraping Transfermarkt + upsert DB
 
-const prisma               = require('../lib/prisma');
-const { scrapeSerieA }     = require('./transfermarkt.service');
-const parametriService     = require('./parametri.service');
-const { logAction }        = require('./log.service');
+const prisma = require('../lib/prisma');
+const {
+  scrapeSquadFromBrowser,
+  createBrowser,
+  withRetry,
+  SERIE_A_TEAMS,
+} = require('./transfermarkt.service');
+const parametriService = require('./parametri.service');
+const { logAction }    = require('./log.service');
 
-// Stagione calcolata dinamicamente dal parametro stagione_inizio.
+const BROWSER_RESTART_EVERY = 5; // nuova istanza browser ogni N squadre
+const PARAM_STATUS          = 'sync_tm_status';
+
 function getStagioneCorrente(params) {
   const stagioneInizio = params.stagione_inizio || '01-07';
   const meseInizio = parseInt(stagioneInizio.split('-')[1], 10) || 7;
@@ -20,12 +27,6 @@ function getStagioneCorrente(params) {
 
 // ── Normalizzazione nome per matching ────────────────────────────────────────
 
-/**
- * Rimuove diacritici e caratteri speciali per il matching by-nome.
- * "Lautaró Martínez" → "lautaro martinez"
- */
-// Normalizza il nome: lowercase, strip accenti + lettere latine estese
-// (\u00d8\u2192o, \u0131\u2192i, \u0142\u2192l, \u00e6\u2192ae\u2026), separatori non-alfanumerici \u2192 spazi, collassa.
 const EXTRA_NORM = {"\u00d8":"O","\u00f8":"o","\u0141":"L","\u0142":"l","\u0110":"D","\u0111":"d","\u00c6":"AE","\u00e6":"ae","\u0152":"OE","\u0153":"oe","\u0131":"i","\u0130":"I","\u00df":"ss","\u00de":"Th","\u00fe":"th"};
 function normalizeName(str) {
   if (!str) return '';
@@ -34,173 +35,415 @@ function normalizeName(str) {
   return out.toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
+// ── Stato live nel parametro DB (G1) ────────────────────────────────────────
+
+async function _upsertStatus(obj) {
+  try {
+    const valore = JSON.stringify({ ...obj, updatedAt: new Date().toISOString() });
+    await prisma.parametro.upsert({
+      where:  { chiave: PARAM_STATUS },
+      update: { valore },
+      create: { chiave: PARAM_STATUS, valore, descrizione: 'Stato live sync TM automatico' },
+    });
+    parametriService.invalidateCache();
+  } catch { /* non bloccante */ }
+}
+
+async function _clearStatus() {
+  try {
+    await prisma.parametro.deleteMany({ where: { chiave: PARAM_STATUS } });
+    parametriService.invalidateCache();
+  } catch { /* non bloccante */ }
+}
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+
+// Converte "YYYY-MM-DD" in Date per Prisma (campo DateTime). Ritorna null se non valida.
+function toDate(s) {
+  if (!s) return null;
+  if (s instanceof Date) return isNaN(s.getTime()) ? null : s;
+  const d = new Date(`${s}T00:00:00.000Z`);
+  return isNaN(d.getTime()) ? null : d;
+}
+
+// ── Elaborazione giocatori per squadra ──────────────────────────────────────
+
+/**
+ * Persiste i giocatori scrapati di una squadra nel DB.
+ * Usa Map in-memory precaricate (C1) e batch writes in transaction (C2).
+ * Usa transfermarktId come chiave primaria di match, nome come fallback (F1).
+ *
+ * @returns {Set<number>} IDs trovati in questa squadra
+ */
+async function _processTeamPlayers({
+  teamNome, giocatori, playerByTmId, playerByNome,
+  skipUnchanged, adminId, onEvent, stats,
+}) {
+  const idScrapati = new Set();
+  const toUpdate   = [];
+  const toCreate   = [];
+  const logEntries = [];
+
+  for (const g of giocatori) {
+    try {
+      // F1: match per transfermarktId → fallback per nome normalizzato
+      let existing = g.transfermarktId ? playerByTmId.get(g.transfermarktId) : null;
+      if (!existing) existing = playerByNome.get(normalizeName(g.nome)) || null;
+
+      if (existing) {
+        const addTmId = g.transfermarktId && !existing.transfermarktId
+          ? { transfermarktId: g.transfermarktId }
+          : {};
+        const updateData = {
+          squadra: g.squadra,
+          valore:  g.valore,
+          active:  true,
+          ...(g.ruoloEsteso && { ruoloEsteso: g.ruoloEsteso }),
+          ...(g.ruolo       && { ruolo:       g.ruolo }),
+          ...(toDate(g.dataNascita) && { dataNascita: toDate(g.dataNascita) }),
+          ...(g.eta != null  && { eta:         g.eta }),
+          ...addTmId,
+        };
+
+        let changed = true;
+        if (skipUnchanged) {
+          // C1: confronto con dati cached — nessuna query extra al DB
+          const vDb = existing.valore != null ? Math.round(Number(existing.valore) * 100) : null;
+          const vTm = g.valore        != null ? Math.round(Number(g.valore)        * 100) : null;
+          changed = !existing.active ||
+            existing.squadra !== g.squadra ||
+            vDb !== vTm ||
+            (g.ruolo       && existing.ruolo      !== g.ruolo) ||
+            (g.ruoloEsteso && existing.ruoloEsteso !== g.ruoloEsteso) ||
+            !!addTmId.transfermarktId;
+        }
+
+        if (changed) {
+          toUpdate.push({ id: existing.id, updateData, valore: g.valore });
+          logEntries.push({ type: 'update', id: existing.id, updateData });
+          stats.realChanges++;
+        }
+
+        // Aggiorna la cache in-memory dopo ogni match
+        existing.squadra = g.squadra;
+        existing.valore  = g.valore;
+        existing.active  = true;
+        if (g.ruolo)       existing.ruolo       = g.ruolo;
+        if (g.ruoloEsteso) existing.ruoloEsteso = g.ruoloEsteso;
+        if (addTmId.transfermarktId) {
+          existing.transfermarktId = g.transfermarktId;
+          playerByTmId.set(g.transfermarktId, existing);
+        }
+
+        idScrapati.add(existing.id);
+        stats.aggiornati++;
+      } else {
+        toCreate.push(g);
+      }
+    } catch (err) {
+      stats.erroriRiga++;
+      onEvent({ type: 'warn', msg: `  ✗ "${g.nome}" (${teamNome}): ${err.message}` });
+    }
+  }
+
+  // C2: batch writes in una singola transaction per squadra
+  const createdPlayers = [];
+  if (toUpdate.length > 0 || toCreate.length > 0) {
+    await prisma.$transaction(async (tx) => {
+      for (const { id, updateData, valore } of toUpdate) {
+        await tx.giocatore.update({ where: { id }, data: updateData });
+        await tx.quotazione.create({ data: { giocatoreId: id, valore, fonte: 'transfermarkt' } });
+      }
+      for (const g of toCreate) {
+        const nuovo = await tx.giocatore.create({
+          data: {
+            nome:            g.nome,
+            ruolo:           g.ruolo      || 'C',
+            ruoloEsteso:     g.ruoloEsteso || null,
+            squadra:         g.squadra,
+            valore:          g.valore,
+            dataNascita:     toDate(g.dataNascita),
+            eta:             g.eta         ?? null,
+            transfermarktId: g.transfermarktId || null,
+            active:          true,
+          },
+        });
+        await tx.quotazione.create({ data: { giocatoreId: nuovo.id, valore: g.valore, fonte: 'transfermarkt' } });
+        createdPlayers.push({ g, id: nuovo.id });
+      }
+    });
+  }
+
+  // Post-transaction: aggiorna cache e stats per i giocatori creati
+  for (const { g, id } of createdPlayers) {
+    const entry = {
+      id, nome: g.nome, squadra: g.squadra, valore: g.valore, active: true,
+      ruolo: g.ruolo || 'C', ruoloEsteso: g.ruoloEsteso || null,
+      transfermarktId: g.transfermarktId || null,
+    };
+    playerByNome.set(normalizeName(g.nome), entry);
+    if (g.transfermarktId) playerByTmId.set(g.transfermarktId, entry);
+    idScrapati.add(id);
+    logEntries.push({ type: 'create', id, nome: g.nome, ruolo: g.ruolo, squadra: g.squadra, valore: g.valore });
+    stats.nuovi++;
+    stats.realChanges++;
+  }
+
+  if (adminId) {
+    for (const e of logEntries) {
+      if (e.type === 'update') {
+        await logAction({ azione: 'UPDATE', entita: 'giocatore', entitaId: e.id, dettaglio: { dopo: e.updateData }, adminId });
+      } else {
+        await logAction({ azione: 'CREATE', entita: 'giocatore', entitaId: e.id, dettaglio: { dopo: { nome: e.nome, ruolo: e.ruolo, squadra: e.squadra, valore: e.valore } }, adminId });
+      }
+    }
+  }
+
+  return idScrapati;
+}
+
 // ── Sync principale ──────────────────────────────────────────────────────────
 
 /**
  * Esegue il ciclo completo: scraping → upsert giocatori → storico quotazioni
- * → marcatura inattivi.
+ * → marcatura inattivi (deferred).
  *
- * @param {Function} onEvent  - callback per eventi SSE { type, msg, stats? }
- * @param {string|null} squadraFiltro - se valorizzato, scrapa solo questa squadra
+ * Ottimizzazioni:
+ *   A1 – Checkpoint per-team: resume automatico dopo interruzione
+ *   B1 – Inattivazione deferred: marcatura active=false solo a fine sync completo
+ *   C1 – 1 sola query DB per caricare tutti i giocatori + lookup O(1) in-memory
+ *   C2 – Batch writes per squadra in $transaction
+ *   D1 – Restart browser ogni BROWSER_RESTART_EVERY squadre
+ *   D2 – Rilevamento crash browser + relaunch nel retry
+ *   E1 – Retry intra-job per squadre fallite (browser fresco + delay maggiore)
+ *   F1 – Match per transfermarktId (priorità) con fallback per nome normalizzato
+ *   G1 – Stato live nel parametro sync_tm_status (consultabile dalla UI)
+ *
+ * @param {Function} onEvent          callback SSE { type, msg }
+ * @param {string|null} squadraFiltro solo questa squadra (disabilita checkpoint/retry)
  * @param {number|null} adminId
- * @param {{ skipUnchanged?: boolean }} opts - se skipUnchanged=true salta scritture senza variazioni reali
- * @returns {Promise<object>} statistiche finali + realChanges
+ * @param {{ skipUnchanged?: boolean }} opts
+ * @returns {Promise<object>} statistiche finali
  */
 async function syncQuotazioni(onEvent = console.log, squadraFiltro = null, adminId = null, opts = {}) {
   const { skipUnchanged = false } = opts;
+  const useCheckpoint = !squadraFiltro; // checkpoint solo per sync completo
+
   const stats = {
-    squadreOk:   0,
-    squadreKo:   0,
-    aggiornati:  0,
-    nuovi:       0,
-    inattivi:    0,
-    erroriRiga:  0,
-    realChanges: 0, // variazioni effettive (prezzo/squadra/ruolo/inattivazioni/nuovi)
+    squadreOk:      0,
+    squadreKo:      0,
+    aggiornati:     0,
+    nuovi:          0,
+    inattivi:       0,
+    erroriRiga:     0,
+    realChanges:    0,
+    squadreSkipped: 0,
   };
 
-  // ── 1. Scraping ─────────────────────────────────────────────────────────
   const label = squadraFiltro ? squadraFiltro : 'tutte le squadre';
   onEvent({ type: 'info', msg: `🚀 Avvio scraping Transfermarkt (${label})…` });
 
-  // Usa le squadre attive configurate nei parametri (se non c'è filtro specifico)
-  let teamNames = squadraFiltro ? [squadraFiltro] : await parametriService.getSerieATeamNames();
-  const catalogo = await parametriService.getSerieACatalogo();
-  const ruoliMap  = await parametriService.getRuoliTM();
-  const risultati = await scrapeSerieA((msg) => onEvent({ type: 'log', msg }), teamNames, ruoliMap, catalogo);
+  // Carica configurazione
+  const teamNames   = squadraFiltro ? [squadraFiltro] : await parametriService.getSerieATeamNames();
+  const catalogo    = await parametriService.getSerieACatalogo();
+  const ruoliMap    = await parametriService.getRuoliTM();
+  const fullCatalog = catalogo || SERIE_A_TEAMS;
+  const lista       = teamNames
+    ? fullCatalog.filter(t => teamNames.includes(t.nome))
+    : fullCatalog;
 
-  // Stagione corrente dinamica (da parametro)
-  const _params = await parametriService.getAll();
-  const STAGIONE_CORRENTE = getStagioneCorrente(_params);
+  // A1: Checkpoint — squadre già elaborate oggi (solo per sync completo)
+  const giaScrapeOggi = useCheckpoint ? await parametriService.getSquadreScrapeOggi() : [];
+  const checkpointSet = new Set(giaScrapeOggi);
+  if (checkpointSet.size > 0) {
+    onEvent({ type: 'info', msg: `📍 Checkpoint: ${checkpointSet.size} squadra/e già elaborate oggi, riprendo da dove mi ero fermato…` });
+  }
 
-  // ── 2. Elaborazione per squadra ─────────────────────────────────────────
-  for (const [teamNome, giocatori] of risultati.entries()) {
-    if (giocatori === null) {
-      stats.squadreKo++;
-      onEvent({ type: 'warn', msg: `⚠ Squadra ${teamNome} saltata (errore scraping)` });
-      continue;
+  // C1: Precarica TUTTI i giocatori in memoria (1 sola query per l'intero sync)
+  onEvent({ type: 'log', msg: '📦 Caricamento giocatori dal DB…' });
+  const allPlayers   = await prisma.giocatore.findMany({
+    select: { id: true, nome: true, squadra: true, valore: true, active: true, ruolo: true, ruoloEsteso: true, transfermarktId: true },
+  });
+  const playerByNome = new Map(allPlayers.map(p => [normalizeName(p.nome), p]));
+  const playerByTmId = new Map(
+    allPlayers.filter(p => p.transfermarktId).map(p => [p.transfermarktId, p])
+  );
+
+  // B1: Set globale per inattivazione deferred
+  const allIdScrapati = new Set(); // tutti gli ID trovati in qualsiasi squadra (questo run)
+  const squadreOkSet  = new Set(); // squadre elaborate con successo
+  const squadreKoList = [];        // {nome, slug} delle squadre fallite
+
+  let teamsProcessed = checkpointSet.size;
+  const totalTeams   = lista.length;
+
+  // G1: Stato iniziale nel DB
+  await _upsertStatus({ status: 'running', startedAt: new Date().toISOString(), done: teamsProcessed, total: totalTeams, currentTeam: null, squadreKo: 0 });
+
+  // D1: Browser iniziale
+  let browser = await createBrowser();
+  let teamIdx = 0;
+  onEvent({ type: 'log', msg: '[TM] Browser stealth avviato.' });
+
+  // D2: Scraping con rilevamento crash browser nel retry
+  const _scrape = (team) => withRetry(
+    async () => {
+      if (!browser.isConnected()) {
+        onEvent({ type: 'log', msg: '[TM] Browser disconnesso, rilancio…' });
+        try { await browser.close(); } catch { /* ignore */ }
+        browser = await createBrowser();
+      }
+      return scrapeSquadFromBrowser(browser, team, (msg) => onEvent({ type: 'log', msg }), ruoliMap);
+    },
+    team.nome,
+    (msg) => onEvent({ type: 'log', msg }),
+  );
+
+  try {
+    // ── Primo passaggio ────────────────────────────────────────────────────
+    for (const team of lista) {
+      // A1: Salta squadre già nel checkpoint
+      if (checkpointSet.has(team.nome)) {
+        onEvent({ type: 'log', msg: `⏭ ${team.nome}: già elaborata oggi (checkpoint), salto.` });
+        stats.squadreSkipped++;
+        continue;
+      }
+
+      teamIdx++;
+
+      // D1: Restart browser ogni BROWSER_RESTART_EVERY squadre nuove
+      if (teamIdx > 1 && (teamIdx - 1) % BROWSER_RESTART_EVERY === 0) {
+        onEvent({ type: 'log', msg: `[TM] Restart browser preventivo (ogni ${BROWSER_RESTART_EVERY} squadre)…` });
+        try { await browser.close(); } catch { /* ignore */ }
+        browser = await createBrowser();
+      }
+
+      // G1: Aggiorna stato live
+      await _upsertStatus({
+        status: 'running', startedAt: new Date().toISOString(),
+        done: teamsProcessed, total: totalTeams,
+        currentTeam: team.nome, squadreKo: squadreKoList.length,
+      });
+
+      onEvent({ type: 'log', msg: `[TM] Scraping ${team.nome}…` });
+      const players = await _scrape(team);
+
+      if (players === null) {
+        stats.squadreKo++;
+        squadreKoList.push(team);
+        onEvent({ type: 'warn', msg: `⚠ Squadra ${team.nome} saltata (errore scraping)` });
+        continue;
+      }
+
+      onEvent({ type: 'info', msg: `📋 Elaborazione ${team.nome} (${players.length} giocatori)…` });
+
+      try {
+        const idScrapati = await _processTeamPlayers({
+          teamNome: team.nome, giocatori: players, playerByTmId, playerByNome,
+          skipUnchanged, adminId, onEvent, stats,
+        });
+        idScrapati.forEach(id => allIdScrapati.add(id));
+        squadreOkSet.add(team.nome);
+        stats.squadreOk++;
+        teamsProcessed++;
+
+        // A1: Salva checkpoint dopo ogni squadra OK
+        await parametriService.markSquadraScrapataOggi(team.nome);
+        checkpointSet.add(team.nome);
+
+        onEvent({ type: 'success', msg: `✅ ${team.nome}: ${players.length} giocatori elaborati` });
+      } catch (err) {
+        stats.squadreKo++;
+        squadreKoList.push(team);
+        onEvent({ type: 'warn', msg: `⚠ ${team.nome}: errore scrittura DB: ${err.message}` });
+      }
+
+      // Delay anti-bot
+      await new Promise(r => setTimeout(r, 2000 + Math.floor(Math.random() * 2000)));
     }
 
-    onEvent({ type: 'info', msg: `📋 Elaborazione ${teamNome} (${giocatori.length} giocatori)…` });
+    // E1: Retry intra-job per squadre KO (browser fresco + delay maggiore)
+    if (squadreKoList.length > 0 && !squadraFiltro) {
+      onEvent({ type: 'info', msg: `🔁 Retry ${squadreKoList.length} squadra/e fallita/e con browser fresco…` });
+      try { await browser.close(); } catch { /* ignore */ }
+      browser = await createBrowser();
 
-    // Mappa id → true per i giocatori trovati oggi in questa squadra
-    const idScrapati = new Set();
+      for (const team of squadreKoList) {
+        if (checkpointSet.has(team.nome)) continue; // già recuperata
 
-    for (const g of giocatori) {
-      try {
-        // Match SOLO per nome normalizzato sull'intero DB (no transfermarktId,
-        // no filtro squadra): un giocatore che cambia squadra resta lo stesso
-        // record → evita duplicati post-trasferimento.
-        const nomeNorm = normalizeName(g.nome);
-        const candidates = await prisma.giocatore.findMany({
-          select: { id: true, nome: true },
-        });
-        const existing = candidates.find((c) => normalizeName(c.nome) === nomeNorm) || null;
+        onEvent({ type: 'log', msg: `[TM] Retry ${team.nome}…` });
+        await new Promise(r => setTimeout(r, 10_000 + Math.floor(Math.random() * 5000)));
 
-        if (existing) {
-          // ── Aggiorna giocatore esistente ──────────────────────────────
-          const updateData = {
-            squadra:         g.squadra,
-            valore:          g.valore,
-            active:          true,
-            ...(g.ruoloEsteso    && { ruoloEsteso: g.ruoloEsteso }),
-            ...(g.ruolo         && { ruolo: g.ruolo }),
-            ...(g.dataNascita   && { dataNascita: g.dataNascita }),
-            ...(g.eta != null    && { eta: g.eta }),
-          };
+        const players = await withRetry(
+          () => scrapeSquadFromBrowser(browser, team, (msg) => onEvent({ type: 'log', msg }), ruoliMap),
+          `${team.nome} (retry)`,
+          (msg) => onEvent({ type: 'log', msg }),
+        );
 
-          // Quando skipUnchanged, confronta i campi chiave prima di scrivere
-          let fieldChanged = true;
-          if (skipUnchanged) {
-            const cur = await prisma.giocatore.findUnique({
-              where:  { id: existing.id },
-              select: { squadra: true, valore: true, active: true, ruolo: true, ruoloEsteso: true },
-            });
-            const lastQ = await prisma.quotazione.findFirst({
-              where:   { giocatoreId: existing.id },
-              orderBy: { createdAt: 'desc' },
-              select:  { valore: true },
-            });
-            const valoreDb = lastQ?.valore != null ? Number(lastQ.valore) : null;
-            const valoreTm = g.valore != null ? Number(g.valore) : null;
-            fieldChanged = !cur || !cur.active ||
-              cur.squadra !== g.squadra ||
-              valoreDb !== valoreTm ||
-              (g.ruolo && cur.ruolo !== g.ruolo) ||
-              (g.ruoloEsteso && cur.ruoloEsteso !== g.ruoloEsteso);
-          }
-
-          if (fieldChanged) {
-            await prisma.giocatore.update({ where: { id: existing.id }, data: updateData });
-            await prisma.quotazione.create({
-              data: { giocatoreId: existing.id, valore: g.valore, fonte: 'transfermarkt' },
-            });
-            if (adminId) await logAction({ azione: 'UPDATE', entita: 'giocatore', entitaId: existing.id, dettaglio: { dopo: updateData }, adminId });
-            stats.realChanges++;
-          }
-
-          idScrapati.add(existing.id);
-          stats.aggiornati++;
-
-        } else {
-          // ── Crea nuovo giocatore + prima quotazione ───────────────────
-          const nuovo = await prisma.giocatore.create({
-            data: {
-              nome:            g.nome,
-              ruolo:           g.ruolo || 'C',
-              ruoloEsteso:     g.ruoloEsteso   || null,
-              squadra:         g.squadra,
-              valore:          g.valore,
-              dataNascita:     g.dataNascita   || null,
-              eta:             g.eta           ?? null,
-              active:          true,
-            },
-          });
-
-          await prisma.quotazione.create({
-            data: { giocatoreId: nuovo.id, valore: g.valore, fonte: 'transfermarkt' },
-          });
-
-          if (adminId) await logAction({ azione: 'CREATE', entita: 'giocatore', entitaId: nuovo.id, dettaglio: { dopo: { nome: g.nome, ruolo: g.ruolo, squadra: g.squadra, valore: g.valore } }, adminId });
-
-          idScrapati.add(nuovo.id);
-          stats.nuovi++;
-          stats.realChanges++;
+        if (players === null) {
+          onEvent({ type: 'warn', msg: `⚠ ${team.nome}: retry definitivamente fallito.` });
+          continue;
         }
 
-      } catch (err) {
-        stats.erroriRiga++;
-        onEvent({ type: 'warn', msg: `  ✗ "${g.nome}" (${teamNome}): ${err.message}` });
+        try {
+          const idScrapati = await _processTeamPlayers({
+            teamNome: team.nome, giocatori: players, playerByTmId, playerByNome,
+            skipUnchanged, adminId, onEvent, stats,
+          });
+          idScrapati.forEach(id => allIdScrapati.add(id));
+          squadreOkSet.add(team.nome);
+          stats.squadreOk++;
+          stats.squadreKo = Math.max(0, stats.squadreKo - 1);
+          teamsProcessed++;
+          await parametriService.markSquadraScrapataOggi(team.nome);
+          checkpointSet.add(team.nome);
+          onEvent({ type: 'success', msg: `✅ ${team.nome}: recuperata al retry` });
+        } catch (err) {
+          onEvent({ type: 'warn', msg: `⚠ ${team.nome}: retry scrittura DB fallita: ${err.message}` });
+        }
       }
     }
 
-    // ── 3. Marca inattivi: giocatori in DB per questa squadra non trovati oggi
-    const attivi = await prisma.giocatore.findMany({
-      where:  { squadra: teamNome, active: true },
-      select: { id: true, nome: true },
-    });
+  } finally {
+    try { await browser.close(); } catch { /* ignore */ }
+    onEvent({ type: 'log', msg: '[TM] Browser chiuso.' });
+  }
 
-    const daInattivare = attivi.filter(g => !idScrapati.has(g.id));
+  // B1: Inattivazione deferred — solo dopo che TUTTE le squadre sono state elaborate.
+  // Usa allIdScrapati globale per gestire correttamente i trasferimenti mid-session
+  // (un giocatore trovato in qualsiasi squadra NON viene inattivato).
+  if (squadreOkSet.size > 0) {
+    const daInattivare = allPlayers.filter(p =>
+      p.active && !allIdScrapati.has(p.id) && squadreOkSet.has(p.squadra)
+    );
+
     if (daInattivare.length > 0) {
       await prisma.giocatore.updateMany({
-        where: { id: { in: daInattivare.map(g => g.id) } },
+        where: { id: { in: daInattivare.map(p => p.id) } },
         data:  { active: false },
       });
+
       if (adminId) {
-        for (const gi of daInattivare) {
-          await logAction({ azione: 'UPDATE', entita: 'giocatore', entitaId: gi.id, dettaglio: { prima: { active: true }, dopo: { active: false } }, adminId });
+        for (const p of daInattivare) {
+          await logAction({ azione: 'UPDATE', entita: 'giocatore', entitaId: p.id, dettaglio: { prima: { active: true }, dopo: { active: false } }, adminId });
         }
       }
-      stats.inattivi += daInattivare.length;
-      stats.realChanges += daInattivare.length;
-      onEvent({
-        type: 'warn',
-        msg:  `  ↓ ${teamNome}: ${daInattivare.length} inattivati (${daInattivare.map(g => g.nome).join(', ')})`,
-      });
-    }
 
-    stats.squadreOk++;
-    onEvent({ type: 'success', msg: `✅ ${teamNome}: +${giocatori.length} quote salvate` });
+      const byTeam = new Map();
+      for (const p of daInattivare) {
+        if (!byTeam.has(p.squadra)) byTeam.set(p.squadra, []);
+        byTeam.get(p.squadra).push(p.nome);
+      }
+      for (const [teamNome, nomi] of byTeam) {
+        stats.inattivi    += nomi.length;
+        stats.realChanges += nomi.length;
+        onEvent({ type: 'warn', msg: `  ↓ ${teamNome}: ${nomi.length} inattivati (${nomi.join(', ')})` });
+      }
+    }
   }
+
+  // G1: Cancella stato live
+  await _clearStatus();
 
   return stats;
 }

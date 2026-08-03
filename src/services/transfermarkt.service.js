@@ -351,6 +351,8 @@ async function withRetry(fn, label, onLog) {
 
 // ── Entry point ──────────────────────────────────────────────────────────────
 
+const SCRAPE_BROWSER_RESTART_EVERY = 5; // restart preventivo ogni N squadre
+
 /**
  * Scrapa le squadre di Serie A in sequenza.
  * @param {Function} onLog - callback per i log progressivi
@@ -361,10 +363,7 @@ async function withRetry(fn, label, onLog) {
 async function scrapeSerieA(onLog = console.log, teamNames = null, ruoliMap = null, teamsCatalog = null) {
   onLog('[TM] Avvio browser stealth…');
 
-  const browser   = await chromium.launch({
-    headless: true,
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
-  });
+  let browser = await createBrowser();
   const risultati = new Map();
 
   const catalog = teamsCatalog || SERIE_A_TEAMS;
@@ -372,11 +371,30 @@ async function scrapeSerieA(onLog = console.log, teamNames = null, ruoliMap = nu
     ? catalog.filter(t => teamNames.includes(t.nome))
     : catalog;
 
+  let teamIdx = 0;
+
   try {
     for (const team of lista) {
+      teamIdx++;
+
+      // D1: Restart browser preventivo ogni SCRAPE_BROWSER_RESTART_EVERY squadre
+      if (teamIdx > 1 && (teamIdx - 1) % SCRAPE_BROWSER_RESTART_EVERY === 0) {
+        onLog(`[TM] Restart browser preventivo (ogni ${SCRAPE_BROWSER_RESTART_EVERY} squadre)…`);
+        try { await browser.close(); } catch { /* ignore */ }
+        browser = await createBrowser();
+      }
+
       onLog(`[TM] Scraping ${team.nome}…`);
+      // D2: Rileva crash browser nel retry
       const players = await withRetry(
-        () => scrapSquad(browser, team, onLog, ruoliMap),
+        async () => {
+          if (!browser.isConnected()) {
+            onLog('[TM] Browser disconnesso, rilancio…');
+            try { await browser.close(); } catch { /* ignore */ }
+            browser = await createBrowser();
+          }
+          return scrapSquad(browser, team, onLog, ruoliMap);
+        },
         team.nome,
         onLog,
       );
@@ -386,7 +404,7 @@ async function scrapeSerieA(onLog = console.log, teamNames = null, ruoliMap = nu
       await new Promise(r => setTimeout(r, delay));
     }
   } finally {
-    await browser.close();
+    try { await browser.close(); } catch { /* ignore */ }
     onLog('[TM] Browser chiuso.');
   }
 
