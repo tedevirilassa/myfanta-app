@@ -1794,8 +1794,9 @@ async function getWhatsappPage(req, res) {
   const { status, qrDataURL, phone } = whatsappService.getStatus();
   const groups = status === 'READY' ? await whatsappService.getGroups() : [];
   const history = whatsappService.getHistory();
+  const queue   = whatsappService.getQueue();
   const message = req.query.message ? decodeURIComponent(req.query.message) : null;
-  res.render('admin/whatsapp', { currentUser: req.user, status, qrDataURL, phone, groups, history, message });
+  res.render('admin/whatsapp', { currentUser: req.user, status, qrDataURL, phone, groups, history, queue, message });
 }
 
 async function resendWhatsapp(req, res) {
@@ -1848,9 +1849,12 @@ async function sendWhatsappTest(req, res) {
 async function refreshWhatsappGroups(req, res) {
   const whatsappService = require('../services/whatsapp.service');
   if (!whatsappService.isReady()) {
-    return res.redirect('/admin/parametri?waerror=' + encodeURIComponent('Client WhatsApp non pronto. Connettiti prima.'));
+    return res.redirect('/admin/parametri?waerror=' + encodeURIComponent('Client WhatsApp non pronto (stato: ' + whatsappService.getStatus().status + '). Connettiti prima da /admin/whatsapp.'));
   }
   const groups = await whatsappService.refreshGroups();
+  if (groups.length === 0) {
+    return res.redirect('/admin/parametri?waerror=' + encodeURIComponent('Nessun gruppo trovato. Il numero WhatsApp connesso non partecipa ad alcun gruppo, oppure i gruppi non sono ancora stati caricati — riprova tra qualche secondo.'));
+  }
   res.redirect('/admin/parametri?warefreshed=' + groups.length);
 }
 
@@ -3725,12 +3729,20 @@ async function listParametri(req, res) {
   const whatsappService = require('../services/whatsapp.service');
   const whatsappStatus = whatsappService.getStatus();
 
-  // Se READY, fetch gruppi live e aggiorna cache; altrimenti usa cache DB
+  // Se READY, fetch gruppi live senza sovrascrivere la cache; se vuoti usa cache esistente
   let waGroupsList = [];
   if (whatsappStatus.status === 'READY') {
     try {
-      waGroupsList = await whatsappService.refreshGroups();
-    } catch { /* ignora errori di fetch */ }
+      const liveGroups = await whatsappService.getGroups();
+      if (liveGroups && liveGroups.length > 0) {
+        waGroupsList = liveGroups;
+      } else {
+        // getGroups() vuoto al caricamento (WhatsApp non ha ancora caricato i gruppi):
+        // usa la cache salvata in DB senza sovrascriverla
+        const cacheRaw = params.whatsapp_groups_cache;
+        if (cacheRaw) waGroupsList = JSON.parse(cacheRaw);
+      }
+    } catch { /* ignora errori di fetch, usa cache */ }
   } else {
     try {
       const cacheRaw = params.whatsapp_groups_cache;

@@ -210,6 +210,32 @@ async function _run() {
       }
     }
 
+    // ── 8. Esuberi in scadenza: avvisa se ci sono richieste PENDING da > 5 giorni ─
+    const cinqueGiorni = new Date(oggi.getTime() - 5 * 24 * 60 * 60 * 1000);
+    const esuberiUrgenti = await prisma.richiestaTaglio.findMany({
+      where: { stato: 'PENDING', esuberoScadenzaAt: { not: null }, createdAt: { lte: cinqueGiorni } },
+      include: {
+        giocatore: { select: { nome: true, ruolo: true } },
+        fantaTeam: { select: { nome: true } },
+      },
+    });
+    if (esuberiUrgenti.length > 0) {
+      const rows = esuberiUrgenti.map(r =>
+        `<tr><td style="padding:5px 10px;">${_esc(r.giocatore.nome)}</td><td style="padding:5px 10px;">${r.giocatore.ruolo}</td><td style="padding:5px 10px;">${_esc(r.fantaTeam.nome)}</td><td style="padding:5px 10px;color:#dc2626;">${new Date(r.esuberoScadenzaAt).toLocaleDateString('it-IT')}</td></tr>`
+      ).join('');
+      sezioni.push({
+        titolo:    `⚠️ Esuberi in scadenza — ${esuberiUrgenti.length} richiesta/e da approvare entro 2 giorni`,
+        ora:       'oggi',
+        highlight: true,
+        html: `<p>Le seguenti richieste di taglio per esubero scadono a breve e richiedono approvazione:</p>
+          <table style="border-collapse:collapse;width:100%;font-size:.85rem;">
+            <thead><tr style="background:#fef2f2;"><th style="padding:5px 10px;text-align:left;">Giocatore</th><th>R.</th><th>Team</th><th>Scadenza</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+          <p style="margin-top:8px;"><a href="${process.env.FRONTEND_BASE_URL || 'http://localhost:3000'}/admin/richieste-taglio">Vai alle richieste →</a></p>`,
+      });
+    }
+
     // Nessuna attività significativa domani → non inviare email
     if (sezioni.length === 0) return;
 

@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <%- include('../partials/head', { title: 'Esuberi Rosa' }) %>
+  <style>
+    .card-esubero {
+      background: #fff; border-radius: 12px;
+      box-shadow: 0 2px 10px rgba(0,0,0,.08);
+      padding: 24px 28px; max-width: 820px; margin: 0 auto 24px;
+    }
+    .badge-ruolo {
+      display:inline-block; width:22px; height:22px; border-radius:50%;
+      font-size:.72rem; font-weight:800; text-align:center; line-height:22px; color:#fff;
+    }
+    .badge-P { background:#1d6fa4; } .badge-D { background:#166534; }
+    .badge-C { background:#7c3aed; } .badge-A { background:#dc2626; }
+    .penale-col { color:#dc2626; font-weight:700; }
+    .penale-zero { color:#9ca3af; }
+    .table-esuberi th { background:var(--green-dark); color:#fff; font-size:.8rem; padding:9px 12px; }
+    .table-esuberi td { padding:9px 12px; font-size:.87rem; vertical-align:middle; border-bottom:1px solid #f3f4f6; }
+    .alert-esubero {
+      background:#fef2f2; border:1px solid #fecaca; border-radius:8px;
+      padding:14px 18px; margin-bottom:18px; color:#991b1b; font-weight:600;
+    }
+  </style>
+</head>
+<body>
+  <%- include('../partials/nav') %>
+
+  <div class="container" style="padding-top:24px;">
+    <div style="margin-bottom:14px;">
+      <a href="/fanta/rose/<%= myTeam.id %>" style="font-size:.88rem;color:var(--green-mid);text-decoration:none;">← La mia rosa</a>
+    </div>
+
+    <div class="page-header">
+      <h1>✂️ Esuberi Rosa</h1>
+    </div>
+
+    <% if (message) { %>
+      <div class="alert alert-success" style="max-width:820px;margin:0 auto 16px;">✔ <%= message %></div>
+    <% } %>
+    <% if (error) { %>
+      <div class="alert alert-error" style="max-width:820px;margin:0 auto 16px;">❌ <%= error %></div>
+    <% } %>
+
+    <div class="card-esubero">
+      <div style="display:flex;align-items:center;gap:14px;margin-bottom:18px;">
+        <div>
+          <div style="font-size:1.1rem;font-weight:700;color:var(--green-dark);">
+            <%= myTeam.nome %> — Rosa: <%= totale %> / <%= maxTotale %>
+          </div>
+          <% if (esubero > 0) { %>
+            <div class="alert-esubero" style="margin-top:10px;margin-bottom:0;">
+              Rosa in esubero di <strong><%= esubero %> giocatore/i</strong>.
+              Seleziona i giocatori da tagliare e invia la richiesta all'admin (scadenza 7 giorni).
+            </div>
+          <% } else { %>
+            <div style="color:#16a34a;font-weight:600;margin-top:8px;">✅ Nessun esubero. La rosa è nei limiti.</div>
+          <% } %>
+        </div>
+      </div>
+
+      <% if (richiesteAttive.length > 0) { %>
+        <div style="background:#fef3c7;border:1px solid #fbbf24;border-radius:8px;padding:12px 16px;margin-bottom:18px;font-size:.87rem;">
+          ⏳ <strong><%= richiesteAttive.length %> richiesta/e di taglio</strong> in attesa di approvazione admin.
+          <% const scad = richiesteAttive.find(r => r.esuberoScadenzaAt); %>
+          <% if (scad) { %>
+            Scadenza: <strong><%= new Date(scad.esuberoScadenzaAt).toLocaleDateString('it-IT') %></strong>
+          <% } %>
+        </div>
+      <% } %>
+
+      <% if (esubero > 0) { %>
+      <form method="POST" action="/fanta/esuberi"
+            onsubmit="return _validaForm(this)">
+
+        <p style="font-size:.85rem;color:#6b7280;margin-bottom:12px;">
+          Seleziona esattamente <strong><%= esubero %></strong> giocatore/i da tagliare.
+          I giocatori già con richiesta pendente sono disabilitati.
+        </p>
+
+        <div style="overflow-x:auto;">
+          <table class="table table-esuberi" style="width:100%;">
+            <thead>
+              <tr>
+                <th style="width:36px;"></th>
+                <th>Giocatore</th>
+                <th>R.</th>
+                <th>Anni rim.</th>
+                <th>Ingaggio</th>
+                <th>Penale taglio</th>
+              </tr>
+            </thead>
+            <tbody>
+              <% lista.forEach(g => { %>
+              <tr>
+                <td>
+                  <input type="checkbox" name="contrattoIds" value="<%= g.contrattoId %>"
+                    class="chk-taglio"
+                    <%= g.haRichiesta ? 'disabled checked' : '' %>
+                    onchange="_aggiornaConto()">
+                </td>
+                <td><strong><%= g.nome %></strong></td>
+                <td><span class="badge-ruolo badge-<%= g.ruolo %>"><%= g.ruolo %></span></td>
+                <td style="text-align:center;"><%= g.anniRim %></td>
+                <td><%= g.stipendio > 0 ? g.stipendio.toFixed(2) + ' M' : '—' %></td>
+                <td>
+                  <% if (g.penale > 0) { %>
+                    <span class="penale-col"><%= g.penale.toFixed(2) %> M</span>
+                  <% } else { %>
+                    <span class="penale-zero">nessuna</span>
+                  <% } %>
+                </td>
+              </tr>
+              <% }) %>
+            </tbody>
+          </table>
+        </div>
+
+        <div style="margin-top:16px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
+          <span id="conto-sel" style="font-size:.87rem;color:#6b7280;">0 / <%= esubero %> selezionati</span>
+          <button type="submit" id="btn-invia"
+            style="padding:10px 22px;background:var(--green-dark);color:#fff;border:none;border-radius:8px;font-weight:700;cursor:pointer;font-size:.9rem;">
+            ✂️ Invia richiesta di taglio all'admin
+          </button>
+        </div>
+      </form>
+      <% } %>
+    </div>
+  </div>
+
+  <script>
+    const ESUBERO = <%= esubero %>;
+    function _aggiornaConto() {
+      const sel = document.querySelectorAll('.chk-taglio:checked:not(:disabled)').length;
+      document.getElementById('conto-sel').textContent = sel + ' / ' + ESUBERO + ' selezionati';
+    }
+    function _validaForm(form) {
+      const sel = form.querySelectorAll('.chk-taglio:checked:not(:disabled)').length;
+      if (sel !== ESUBERO) {
+        alert('Seleziona esattamente ' + ESUBERO + ' giocatore/i da tagliare.');
+        return false;
+      }
+      return confirm('Confermi la richiesta di taglio per ' + sel + ' giocatore/i? L\'admin dovrà approvare per rendere il taglio effettivo.');
+    }
+    _aggiornaConto();
+  </script>
+</body>
+</html>

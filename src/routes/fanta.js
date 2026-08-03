@@ -41,6 +41,13 @@ router.post("/contratti/:id/taglia", express.urlencoded({ extended: false }), co
 // Richiesta taglio all'admin (rosa piena 32/32)
 router.post("/richiesta-taglio", express.json(), richiestaTaglioCtrl.creaRichiesta);
 
+// Esuberi: gestione rosa sopra il limite
+router.get("/esuberi",  richiestaTaglioCtrl.showEsuberi);
+router.post("/esuberi", express.urlencoded({ extended: true }), richiestaTaglioCtrl.creaEsuberoRichieste);
+
+// Sposta giocatore tra categorie rosa (InRosa / FuoriRosa / U21)
+router.post("/rose/sposta-categoria", express.urlencoded({ extended: false }), ctrl.spostaCategoriaRosa);
+
 // Proposte contratto asta
 router.get("/proposte-asta", proposteAstaCtrl.showProposte);
 router.post("/proposte-asta/:id/conferma", express.urlencoded({ extended: false }), proposteAstaCtrl.confermaProposta);

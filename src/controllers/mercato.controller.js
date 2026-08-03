@@ -306,10 +306,23 @@ async function creaOfferta(req, res) {
     const roleFull      = maxPerRuolo !== undefined && countRuolo >= maxPerRuolo;
 
     if (totalFull) {
-      return res.status(400).json({
-        error:     `Rosa al completo (${totalePlayers}/${maxTotale} slot). Richiedi il taglio di un giocatore all'admin per liberare uno slot.`,
-        rosaColma: true,
+      const taglioContrattoId = req.body.taglioContrattoId ? parseInt(req.body.taglioContrattoId, 10) : null;
+      if (!taglioContrattoId || isNaN(taglioContrattoId)) {
+        return res.status(400).json({
+          error:     `Rosa al completo (${totalePlayers}/${maxTotale} slot). Dichiara il taglio di un giocatore per procedere con l'offerta.`,
+          rosaColma: true,
+        });
+      }
+      // Valida contratto dichiarato
+      const _cTaglio = await prisma.contratto.findFirst({
+        where: { id: taglioContrattoId, fantaTeamId: myTeam.id, tipo: 'Acquisto', valido: true },
+        include: { giocatore: { select: { id: true } } },
       });
+      if (!_cTaglio) {
+        return res.status(400).json({ error: 'Contratto dichiarato da tagliare non trovato o non valido.', rosaColma: true });
+      }
+      req._taglioContrattoId         = taglioContrattoId;
+      req._taglioGiocatoreId         = _cTaglio.giocatoreId;
     }
     if (roleFull) {
       // Ruolo pieno ma rosa non al completo: fallback automatico FuoriRosa poi U21
@@ -387,12 +400,26 @@ async function creaOfferta(req, res) {
       anniContrattoProposti,
       categoriaProposta,
       scadenzaAt,
+      taglioContrattoId:    req._taglioContrattoId || null,
     },
     include: {
       giocatore:         { select: { nome: true } },
       fantaTeamMittente: { select: { nome: true } },
     },
   });
+
+  // Se dichiarato un taglio condizionale, crea la RichiestaTaglio in stato CONDIZIONALE
+  if (req._taglioContrattoId) {
+    await prisma.richiestaTaglio.create({
+      data: {
+        contrattoId:  req._taglioContrattoId,
+        fantaTeamId:  myTeam.id,
+        giocatoreId:  req._taglioGiocatoreId,
+        stato:        'CONDIZIONALE',
+        trattativaId: trattativa.id,
+      },
+    }).catch(() => {});
+  }
 
   // Notifica email al presidente ricevente (rispetta preferenza notifEmail)
   const teamRicevente = await prisma.fantaTeam.findUnique({
@@ -811,6 +838,11 @@ async function rispondiOfferta(req, res) {
       where: { id },
       data:  { stato: "REJECTED", motivoRifiuto },
     });
+    // Annulla il taglio condizionale collegato
+    await prisma.richiestaTaglio.updateMany({
+      where: { trattativaId: id, stato: 'CONDIZIONALE' },
+      data:  { stato: 'REJECTED', nota: 'Offerta rifiutata' },
+    });
     if (trattativa.fantaTeamMittente.user?.id) {
       sendNotifEmail(
         trattativa.fantaTeamMittente.user.id,
@@ -844,6 +876,12 @@ async function rispondiOfferta(req, res) {
       where: { id },
       data:  { stato: "ACCEPTED" },
     });
+    // Promuovi taglio condizionale a PENDING
+    const scadenza = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    await prisma.richiestaTaglio.updateMany({
+      where: { trattativaId: id, stato: 'CONDIZIONALE' },
+      data:  { stato: 'PENDING', esuberoScadenzaAt: scadenza },
+    });
     if (trattativa.fantaTeamMittente.user?.id) {
       sendNotifEmail(
         trattativa.fantaTeamMittente.user.id,
@@ -867,6 +905,12 @@ async function rispondiOfferta(req, res) {
   const params = await parametriService.getAll();
   try {
     const result = await _eseguiTransferimento(trattativa, anniContratto, categoria, req.user.id, params);
+    // Promuovi il taglio condizionale a PENDING (ora che il trasferimento è avvenuto)
+    const scadenza = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    await prisma.richiestaTaglio.updateMany({
+      where: { trattativaId: id, stato: 'CONDIZIONALE' },
+      data:  { stato: 'PENDING', esuberoScadenzaAt: scadenza },
+    });
     return res.json({ ok: true, stato: result.differito ? "COMPLETED_DEFERRED" : "COMPLETED", ...result });
   } catch (err) {
     await logAction({

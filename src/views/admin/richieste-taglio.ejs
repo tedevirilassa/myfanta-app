@@ -4,9 +4,11 @@
   <%- include('../partials/head', { title: 'Richieste di Taglio' }) %>
   <style>
     .badge-stato { display:inline-block; padding:2px 9px; border-radius:999px; font-size:.78rem; font-weight:800; }
-    .badge-pending  { background:#fff8e1; color:#7d5a00; border:1px solid #f6d860; }
-    .badge-approved { background:#eafaf1; color:#145a32; border:1px solid #58d68d; }
-    .badge-rejected { background:#fdecea; color:#7b1f1f; border:1px solid #f1807c; }
+    .badge-pending      { background:#fff8e1; color:#7d5a00; border:1px solid #f6d860; }
+    .badge-condizionale { background:#ede9fe; color:#5b21b6; border:1px solid #c4b5fd; }
+    .badge-approved     { background:#eafaf1; color:#145a32; border:1px solid #58d68d; }
+    .badge-rejected     { background:#fdecea; color:#7b1f1f; border:1px solid #f1807c; }
+    .badge-scaduta      { background:#fef2f2; color:#991b1b; border:1px solid #fca5a5; }
     .penale-zero { color:var(--gray-400); }
     .table-richieste th { background:var(--green-dark); color:#f0aaaa; font-size:.78rem; }
     .table-richieste td { padding:9px 12px; font-size:.85rem; vertical-align:middle; }
@@ -26,32 +28,53 @@
     <% if (success) { %><div class="alert alert-success">✔ <%= success %></div><% } %>
     <% if (error)   { %><div class="alert alert-error">❌ <%= error %></div><% } %>
 
-    <% const pending  = richieste.filter(r => r.stato === 'PENDING'); %>
-    <% const archivio = richieste.filter(r => r.stato !== 'PENDING'); %>
+    <% const pending      = richieste.filter(r => r.stato === 'PENDING'); %>
+    <% const condizionali = richieste.filter(r => r.stato === 'CONDIZIONALE'); %>
+    <% const archivio     = richieste.filter(r => r.stato !== 'PENDING' && r.stato !== 'CONDIZIONALE'); %>
 
-    <% if (pending.length === 0 && archivio.length === 0) { %>
+    <% if (pending.length === 0 && condizionali.length === 0 && archivio.length === 0) { %>
       <div class="alert alert-info">Nessuna richiesta di taglio presente.</div>
     <% } %>
 
+    <% if (condizionali.length > 0) { %>
+      <h2 style="font-size:1rem; margin-top:24px; margin-bottom:4px; color:#5b21b6;">⏳ Condizionali — in attesa che l'offerta P2P venga accettata (<%= condizionali.length %>)</h2>
+      <p style="font-size:.82rem; color:#6b7280; margin-bottom:10px;">Queste richieste diventeranno approvabili solo dopo che il venditore accetta l'offerta collegata.</p>
+      <div style="overflow-x:auto;">
+        <table class="table table-richieste" style="width:100%;">
+          <thead>
+            <tr><th>#</th><th>Team</th><th>Giocatore</th><th>Penale</th><th>Offerta collegata</th><th>Creata il</th></tr>
+          </thead>
+          <tbody>
+            <% condizionali.forEach(r => { %>
+            <tr>
+              <td><%= r.id %></td>
+              <td><strong><%= r.fantaTeam.nome %></strong></td>
+              <td><strong><%= r.giocatore.nome %></strong> (<%= r.giocatore.ruolo %>)</td>
+              <td><% if (r.penale > 0) { %><span style="color:var(--red-dark);font-weight:700;"><%= r.penale.toFixed(2) %> M</span><% } else { %><span class="penale-zero">nessuna</span><% } %></td>
+              <td style="font-size:.8rem;color:#6b7280;">
+                <% if (r.trattativa) { %>Trattativa #<%= r.trattativa.id %> — <%= r.trattativa.giocatore.nome %> (<%= r.trattativa.stato %>)<% } else { %>—<% } %>
+              </td>
+              <td style="white-space:nowrap;"><%= new Date(r.createdAt).toLocaleDateString('it-IT') %></td>
+            </tr>
+            <% }) %>
+          </tbody>
+        </table>
+      </div>
+    <% } %>
+
     <% if (pending.length > 0) { %>
-      <h2 style="font-size:1rem; margin-top:24px; margin-bottom:8px;">In attesa (<%= pending.length %>)</h2>
+      <h2 style="font-size:1rem; margin-top:24px; margin-bottom:8px;">In attesa di approvazione (<%= pending.length %>)</h2>
       <div style="overflow-x:auto;">
         <table class="table table-richieste" style="width:100%;">
           <thead>
             <tr>
-              <th>#</th>
-              <th>Team</th>
-              <th>Presidente</th>
-              <th>Giocatore</th>
-              <th>Ruolo</th>
-              <th>Penale stimata</th>
-              <th>Richiesta il</th>
-              <th>Azioni</th>
+              <th>#</th><th>Team</th><th>Presidente</th><th>Giocatore</th>
+              <th>R.</th><th>Penale stimata</th><th>Scadenza</th><th>Azioni</th>
             </tr>
           </thead>
           <tbody>
             <% pending.forEach(r => { %>
-              <tr>
+              <tr style="<%= r.scaduta ? 'background:#fef2f2;' : '' %>">
                 <td><%= r.id %></td>
                 <td><strong><%= r.fantaTeam.nome %></strong></td>
                 <td><%= r.fantaTeam.user?.nickname || r.fantaTeam.user?.email || '—' %></td>
@@ -64,14 +87,23 @@
                     <span class="penale-zero">nessuna</span>
                   <% } %>
                 </td>
-                <td style="white-space:nowrap;"><%= new Date(r.createdAt).toLocaleDateString('it-IT') %></td>
+                <td style="white-space:nowrap;">
+                  <% if (r.esuberoScadenzaAt) { %>
+                    <% if (r.scaduta) { %>
+                      <span class="badge-stato badge-scaduta">⚠ Scaduta <%= new Date(r.esuberoScadenzaAt).toLocaleDateString('it-IT') %></span>
+                    <% } else { %>
+                      <span style="font-size:.82rem;color:#d97706;font-weight:700;"><%= new Date(r.esuberoScadenzaAt).toLocaleDateString('it-IT') %></span>
+                    <% } %>
+                  <% } else { %>
+                    <span class="penale-zero">—</span>
+                  <% } %>
+                </td>
                 <td>
                   <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:flex-start;">
                     <form method="POST" action="/admin/richieste-taglio/<%= r.id %>/approva"
                           onsubmit="return confirm('Approvare il taglio di <%= r.giocatore.nome %>?<%- r.penale > 0 ? ` Penale: ${r.penale.toFixed(2)} M.` : '' %>');">
                       <button type="submit" class="btn btn-sm btn-success">✅ Approva</button>
                     </form>
-
                     <form method="POST" action="/admin/richieste-taglio/<%= r.id %>/rifiuta"
                           style="display:flex; gap:4px; flex-wrap:wrap;"
                           onsubmit="return confirm('Rifiutare la richiesta di taglio di <%= r.giocatore.nome %>?');">

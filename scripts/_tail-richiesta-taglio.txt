@@ -1,0 +1,7 @@
+    ).catch(() => {});
+  }
+
+  return redir('success=' + encodeURIComponent(`Richiesta di taglio per ${richiesta.giocatore.nome} rifiutata.`));
+}
+
+module.exports = { showEsuberi, creaEsuberoRichieste, creaRichiesta, listAdmin, approvaRichiesta, rifiutaRichiesta };

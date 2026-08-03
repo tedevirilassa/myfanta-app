@@ -2116,7 +2116,82 @@ async function showArchivioMercato(req, res) {
   }
 }
 
-module.exports = { showClassifica, showListaGiocatori, showRose, showRosaDettaglio, showRegolamento, showDashboard, showRinnoviCheck, showMovimenti, showStoricoAste, showPlusvalenze, showStatistiche, showModificaRosa, saveModificaRosa, showArchivioMercato };
+module.exports = { showClassifica, showListaGiocatori, showRose, showRosaDettaglio, showRegolamento, showDashboard, showRinnoviCheck, showMovimenti, showStoricoAste, showPlusvalenze, showStatistiche, showModificaRosa, saveModificaRosa, showArchivioMercato, spostaCategoriaRosa };
+
+// ── POST /fanta/rose/sposta-categoria ────────────────────────────────────────
+// Sposta un giocatore tra InRosa, FuoriRosa e U21 senza impatto finanziario.
+// Usato per liberare lo slot corretto quando l'acquisto non può andare in U21.
+async function spostaCategoriaRosa(req, res) {
+  const myTeam = req.user.fantaTeam;
+  if (!myTeam) return res.redirect('/fanta/rose');
+
+  const giocatoreId    = parseInt(req.body.giocatoreId, 10);
+  const nuovaCategoria = (req.body.nuovaCategoria || '').trim();
+  const CATEGORIE_VALIDE = ['InRosa', 'FuoriRosa', 'U21'];
+  const redirectBase   = `/fanta/rose/${myTeam.id}`;
+
+  if (isNaN(giocatoreId) || !CATEGORIE_VALIDE.includes(nuovaCategoria)) {
+    return res.redirect(redirectBase + '?error=' + encodeURIComponent('Parametri non validi.'));
+  }
+
+  const rosaEntry = await prisma.rosaGiocatore.findFirst({
+    where:   { giocatoreId, fantaTeamId: myTeam.id },
+    include: { giocatore: { select: { nome: true, eta: true, ruolo: true } } },
+  });
+  if (!rosaEntry) {
+    return res.redirect(redirectBase + '?error=' + encodeURIComponent('Giocatore non trovato in rosa.'));
+  }
+  if (rosaEntry.categoria === nuovaCategoria) {
+    return res.redirect(redirectBase + '?message=' + encodeURIComponent('Nessun cambiamento: giocatore già in ' + nuovaCategoria + '.'));
+  }
+
+  const params       = await parametriService.getAll();
+  const maxInRosa    = parseInt(params.rosa_max_giocatori || '25', 10);
+  const maxFuoriRosa = parseInt(params.rosa_max_fuorirosa || '5',  10);
+  const maxU21       = parseInt(params.rosa_max_under21   || '2',  10);
+
+  const allRosa = await prisma.rosaGiocatore.findMany({
+    where:   { fantaTeamId: myTeam.id },
+    include: { giocatore: { select: { ruolo: true } } },
+  });
+
+  const inRosaCount    = allRosa.filter(r => r.categoria === 'InRosa').length;
+  const fuoriRosaCount = allRosa.filter(r => r.categoria === 'FuoriRosa').length;
+  const u21Count       = allRosa.filter(r => r.categoria === 'U21').length;
+  const { eta, ruolo, nome } = rosaEntry.giocatore;
+
+  if (nuovaCategoria === 'U21') {
+    if (eta == null || eta > 21) {
+      return res.redirect(redirectBase + '?error=' + encodeURIComponent(`${nome} non è eleggibile per lo slot U21 (età: ${eta ?? '—'}).`));
+    }
+    if (u21Count >= maxU21) {
+      return res.redirect(redirectBase + '?error=' + encodeURIComponent(`Slot U21 già pieni (${u21Count}/${maxU21}).`));
+    }
+  } else if (nuovaCategoria === 'FuoriRosa') {
+    if (fuoriRosaCount >= maxFuoriRosa) {
+      return res.redirect(redirectBase + '?error=' + encodeURIComponent(`Slot Fuori Rosa pieni (${fuoriRosaCount}/${maxFuoriRosa}).`));
+    }
+  } else if (nuovaCategoria === 'InRosa') {
+    if (inRosaCount >= maxInRosa) {
+      return res.redirect(redirectBase + '?error=' + encodeURIComponent(`Slot In Rosa pieni (${inRosaCount}/${maxInRosa}).`));
+    }
+    const ROLE_MAX = { P: 3, D: 8, C: 8, A: 6 };
+    const maxPerRuolo = ROLE_MAX[ruolo];
+    if (maxPerRuolo !== undefined) {
+      const countRuolo = allRosa.filter(r => r.categoria === 'InRosa' && r.giocatore.ruolo === ruolo).length;
+      if (countRuolo >= maxPerRuolo) {
+        return res.redirect(redirectBase + '?error=' + encodeURIComponent(`Slot ${ruolo} in Rosa esauriti (${countRuolo}/${maxPerRuolo}).`));
+      }
+    }
+  }
+
+  await prisma.rosaGiocatore.updateMany({
+    where: { giocatoreId, fantaTeamId: myTeam.id },
+    data:  { categoria: nuovaCategoria },
+  });
+
+  return res.redirect(redirectBase + '?message=' + encodeURIComponent(`${nome} spostato in ${nuovaCategoria}.`));
+}
 
 // ── GET /fanta/rose ───────────────────────────────────────────────────────────
 async function showRose(req, res) {

@@ -287,6 +287,7 @@ model TrattativaMercato {
   importoClausola      Decimal?          @db.Decimal(10, 2) // importo riscatto/ricompra
   anniContrattoProposti Int?                                // anni di contratto proposti dall'acquirente
   categoriaProposta     CategoriaRosa?                     // categoria rosa proposta dall'acquirente
+  taglioContrattoId   Int?                               // contratto dichiarato da tagliare dall'acquirente
   createdAt            DateTime          @default(now())
   updatedAt            DateTime          @updatedAt
   scadenzaAt           DateTime?         // opzionale: data entro cui rispondere
@@ -294,28 +295,33 @@ model TrattativaMercato {
   giocatore            Giocatore        @relation(fields: [giocatoreId], references: [id])
   fantaTeamMittente    FantaTeam        @relation("TrattativeMittente",  fields: [fantaTeamMittenteId],  references: [id])
   fantaTeamRicevente   FantaTeam        @relation("TrattativeRicevente", fields: [fantaTeamRiceventeId], references: [id])
+  richiesteTaglio      RichiestaTaglio[]
 
   @@map("trattative_mercato")
 }
 
 enum StatoRichiestaTaglio {
   PENDING
+  CONDIZIONALE // dichiarata contestualmente a un'offerta P2P; non ancora approvabile
   APPROVED
   REJECTED
 }
 
 model RichiestaTaglio {
-  id          Int                   @id @default(autoincrement())
-  contrattoId Int
-  fantaTeamId Int
-  giocatoreId Int
-  stato       StatoRichiestaTaglio  @default(PENDING)
-  nota        String?
-  createdAt   DateTime              @default(now())
-  updatedAt   DateTime              @updatedAt
-  contratto   Contratto             @relation(fields: [contrattoId], references: [id])
-  fantaTeam   FantaTeam             @relation(fields: [fantaTeamId], references: [id])
-  giocatore   Giocatore             @relation(fields: [giocatoreId], references: [id])
+  id                Int                   @id @default(autoincrement())
+  contrattoId       Int
+  fantaTeamId       Int
+  giocatoreId       Int
+  stato             StatoRichiestaTaglio  @default(PENDING)
+  nota              String?
+  trattativaId      Int?                  // FK → TrattativaMercato (solo se CONDIZIONALE)
+  esuberoScadenzaAt DateTime?             // deadline (createdAt + 7gg per esuberi diretti)
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+  contratto         Contratto             @relation(fields: [contrattoId], references: [id])
+  fantaTeam         FantaTeam             @relation(fields: [fantaTeamId], references: [id])
+  giocatore         Giocatore             @relation(fields: [giocatoreId], references: [id])
+  trattativa        TrattativaMercato?    @relation(fields: [trattativaId], references: [id])
 
   @@map("richieste_taglio")
 }
