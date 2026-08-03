@@ -10,7 +10,8 @@ const { requireAuth } = require('../middleware/auth.middleware');
 // La chiave corrisponde al `key` restituito da getNotifiche e al nome del
 // parametro salvato come `notif_<chiave>_<userId>`.
 const FALLBACK_SNOOZE = {
-  rosa_sotto_min: '/fanta/my-team',
+  rosa_sotto_min:      '/fanta/my-team',
+  nominations_altri:   '/fanta/nominations',
 };
 
 // GET /notifiche/snooze/:chiave
@@ -28,10 +29,14 @@ router.get('/snooze/:chiave', requireAuth, async (req, res) => {
 
   if (Object.prototype.hasOwnProperty.call(FALLBACK_SNOOZE, chiave)) {
     const paramChiave = `notif_${chiave}_${userId}`;
+    // Se passato ?n=<numero> salva il conteggio (usato da nominations_altri per riemergere se il numero aumenta)
+    const valore = req.query.n !== undefined && !isNaN(parseInt(req.query.n, 10))
+      ? String(parseInt(req.query.n, 10))
+      : new Date().toISOString();
     await prisma.parametro.upsert({
       where:  { chiave: paramChiave },
-      update: { valore: new Date().toISOString() },
-      create: { chiave: paramChiave, valore: new Date().toISOString() },
+      update: { valore },
+      create: { chiave: paramChiave, valore },
     }).catch(() => {});
   }
 
