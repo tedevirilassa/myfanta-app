@@ -66,9 +66,10 @@ async function getNotifiche(user) {
       }).then(n => ({ key: 'mercato_accepted', label: 'Da finalizzare', count: n, href: '/mercato/inbox' }))
     );
 
-    // 3. Contratti in scadenza senza proposta rinnovo → richiede azione
+    // 3. Contratti in scadenza senza proposta rinnovo → richiede azione (solo da maggio)
     // Mostrato solo se non già visto dall'utente nella sessione di mercato corrente.
     tasks.push((async () => {
+      if (oggi.getMonth() + 1 < 5) return null;
       const { annoFine } = _stagioneCorrente(params);
       const contratti = await prisma.contratto.findMany({
         where: { fantaTeamId: teamId, tipo: 'Acquisto', valido: true },
@@ -269,11 +270,24 @@ async function getNotifiche(user) {
         where: { auctionDate: nextAsta, status: { not: 'CANCELLED' }, NOT: { userId } },
       });
       if (totaleNom === 0) return { key: 'nominations_altri', label: '', count: 0, href: '/fanta/nominations' };
+
+      // Snooze: non mostrare se il conteggio non è aumentato rispetto all'ultima chiusura
+      const snoozeParam = await prisma.parametro.findUnique({
+        where:  { chiave: `notif_nominations_altri_${userId}` },
+        select: { valore: true },
+      }).catch(() => null);
+      if (snoozeParam?.valore) {
+        const snoozedN = parseInt(snoozeParam.valore, 10);
+        if (!isNaN(snoozedN) && totaleNom <= snoozedN) {
+          return { key: 'nominations_altri', label: '', count: 0, href: '/fanta/nominations' };
+        }
+      }
+
       return {
         key:   'nominations_altri',
-        label: `👥 ${totaleNom} giocator${totaleNom === 1 ? 'e nominato' : 'i nominati'} da altri presidenti`,
+        label: `\ud83d\udc65 ${totaleNom} giocator${totaleNom === 1 ? 'e nominato' : 'i nominati'} da altri presidenti`,
         count: totaleNom,
-        href:  '/fanta/nominations',
+        href:  `/notifiche/snooze/nominations_altri?to=${encodeURIComponent('/fanta/nominations')}&n=${totaleNom}`,
         info:  true,
       };
     })());
@@ -400,7 +414,7 @@ async function getNotifiche(user) {
     // 17. Contratti in scadenza questa stagione senza proposta rinnovo (deadline anticipo)
     tasks.push((async () => {
       const { annoFine } = _stagioneCorrente(params);
-      const meseAnticipo = parseInt(params.mese_anticipo_scadenze || '6', 10);
+      const meseAnticipo = parseInt(params.mese_anticipo_scadenze || '5', 10);
       // Contratti in scadenza quest'anno senza proposta rinnovo
       const contratti = await prisma.contratto.findMany({
         where: { fantaTeamId: teamId, tipo: 'Acquisto', valido: true },
@@ -446,6 +460,13 @@ async function getNotifiche(user) {
   const all    = await Promise.all(tasks);
   const items  = all.filter(r => r && r.count > 0);
 
+  // Auto-archivia notifiche persistenti più vecchie di 3 mesi
+  const treeMesiFA = new Date(oggi.getTime() - 90 * 24 * 60 * 60 * 1000);
+  prisma.notificaBanner.updateMany({
+    where: { userId, letta: false, createdAt: { lt: treeMesiFA } },
+    data:  { letta: true },
+  }).catch(() => {});
+
   // Notifiche banner persistenti non lette (svincoli, etc.)
   const notifPersistenti = await prisma.notificaBanner.findMany({
     where:   { userId, letta: false },
@@ -469,8 +490,8 @@ async function getNotifiche(user) {
     items.unshift(pendingItem);
   }
 
-  // Le voci "info:true" contribuiscono con 1 al badge, le altre con il loro conteggio esatto
-  const count  = items.reduce((s, r) => s + (r.info ? 1 : r.count), 0);
+  // Ogni voce è una notifica distinta: il badge conta gli item, non la somma dei conteggi interni
+  const count  = items.length;
 
   return { items, count };
 }
