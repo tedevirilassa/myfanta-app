@@ -1,0 +1,216 @@
+﻿<!DOCTYPE html>
+<html lang="it">
+<head>
+  <%- include('../partials/head', { title: 'Strumenti Manuali' }) %>
+  <style>
+    .mo-grid {
+      display: grid;
+      gap: 18px;
+      grid-template-columns: repeat(auto-fill, minmax(min(480px, 100%), 1fr));
+    }
+    .mo-card {
+      background: var(--white);
+      border-radius: 12px;
+      padding: 22px 26px;
+      box-shadow: 0 2px 12px rgba(92,15,15,.08);
+      border-left: 4px solid var(--gray-300);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .mo-card.automated { border-left-color: #f59e0b; }
+    .mo-card.critical  { border-left-color: #dc2626; }
+    .mo-card-head {
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
+    }
+    .mo-icon { font-size: 1.8rem; flex-shrink: 0; line-height: 1; }
+    .mo-title { font-size: 1rem; font-weight: 800; color: var(--green-dark); margin-bottom: 2px; }
+    .mo-badge {
+      display: inline-block;
+      font-size: .68rem;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 99px;
+      letter-spacing: .3px;
+      text-transform: uppercase;
+    }
+    .mo-badge-auto { background: #fef3c7; color: #92400e; }
+    .mo-badge-manual { background: #f1f5f9; color: #475569; }
+    .mo-desc { font-size: .83rem; color: var(--gray-600); line-height: 1.55; }
+    .mo-cron { font-size: .75rem; font-family: "Courier New", monospace; background: #f8fafc; border: 1px solid var(--gray-200); border-radius: 5px; padding: 3px 8px; color: var(--gray-500); display: inline-block; margin-top: 2px; }
+    .mo-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+    .mo-note { font-size: .78rem; color: #92400e; background: #fef9c3; border-radius: 6px; padding: 7px 12px; }
+    .section-label {
+      font-size: .7rem; font-weight: 800; text-transform: uppercase;
+      letter-spacing: 1px; color: var(--gray-400); margin: 28px 0 10px;
+    }
+    .section-label:first-of-type { margin-top: 0; }
+  </style>
+</head>
+<body>
+<%- include('../partials/nav') %>
+<%- include('./_tabs') %>
+
+<div class="container" style="max-width:1100px;">
+
+  <div class="page-header">
+    <h1>🔧 Strumenti Manuali</h1>
+    <span style="font-size:.82rem;color:var(--gray-500);">Funzioni ora gestite in automatico — accessibili per override o emergenze</span>
+  </div>
+
+  <% if (typeof message !== 'undefined' && message) { %>
+  <div class="alert alert-success">✔ <%= message %></div>
+  <% } %>
+  <% if (typeof error !== 'undefined' && error) { %>
+  <div class="alert alert-error">❌ <%= error %></div>
+  <% } %>
+
+  <div class="mo-note" style="margin-bottom:24px;">
+    ⚠️ Le funzioni qui sotto vengono eseguite automaticamente dai job schedulati. Utilizzale solo per <strong>override manuali</strong>, re-run di emergenza o debug.
+  </div>
+
+  <%/* ═══ DATI GIOCATORI ═══════════════════════════════════════════════════ */%>
+  <div class="section-label">Dati giocatori</div>
+  <div class="mo-grid">
+
+    <div class="mo-card automated">
+      <div class="mo-card-head">
+        <div class="mo-icon">📈</div>
+        <div>
+          <div class="mo-title">Sync Quotazioni Transfermarkt</div>
+          <span class="mo-badge mo-badge-auto">🤖 Automatico</span>
+        </div>
+      </div>
+      <div class="mo-desc">
+        Scarica le quotazioni TM per tutte le squadre di Serie A, aggiorna i valori dei giocatori e storicizza le quotazioni.
+      </div>
+      <div class="mo-cron">cron: 0 3 */2 * * (ogni 2 giorni, 03:00)</div>
+      <div class="mo-actions">
+        <a href="/admin/sync-transfermarkt" class="btn btn-sm btn-primary">Apri pannello sync</a>
+      </div>
+    </div>
+
+    <div class="mo-card automated">
+      <div class="mo-card-head">
+        <div class="mo-icon">🔀</div>
+        <div>
+          <div class="mo-title">Riallinea Ruoli Giocatori</div>
+          <span class="mo-badge mo-badge-auto">🤖 Automatico</span>
+        </div>
+      </div>
+      <div class="mo-desc">
+        Ricalcola il ruolo P/D/C/A di tutti i giocatori attivi in base alla <code>ruoliMap</code> configurata in Parametri.
+        Viene eseguito automaticamente dopo ogni sync TM per i giocatori <strong>senza contratto attivo</strong>.
+      </div>
+      <div class="mo-cron">tail del cron-sync-tm (giocatori liberi); manuale per tutti</div>
+      <div class="mo-actions">
+        <a href="/admin/realign-ruoli" class="btn btn-sm btn-primary">Apri anteprima riallineamento</a>
+      </div>
+    </div>
+
+    <div class="mo-card">
+      <div class="mo-card-head">
+        <div class="mo-icon">⚽</div>
+        <div>
+          <div class="mo-title">Importa / Aggiorna Giocatori (Seed)</div>
+          <span class="mo-badge mo-badge-manual">Manuale</span>
+        </div>
+      </div>
+      <div class="mo-desc">
+        Scarica il foglio Google e sincronizza la tabella <code>giocatori</code> nel DB. I giocatori non più presenti vengono impostati <code>active = false</code>.
+      </div>
+      <div class="mo-actions">
+        <button id="btn-seed-mo" class="btn btn-sm btn-primary">▶ Esegui seed giocatori</button>
+        <span id="seed-spinner-mo" style="display:none;font-size:.8rem;color:var(--gray-500);">⏳ In corso…</span>
+      </div>
+      <pre id="seed-output-mo" style="display:none;background:#0f0f0f;color:#f0aaaa;font-size:.75rem;padding:12px;border-radius:6px;max-height:200px;overflow-y:auto;white-space:pre-wrap;margin-top:6px;"></pre>
+    </div>
+
+  </div>
+
+  <%/* ═══ SNAPSHOT FINANZIARI ══════════════════════════════════════════════ */%>
+  <div class="section-label">Snapshot finanziari</div>
+  <div class="mo-grid">
+
+    <div class="mo-card automated">
+      <div class="mo-card-head">
+        <div class="mo-icon">📸</div>
+        <div>
+          <div class="mo-title">Snapshot Finanziari</div>
+          <span class="mo-badge mo-badge-auto">🤖 Automatico</span>
+        </div>
+      </div>
+      <div class="mo-desc">
+        Fotografia periodica del patrimonio di tutti i team.
+        Creato automaticamente ogni domenica, dopo ogni operazione di premi e su assenza nomination prolungata.
+      </div>
+      <div class="mo-cron">cron: 0 23 * * 0 (domenica 23:00) + trigger automatici</div>
+      <div class="mo-actions">
+        <a href="/admin/snapshots-finanziari" class="btn btn-sm btn-primary">Gestisci snapshot</a>
+      </div>
+    </div>
+
+  </div>
+
+  <%/* ═══ FINE STAGIONE ════════════════════════════════════════════════════ */%>
+  <div class="section-label">Fine stagione</div>
+  <div class="mo-grid">
+
+    <div class="mo-card automated" style="grid-column: 1 / -1;">
+      <div class="mo-card-head">
+        <div class="mo-icon">🗓️</div>
+        <div>
+          <div class="mo-title">Rollover Fine Stagione</div>
+          <span class="mo-badge mo-badge-auto">🤖 Automatico</span>
+        </div>
+      </div>
+      <div class="mo-desc">
+        Il rollover di fine stagione si articola in 3 fasi automatiche:
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;font-size:.82rem;">
+        <div style="background:#f8fafc;border-radius:8px;padding:10px 14px;">
+          <strong>Step 2 — Decisione rinnovi</strong><br>
+          <span class="mo-cron">30 giugno · 05:00</span><br>
+          <span style="color:var(--gray-600);">Approva/rifiuta proposte in base al salary cap.</span>
+        </div>
+        <div style="background:#f8fafc;border-radius:8px;padding:10px 14px;">
+          <strong>Step 3+4 — Svincoli + Rinnovi</strong><br>
+          <span class="mo-cron">1° luglio · 02:00</span><br>
+          <span style="color:var(--gray-600);">Invalida contratti scaduti, crea nuovi contratti per i rinnovi approvati.</span>
+        </div>
+        <div style="background:#f8fafc;border-radius:8px;padding:10px 14px;">
+          <strong>Step 2B — Stipendi pluriennali</strong><br>
+          <span class="mo-cron">1° luglio · 03:00 (disabilitato)</span><br>
+          <span style="color:var(--gray-600);">Addebito annuale stipendi contratti pluriennali.</span>
+        </div>
+      </div>
+
+      <%/* Stato rollover automatico */%>
+      <% const _prontoParam = typeof params !== 'undefined' && params && params['fine_stagione_rollover_pronto']; %>
+      <% const _bloccatoParam = typeof params !== 'undefined' && params && params['fine_stagione_rollover_bloccato']; %>
+      <% const _rolloverBloccato = _bloccatoParam === 'true'; %>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;background:<%= _rolloverBloccato ? '#fef3c7' : '#f0fdf4' %>;border-radius:8px;font-size:.82rem;">
+        <span style="font-weight:700;color:<%= _rolloverBloccato ? '#92400e' : '#15803d' %>;">
+          <% if (_rolloverBloccato) { %>⛔ Rollover automatico BLOCCATO<% } else { %>✅ Rollover automatico attivo<% } %>
+        </span>
+        <% if (_rolloverBloccato) { %>
+        <form action="/admin/fine-stagione/rollover/sblocca" method="POST" style="margin:0;">
+          <button type="submit" class="btn btn-sm btn-success">✅ Sblocca</button>
+        </form>
+        <% } else { %>
+        <form action="/admin/fine-stagione/rollover/blocca" method="POST" style="margin:0;" onsubmit="return confirm('Bloccare il rollover automatico del 1° luglio?')">
+          <button type="submit" class="btn btn-sm" style="background:#dc2626;color:#fff;border:none;">⛔ Blocca rollover</button>
+        </form>
+        <% } %>
+        <a href="/admin/fine-stagione" class="btn btn-sm" style="background:var(--gray-200);color:var(--gray-700);">Apri pannello completo →</a>
+      </div>
+    </div>
+
+  </div>
+
+</div>
+
+</body>
+</html>

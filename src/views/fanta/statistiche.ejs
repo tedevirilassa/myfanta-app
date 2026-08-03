@@ -124,18 +124,24 @@
     </div>
   </div>
 
-  <%/* ── Evoluzione Patrimonio (line chart) ─────────────────────── */%>
+  <%/* ── Evoluzione Patrimonio + Valore Rose (line charts) ────────── */%>
+  <% if (numSnapshot < 2) { %>
   <div class="chart-card" style="margin-bottom:24px;">
-    <h2>Evoluzione Patrimonio nel Tempo</h2>
-    <% if (numSnapshot < 2) { %>
     <div class="chart-placeholder">
-      Servono almeno 2 snapshot per visualizzare il trend del patrimonio.
+      Servono almeno 2 snapshot per visualizzare i trend.
       <% if (numSnapshot === 1) { %><br><small>(1 snapshot disponibile)</small><% } %>
     </div>
-    <% } else { %>
-    <canvas id="chartEvoluzione" height="90"></canvas>
-    <% } %>
   </div>
+  <% } else { %>
+  <div class="chart-card" style="margin-bottom:24px;">
+    <h2>Evoluzione Patrimonio nel Tempo</h2>
+    <canvas id="chartEvoluzione"></canvas>
+  </div>
+  <div class="chart-card" style="margin-bottom:24px;">
+    <h2>Evoluzione Valore Rose nel Tempo</h2>
+    <canvas id="chartEvoluzioneRose"></canvas>
+  </div>
+  <% } %>
 
   <%/* ── Classifica + Stipendi ───────────────────────────────────── */%>
   <div class="stats-grid-2col">
@@ -514,50 +520,63 @@
     activate(initTab);
   })();
 
-  // ── Chart 1: Evoluzione Patrimonio ─────────────────────────────────
-  const ctxEv = document.getElementById('chartEvoluzione');
-  if (ctxEv && _cd.evoluzione && _cd.evoluzione.labels.length >= 2) {
-    new Chart(ctxEv, {
-      type: 'line',
-      data: {
-        labels: _cd.evoluzione.labels,
-        datasets: _cd.evoluzione.datasets.map(function (ds, i) {
-          return {
-            label: ds.label,
-            data: ds.data,
-            borderColor: COLORS[i % COLORS.length],
-            backgroundColor: COLORS[i % COLORS.length] + '18',
-            tension: 0.3,
-            fill: false,
-            spanGaps: true,
-            pointRadius: 5,
-            pointHoverRadius: 8,
-            borderWidth: 2.5,
-          };
-        }),
-      },
-      options: {
-        responsive: true,
-        interaction: { mode: 'index', intersect: false },
-        plugins: {
-          legend: { labels: { font: FONT } },
-          tooltip: {
-            callbacks: {
-              label: function (ctx) { return ctx.dataset.label + ': ' + ctx.parsed.y.toLocaleString('it-IT') + ' cr'; },
-            },
-          },
-        },
-        scales: {
-          x: { ticks: { font: FONT_SM } },
-          y: {
-            beginAtZero: false,
-            ticks: { font: FONT_SM, callback: function (v) { return v.toLocaleString('it-IT') + ' cr'; } },
-            grid: { color: 'rgba(0,0,0,.05)' },
-          },
-        },
-      },
+  // varianti visive condivise dai due chart evoluzione
+  const EV_DASH   = [[], [6,3], [2,4], [10,4], [6,3,2,3], [], [6,3], [2,4], [10,4], [6,3,2,3]];
+  const EV_POINTS = ['circle','triangle','rect','rectRot','star','circle','triangle','rect','rectRot','star'];
+  function buildEvDatasets(data) {
+    return data.map(function (ds, i) {
+      return {
+        label: ds.label, data: ds.data,
+        borderColor: COLORS[i % COLORS.length],
+        backgroundColor: COLORS[i % COLORS.length] + '22',
+        borderDash: EV_DASH[i % EV_DASH.length],
+        pointStyle: EV_POINTS[i % EV_POINTS.length],
+        tension: 0, fill: false, spanGaps: true,
+        pointRadius: 5, pointHoverRadius: 8, borderWidth: 2.5,
+      };
     });
   }
+  function buildEvOptions() {
+    return {
+      responsive: true,
+      maintainAspectRatio: true,
+      aspectRatio: 3,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: {
+          position: 'right',
+          labels: { font: { family: 'Rajdhani', size: 11 }, padding: 10, usePointStyle: true, boxWidth: 10 },
+        },
+        tooltip: {
+          callbacks: { label: function (ctx) { return ctx.dataset.label + ': ' + ctx.parsed.y.toLocaleString('it-IT') + ' cr'; } },
+          itemSort: function (a, b) { return b.parsed.y - a.parsed.y; },
+        },
+      },
+      scales: {
+        x: { ticks: { font: FONT_SM, maxRotation: 25, minRotation: 10 } },
+        y: { beginAtZero: false, ticks: { font: FONT_SM, callback: function (v) { return v.toLocaleString('it-IT') + ' cr'; } }, grid: { color: 'rgba(0,0,0,.06)' } },
+      },
+    };
+  }
+
+  // ── Chart 1: Evoluzione Patrimonio ─────────────────────────────────
+  (function () {
+    const ctx = document.getElementById('chartEvoluzione');
+    if (!ctx || !_cd.evoluzione || _cd.evoluzione.labels.length < 2) return;
+    try {
+      new Chart(ctx, { type: 'line', data: { labels: _cd.evoluzione.labels, datasets: buildEvDatasets(_cd.evoluzione.datasets) }, options: buildEvOptions() });
+    } catch (e) { ctx.parentElement.innerHTML = '<p style="color:red;font-size:.8rem;">Errore grafico patrimonio: ' + e.message + '</p>'; }
+  })();
+
+  // ── Chart 1b: Evoluzione Valore Rose ───────────────────────────────
+  (function () {
+    const evRose = <%- evoluzioneRoseJson %>;
+    const ctx = document.getElementById('chartEvoluzioneRose');
+    if (!ctx || !evRose || evRose.labels.length < 2) return;
+    try {
+      new Chart(ctx, { type: 'line', data: { labels: evRose.labels, datasets: buildEvDatasets(evRose.datasets) }, options: buildEvOptions() });
+    } catch (e) { ctx.parentElement.innerHTML = '<p style="color:red;font-size:.8rem;">Errore: ' + e.message + '</p>'; }
+  })();
 
   // ── Chart 2: Classifica Patrimonio (stacked horizontal bar) ─────────
   const ctxCl = document.getElementById('chartClassifica');

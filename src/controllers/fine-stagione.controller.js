@@ -1363,6 +1363,124 @@ module.exports = {
   eseguiStep2BAuto, statusStep2BAuto,
   previewStep3, eseguiStep3,
   previewStep4, eseguiStep4,
-  // Helper esportati per il job Step 2B automatico
-  _buildCtx, _planStep2B, _executeStep2BCore,
+  bloccaRolloverAuto, sbloccaRolloverAuto,
+  // Helper esportati per i job automatici
+  _buildCtx, _planStep2, _planStep2B, _executeStep2BCore,
+  _planStep3, _planStep4,
+  _executeStep2Core, _executeRolloverCore,
 };
+
+// ── POST /admin/fine-stagione/rollover/blocca ─────────────────────────────
+async function bloccaRolloverAuto(req, res) {
+  await prisma.parametro.upsert({
+    where:  { chiave: 'fine_stagione_rollover_bloccato' },
+    update: { valore: 'true' },
+    create: { chiave: 'fine_stagione_rollover_bloccato', valore: 'true', descrizione: 'Se true blocca il rollover automatico (step 3+4) del 1° luglio' },
+  });
+  parametriService.invalidateCache();
+  res.redirect('/admin/fine-stagione?msg=Rollover+automatico+bloccato');
+}
+
+// ── POST /admin/fine-stagione/rollover/sblocca ────────────────────────────
+async function sbloccaRolloverAuto(req, res) {
+  await prisma.parametro.upsert({
+    where:  { chiave: 'fine_stagione_rollover_bloccato' },
+    update: { valore: 'false' },
+    create: { chiave: 'fine_stagione_rollover_bloccato', valore: 'false', descrizione: 'Se true blocca il rollover automatico (step 3+4) del 1° luglio' },
+  });
+  parametriService.invalidateCache();
+  res.redirect('/admin/fine-stagione?msg=Rollover+automatico+sbloccato');
+}
+
+// ── Core Step 2: esegue la decisione rinnovi senza req/res ──────────────────
+async function _executeStep2Core(ADMIN_ID) {
+  const ctx = await _buildCtx();
+  return prisma.$transaction(async (tx) => {
+    const { cap, decisioni } = await _planStep2(tx, ctx);
+    let approved = 0, rejected = 0;
+    for (const d of decisioni) {
+      if (d.verdetto === 'APPROVED') {
+        await tx.propostaRinnovo.update({
+          where: { id: d.propostaId },
+          data: { status: 'APPROVED', motivoStato: `[Auto] Approvato a ${d.ingaggio.toFixed(2)} M (quot ${d.quotValore.toFixed(2)}, durata ${d.nuovaDurata}).` },
+        });
+        approved++;
+      } else {
+        await tx.propostaRinnovo.update({
+          where: { id: d.propostaId },
+          data: { status: 'REJECTED', motivoStato: `[Auto] Cap superato (ingaggio ${d.ingaggio.toFixed(2)} M su quotazione ${d.quotValore.toFixed(2)} M).` },
+        });
+        rejected++;
+      }
+    }
+    await tx.log.create({
+      data: {
+        azione: 'UPDATE', entita: 'fine_stagione', entitaId: null,
+        dettaglio: JSON.stringify({ tipo: 'fine-stagione-step2-decisione-rinnovi', source: 'cron', stagioneNew: ctx.stagioneNew, salaryCap: cap, approved, rejected, dataEsecuzione: new Date().toISOString() }),
+        adminId: ADMIN_ID,
+      },
+    });
+    return { approved, rejected, cap, stagioneOld: ctx.stagioneOld, stagioneNew: ctx.stagioneNew, decisioni };
+  }, { timeout: 60_000 });
+}
+
+// ── Core Rollover: esegue Step 3 + Step 4 in transazione atomica ───────────
+async function _executeRolloverCore(ADMIN_ID) {
+  const ctx = await _buildCtx();
+  return withMovimentoNotifiche(async () =>
+    prisma.$transaction(async (tx) => {
+      // ── Step 3: svincoli ────────────────────────────────────────────────
+      const { candidati } = await _planStep3(tx, ctx);
+      let svincoli = 0;
+      for (const cand of candidati) {
+        const c = await tx.contratto.findUnique({
+          where: { id: cand.contrattoId },
+          include: { fantaTeam: { include: { user: true } } },
+        });
+        if (!c || !c.valido) continue;
+        await tx.contratto.update({ where: { id: c.id }, data: { valido: false, destinazione: c.destinazione || 'Scaduto' } });
+        const presNome = c.fantaTeam.user ? (c.fantaTeam.user.nickname || c.fantaTeam.user.email) : null;
+        let sf = await tx.situazioneFinanziaria.findFirst({ where: { fantaTeamId: c.fantaTeamId } });
+        if (!sf && presNome) sf = await tx.situazioneFinanziaria.findFirst({ where: { nomePresidente: presNome } });
+        if (sf && c.tipo === 'Acquisto') {
+          const stipendioOld = c.importoOperazione ? Number(c.importoOperazione) : 0;
+          await modificaCreditiTeam(tx, {
+            sfId: sf.id, fantaTeamId: c.fantaTeamId,
+            deltaCrediti: +(cand.quotValore + stipendioOld), deltaStipendi: -stipendioOld, deltaPatrimonio: +stipendioOld,
+            causale: CAUSALI.SVINCOLO_RIMBORSO,
+            contesto: { contrattoId: c.id, giocatoreNome: cand.giocatoreNome, giocatoreId: c.giocatoreId, quotazione: cand.quotValore, stipendio: stipendioOld, motivo: cand.motivo, source: 'cron' },
+            adminId: ADMIN_ID, checkCapienza: false,
+          });
+        }
+        await tx.rosaGiocatore.deleteMany({ where: { fantaTeamId: c.fantaTeamId, giocatoreId: c.giocatoreId } });
+        await tx.log.create({ data: { azione: 'UPDATE', entita: 'contratto', entitaId: c.id, dettaglio: JSON.stringify({ tipo: 'fine-stagione-step3-svincolo', source: 'cron', motivo: cand.motivo }), adminId: ADMIN_ID } });
+        svincoli++;
+      }
+
+      // ── Step 4: rinnovi ─────────────────────────────────────────────────
+      const { rinnovi: rinnoviPlan } = await _planStep4(tx, ctx);
+      let rinnovi = 0;
+      for (const r of rinnoviPlan) {
+        const vecchio = await tx.contratto.findUnique({ where: { id: r.contrattoVecchioId }, include: { giocatore: true, fantaTeam: true } });
+        if (!vecchio || !vecchio.valido) continue;
+        await tx.contratto.update({ where: { id: vecchio.id }, data: { valido: false, destinazione: vecchio.destinazione || 'Scaduto' } });
+        const nuovo = await tx.contratto.create({
+          data: { tipo: 'Acquisto', clausola: null, dataStipula: r.dataStipula, durataContratto: r.nuovaDurata, dataFine: r.dataFine, giocatoreId: vecchio.giocatoreId, fantaTeamId: vecchio.fantaTeamId, valoreGiocatore: r.quotValore, importoOperazione: r.ingaggio, prezzoAcquisto: r.prezzo, provenienza: vecchio.provenienza, destinazione: vecchio.destinazione, valido: true },
+        });
+        await tx.rosaGiocatore.updateMany({ where: { fantaTeamId: vecchio.fantaTeamId, giocatoreId: vecchio.giocatoreId }, data: {} });
+        await tx.propostaRinnovo.update({ where: { id: r.propostaId }, data: { motivoStato: `[Auto] Rinnovato a ${r.ingaggio.toFixed(2)} M, fine ${r.dataFine}.` } });
+        await tx.log.create({ data: { azione: 'CREATE', entita: 'contratto', entitaId: nuovo.id, dettaglio: JSON.stringify({ tipo: 'fine-stagione-step4-rinnovo', source: 'cron', propostaId: r.propostaId, quotazione: r.quotValore }), adminId: ADMIN_ID } });
+        rinnovi++;
+      }
+
+      await tx.log.create({
+        data: {
+          azione: 'UPDATE', entita: 'fine_stagione', entitaId: null,
+          dettaglio: JSON.stringify({ tipo: 'fine-stagione-rollover-cron', source: 'cron', stagioneOld: ctx.stagioneOld, stagioneNew: ctx.stagioneNew, svincoli, rinnovi, dataEsecuzione: new Date().toISOString() }),
+          adminId: ADMIN_ID,
+        },
+      });
+      return { svincoli, rinnovi, stagioneOld: ctx.stagioneOld, stagioneNew: ctx.stagioneNew };
+    }, { timeout: 90_000 })
+  );
+}

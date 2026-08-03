@@ -38,6 +38,34 @@ const server = app.listen(PORT, () => {
   const { scheduleSnapshotAssenzaNomination } = require('./jobs/snapshot-assenza-nomination.job');
   scheduleSnapshotAssenzaNomination();
 
+  // Sync Transfermarkt automatico: ogni 2 giorni alle 03:00 (skipUnchanged + riallinea ruoli liberi).
+  const { scheduleSyncTM } = require('./jobs/cron-sync-tm.job');
+  scheduleSyncTM();
+
+  // Notifica svincoli inattivi: ogni mercoledì alle 10:00.
+  const { scheduleSvincoliAlert } = require('./jobs/cron-svincoli-alert.job');
+  scheduleSvincoliAlert();
+
+  // Auto-decadenza prelazioni scadute: ogni giorno alle 01:00.
+  const { schedulePrelazioniDecay } = require('./jobs/cron-prelazioni-decay.job');
+  schedulePrelazioniDecay();
+
+  // Snapshot finanziario settimanale: ogni domenica alle 23:00.
+  const { scheduleSnapshotWeekly } = require('./jobs/cron-snapshot-weekly.job');
+  scheduleSnapshotWeekly();
+
+  // Fine stagione — Step 2 (decisione rinnovi): 30 giugno 05:00.
+  const { scheduleFineStagioneStep2 } = require('./jobs/cron-fine-stagione-step2.job');
+  scheduleFineStagioneStep2();
+
+  // Fine stagione — Rollover step 3+4 (svincoli + rinnovi): 1° luglio 02:00.
+  const { scheduleFineStagioneRollover } = require('./jobs/cron-fine-stagione-rollover.job');
+  scheduleFineStagioneRollover();
+
+  // Anteprima giornaliera: email agli admin alle 09:00 con preview delle attività del giorno successivo.
+  const { scheduleAnteprimaGiornaliera } = require('./jobs/cron-anteprima-giornaliera.job');
+  scheduleAnteprimaGiornaliera();
+
   // WhatsApp Web client: inizializza in background (QR code su /admin/whatsapp).
   const whatsappService = require('./services/whatsapp.service');
   whatsappService.initWhatsApp();

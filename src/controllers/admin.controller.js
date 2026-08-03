@@ -1254,6 +1254,7 @@ async function rollbackLog(req, res) {
     rosa_giocatore:           "rosaGiocatore",
     parametro:                "parametro",
     premio_erogato:           "premioErogato",
+    prelazione:               "prelazione",
   };
 
   const modelName = ENTITA_MAP[logRecord.entita] || logRecord.entita;
@@ -1406,7 +1407,18 @@ async function listPrelazioni(req, res) {
 async function decadiPrelazione(req, res) {
   const id = parseInt(req.params.id, 10);
   if (!Number.isFinite(id)) return res.redirect('/admin/prelazioni?err=ID+non+valido');
+  const pre = await prisma.prelazione.findUnique({ where: { id }, select: { stato: true, giocatoreId: true, userId: true, fantaTeamId: true } });
+  if (!pre) return res.redirect('/admin/prelazioni?err=Prelazione+non+trovata');
   await prisma.prelazione.update({ where: { id }, data: { stato: 'DECADUTA' } });
+  await logAction({
+    azione: 'UPDATE', entita: 'prelazione', entitaId: id,
+    dettaglio: {
+      tipo_operazione: 'UPDATE',
+      stato_precedente: { stato: pre.stato },
+      stato_successivo: { stato: 'DECADUTA' },
+    },
+    adminId: req.user.id,
+  });
   res.redirect('/admin/prelazioni?msg=Prelazione+annullata');
 }
 
@@ -1815,7 +1827,18 @@ async function refreshWhatsappGroups(req, res) {
   res.redirect('/admin/parametri?warefreshed=' + groups.length);
 }
 
-module.exports = { listUsers, toggleActive, resetPassword, showInvite, inviteUser, showEditProfile, saveEditProfile, showPannello, showAdminDashboard, inlineEditUser, runSeedGiocatori, showNuovoContratto, saveNuovoContratto, listContrattiRiepilogo, saveEditContratto, annullaContratto, listLog, rollbackLog, changeRole, createGiocatore, updateGiocatore, deleteGiocatore, deleteUser, assignFantaTeam, listSituazioneFinanziaria, assignFantaTeamToSituazione, adjustCrediti, saveUserFields, listParametri, saveParametro, saveSerieATeams, addSerieATeam, removeSerieATeam, initRuoliTM, listRosa, showRosa, saveRosa, syncQuotazioni, showSyncTransfermarkt, checkScrapingOggi, runScrapeTransfermarkt, importTransfermarkt, exportQuotazioniCsv, showPremi, savePremi, showPremiCombinati, showPremiClassifica, savePremiClassifica, showRealignRuoli, applyRealignRuoli, listSvincoliInattivi, approveSvincoliInattivi, startImpersonate, stopImpersonate, showCalendarioAzioni, saveCalendarioDate, saveNominationCalendario, listPrelazioni, decadiPrelazione, creaPropostaRiscatto, saveParametroRoseMod, showRoseModTest, saveRoseModCategorie, getWhatsappPage, getWhatsappStatus, getWhatsappGroups, reinitWhatsapp, resetWhatsappSession, sendWhatsappTest, refreshWhatsappGroups };
+module.exports = { listUsers, toggleActive, resetPassword, showInvite, inviteUser, showEditProfile, saveEditProfile, showPannello, showAdminDashboard, showManualOld, inlineEditUser, showNuovoContratto, saveNuovoContratto, listContrattiRiepilogo, saveEditContratto, annullaContratto, listLog, rollbackLog, changeRole, createGiocatore, updateGiocatore, deleteGiocatore, deleteUser, assignFantaTeam, listSituazioneFinanziaria, assignFantaTeamToSituazione, adjustCrediti, saveUserFields, listParametri, saveParametro, saveSerieATeams, addSerieATeam, removeSerieATeam, initRuoliTM, listRosa, showRosa, saveRosa, syncQuotazioni, showSyncTransfermarkt, checkScrapingOggi, runScrapeTransfermarkt, importTransfermarkt, exportQuotazioniCsv, showPremi, savePremi, showPremiCombinati, showPremiClassifica, savePremiClassifica, showRealignRuoli, applyRealignRuoli, listSvincoliInattivi, approveSvincoliInattivi, startImpersonate, stopImpersonate, showCalendarioAzioni, saveCalendarioDate, saveNominationCalendario, listPrelazioni, decadiPrelazione, creaPropostaRiscatto, saveParametroRoseMod, showRoseModTest, saveRoseModCategorie, getWhatsappPage, getWhatsappStatus, getWhatsappGroups, reinitWhatsapp, resetWhatsappSession, sendWhatsappTest, refreshWhatsappGroups };
+
+// ── GET /admin/manual-old ─────────────────────────────────────────────────────
+async function showManualOld(req, res) {
+  const params = await parametriService.getAll();
+  res.render('admin/manual-old', {
+    currentUser: req.user,
+    params,
+    message: req.query.msg   ? decodeURIComponent(req.query.msg)   : null,
+    error:   req.query.error ? decodeURIComponent(req.query.error)  : null,
+  });
+}
 
 // â”€â”€ POST /admin/users/:id/impersonate â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Genera un JWT in cui `sub` = utente target e `impersonator` = admin reale.
@@ -2453,30 +2476,7 @@ async function inlineEditUser(req, res) {
 }
 
 // â”€â”€ POST /admin/tools/seed-giocatori (JSON) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-function runSeedGiocatori(req, res) {
-  const seedPath = path.join(__dirname, "../../prisma/seed-giocatori.js");
-  let out = "";
-  let err = "";
 
-  const proc = spawn(process.execPath, [seedPath], {
-    env: process.env,
-    cwd: path.join(__dirname, "../.."),
-  });
-
-  proc.stdout.on("data", (d) => { out += d.toString(); });
-  proc.stderr.on("data", (d) => { err += d.toString(); });
-
-  const timer = setTimeout(() => {
-    proc.kill();
-    res.json({ ok: false, output: "â± Timeout: il processo ha impiegato troppo tempo." });
-  }, 90000);
-
-  proc.on("close", (code) => {
-    clearTimeout(timer);
-    const full = out + (err ? "\n\nSTDERR:\n" + err : "");
-    res.json({ ok: code === 0, output: full.trim() });
-  });
-}
 
 // Giocatori attivi appartenenti all'ultimo scraping
 // (active=true AND con almeno una Quotazione nel giorno solare dell'ultima Quotazione globale)

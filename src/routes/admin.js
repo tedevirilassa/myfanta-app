@@ -44,6 +44,9 @@ router.post("/richieste-taglio/:id/rifiuta",  express.urlencoded({ extended: fal
 router.get("/svincoli-inattivi",          ctrl.listSvincoliInattivi);
 router.post("/svincoli-inattivi/applica", ctrl.approveSvincoliInattivi);
 
+// ── Strumenti Manuali (hub funzioni automatizzate) ──────
+router.get("/manual-old", ctrl.showManualOld);
+
 // ── Fine stagione (rollover 30 giugno) ──────────────────
 const fineStagioneCtrl = require("../controllers/fine-stagione.controller");
 router.get("/fine-stagione",         fineStagioneCtrl.showFineStagione);
@@ -58,6 +61,9 @@ router.post("/fine-stagione/step/2b/esegui",  fineStagioneCtrl.eseguiStep2B);
 router.post("/fine-stagione/step/2b/esegui-auto", fineStagioneCtrl.eseguiStep2BAuto);
 router.get ("/fine-stagione/step/2b/status", fineStagioneCtrl.statusStep2BAuto);
 router.post("/fine-stagione/step/2b/annulla", fineStagioneCtrl.annullaStep2B);
+// Veto per il rollover automatico (step 3+4) del 1° luglio
+router.post("/fine-stagione/rollover/blocca",  fineStagioneCtrl.bloccaRolloverAuto);
+router.post("/fine-stagione/rollover/sblocca", fineStagioneCtrl.sbloccaRolloverAuto);
 router.post("/fine-stagione/step/3/preview", fineStagioneCtrl.previewStep3);
 router.post("/fine-stagione/step/3/esegui",  fineStagioneCtrl.eseguiStep3);
 router.post("/fine-stagione/step/4/preview", fineStagioneCtrl.previewStep4);
@@ -90,7 +96,6 @@ router.post("/giocatori", ctrl.createGiocatore);
 router.post("/giocatori/:id", ctrl.updateGiocatore);
 router.post("/giocatori/:id/delete", ctrl.deleteGiocatore);
 router.post("/fanta-teams/:id/assign", ctrl.assignFantaTeam);
-router.post("/tools/seed-giocatori", ctrl.runSeedGiocatori);
 router.get("/situazione-finanziaria", ctrl.listSituazioneFinanziaria);
 router.post("/situazione-finanziaria/:id/assign", ctrl.assignFantaTeamToSituazione);
 router.post("/situazione-finanziaria/:id/crediti", ctrl.adjustCrediti);
