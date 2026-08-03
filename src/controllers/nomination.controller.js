@@ -489,16 +489,17 @@ async function showMieNominations(req, res) {
       message: req.query.message ? decodeURIComponent(req.query.message) : null,
     });
   } catch (err) {
+    const _cal = await parametriService.getCalendarioNomination().catch(() => ({ astaGiorno: 1, oraChiusura: 23, maxPerAsta: 2 }));
     res.render('fanta/nominations', {
       currentUser:          req.user,
       isImpersonating:      !!req.impersonator,
       nominations:          [],
-      nextMonday:           getNextAstaDay(new Date(), 1),
+      nextMonday:           getNextAstaDay(new Date(), _cal.astaGiorno),
       windowOpen:           false,
-      astaGiorno:           1,
-      oraChiusura:          23,
+      astaGiorno:           _cal.astaGiorno,
+      oraChiusura:          _cal.oraChiusura,
       mieNominations:       [],
-      maxNominationsPerAsta: 2,
+      maxNominationsPerAsta: _cal.maxPerAsta,
       isOfferOpen:          false,
       nominationsForOffers: [],
       offerte:              [],
