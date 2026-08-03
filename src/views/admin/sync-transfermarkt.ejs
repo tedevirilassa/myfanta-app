@@ -83,6 +83,13 @@
       </a>
     </div>
 
+    <!-- Banner: job automatico in corso (visibile se sync_tm_status presente) -->
+    <div id="job-status-banner" style="display:none; background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; padding:12px 16px; margin-bottom:16px; font-size:.88rem; color:#1e40af;">
+      <strong>🔄 Sync automatico in corso:</strong>
+      <span id="job-status-text"></span>
+      <progress id="job-status-bar" value="0" max="100" style="margin-left:12px; width:140px; vertical-align:middle;"></progress>
+    </div>
+
     <p class="page-intro">
       Questa pagina esegue lo scraping delle rose di Serie A da Transfermarkt.<br>
       Dopo il completamento puoi <strong>revisionare i risultati</strong> e scegliere quali giocatori importare/aggiornare prima di salvare nel database.
@@ -231,6 +238,18 @@
     // squadre già scrapate oggi da forzare (decise dall'utente)
     let pendingForceRescrape = null; // null = non ancora confermato
 
+    // ── Job status banner (G1) ────────────────────────────────────────────
+    function _renderJobStatus(jobStatus) {
+      const banner = document.getElementById('job-status-banner');
+      const text   = document.getElementById('job-status-text');
+      const bar    = document.getElementById('job-status-bar');
+      if (!jobStatus || jobStatus.status !== 'running') { banner.style.display = 'none'; return; }
+      const pct = jobStatus.total > 0 ? Math.round((jobStatus.done / jobStatus.total) * 100) : 0;
+      text.textContent = ` squadra corrente: ${jobStatus.currentTeam || '…'} (${jobStatus.done}/${jobStatus.total})`;
+      bar.value = pct;
+      banner.style.display = 'block';
+    }
+
     // ── Helpers log ───────────────────────────────────────────────────────
     function logLine(msg, cls) {
       const s = document.createElement('span');
@@ -259,7 +278,11 @@
       // Pre-check: verifica squadre già scrapate oggi
       try {
         const chk = await fetch('/admin/sync-transfermarkt/check-oggi');
-        const { squadre } = await chk.json();
+        const { squadre, jobStatus } = await chk.json();
+
+        // G1: mostra banner se job automatico in corso
+        _renderJobStatus(jobStatus);
+
         // Filtra: se squadra singola, controlla solo quella; altrimenti tutte
         const giaScrapeOggi = squadre.filter(s => !squadraFiltro || s === squadraFiltro);
 
