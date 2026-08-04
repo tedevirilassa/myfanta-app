@@ -12,6 +12,7 @@ const { requireAuth } = require('../middleware/auth.middleware');
 const FALLBACK_SNOOZE = {
   rosa_sotto_min:      '/fanta/my-team',
   nominations_altri:   '/fanta/nominations',
+  mercato_aperto:      '/mercato/inbox',
 };
 
 // GET /notifiche/snooze/:chiave
