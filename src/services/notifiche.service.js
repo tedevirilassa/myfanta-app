@@ -106,7 +106,7 @@ async function getNotifiche(user) {
       return { key: 'rinnovi', label: 'Contratti in scadenza', count: n, href: '/fanta/rinnovi' };
     })());
 
-    // 4. Finestra di mercato aperta (informativa)
+    // 4. Finestra di mercato aperta (informativa, una volta per finestra)
     const finestreCheck = [
       { label: 'Mercato estivo aperto',    i: params.mercato_estivo_inizio    || '01-07', f: params.mercato_estivo_fine    || '15-09' },
       { label: 'Mercato invernale aperto', i: params.mercato_invernale_inizio || '01-01', f: params.mercato_invernale_fine || '15-02' },
@@ -114,13 +114,27 @@ async function getNotifiche(user) {
     ];
     const finestraAttiva = finestreCheck.find(f => _inFinestra(oggi, f.i, f.f));
     if (finestraAttiva) {
-      tasks.push(Promise.resolve({
-        key: 'mercato_aperto',
-        label: finestraAttiva.label,
-        count: 1,
-        href: '/mercato/inbox',
-        info: true,
-      }));
+      tasks.push((async () => {
+        const paramKey   = `notif_mercato_aperto_${userId}`;
+        const dismissed  = await prisma.parametro.findUnique({ where: { chiave: paramKey } });
+        if (dismissed?.valore) {
+          const dismissedAt = new Date(dismissed.valore);
+          const [giI, meI]  = finestraAttiva.i.split('-').map(Number);
+          // anno d'inizio della finestra corrente (può essere l'anno scorso per finestre a cavallo)
+          const annoInizio   = (meI * 100 + giI > (oggi.getMonth() + 1) * 100 + oggi.getDate())
+            ? oggi.getFullYear() - 1
+            : oggi.getFullYear();
+          const inizioFinestra = new Date(annoInizio, meI - 1, giI);
+          if (dismissedAt >= inizioFinestra) return { key: 'mercato_aperto', label: '', count: 0, href: '/mercato/inbox' };
+        }
+        return {
+          key:   'mercato_aperto',
+          label: finestraAttiva.label,
+          count: 1,
+          href:  `/notifiche/snooze/mercato_aperto?to=${encodeURIComponent('/mercato/inbox')}`,
+          info:  true,
+        };
+      })());
     }
   }
 
@@ -444,7 +458,8 @@ async function getNotifiche(user) {
       const inScadenzaSenzaProposta = contratti.filter(c => {
         if (!c.dataFine || c.propostaRinnovo) return false;
         const yyyy = parseInt(String(c.dataFine).split('-')[1], 10);
-        return Number.isFinite(yyyy) && yyyy <= annoFine && oggi_mese >= meseAnticipo;
+        // mostra solo quando siamo nell'anno di scadenza del contratto e dopo il mese anticipo
+        return Number.isFinite(yyyy) && yyyy <= annoFine && oggi.getFullYear() === yyyy && oggi_mese >= meseAnticipo;
       }).length;
       if (inScadenzaSenzaProposta === 0) return { key: 'rinnovi_scadenza_alert', label: '', count: 0, href: '/fanta/rinnovi' };
       return {
