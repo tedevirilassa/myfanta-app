@@ -433,17 +433,20 @@ async function showMieNominations(req, res) {
 
       if (proposteAstaPending.length > 0) {
         const ftId = req.user.fantaTeam.id;
-        const [rosaRec, contratti] = await Promise.all([
-          prisma.rosaGiocatore.findMany({ where: { fantaTeamId: ftId } }),
-          prisma.contratto.findMany({ where: { fantaTeamId: ftId, valido: true } }),
-        ]);
+        const rosaRec = await prisma.rosaGiocatore.findMany({ where: { fantaTeamId: ftId } });
+        const maxInRosa    = parseInt(params.rosa_max_giocatori || '25', 10);
+        const maxFuoriRosa = parseInt(params.rosa_max_fuorirosa || '5', 10);
+        const maxU21       = parseInt(params.rosa_max_under21   || '2', 10);
+        const fuoriRosa    = rosaRec.filter(r => r.categoria === 'FuoriRosa').length;
+        const u21          = rosaRec.filter(r => r.categoria === 'U21').length;
+        const inRosa       = rosaRec.filter(r => r.categoria === 'InRosa').length;
         rosaInfoPerProposta = {
-          totale:      contratti.length,
-          maxTotale:   parseInt(params.rosa_max_giocatori  || '25', 10),
-          fuoriRosa:   rosaRec.filter(r => r.categoria === 'FuoriRosa').length,
-          maxFuoriRosa: parseInt(params.rosa_max_fuorirosa || '5', 10),
-          u21:         rosaRec.filter(r => r.categoria === 'U21').length,
-          maxU21:      parseInt(params.rosa_max_under21    || '2', 10),
+          totale:      inRosa + fuoriRosa + u21,
+          maxTotale:   maxInRosa + maxFuoriRosa + maxU21,
+          fuoriRosa,
+          maxFuoriRosa,
+          u21,
+          maxU21,
         };
       }
     }

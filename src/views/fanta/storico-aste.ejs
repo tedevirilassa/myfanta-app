@@ -97,6 +97,20 @@
     </div>
     <% } %>
 
+    <% if (locals.acquistatiPerPresidente && locals.acquistatiPerPresidente.length > 0) { %>
+    <div class="card" style="padding:20px 24px;margin-bottom:20px;">
+      <h2 style="font-size:.9rem;font-weight:800;color:var(--green-dark);margin:0 0 14px;">🏅 Giocatori acquistati per presidente (tutte le aste)</h2>
+      <div style="display:flex;flex-wrap:wrap;gap:10px;">
+        <% locals.acquistatiPerPresidente.forEach(function(ap) { %>
+        <div style="display:flex;align-items:center;gap:8px;background:#fffbeb;border:1.5px solid #fde68a;border-radius:8px;padding:6px 14px;">
+          <span style="font-weight:700;font-size:.85rem;color:#92400e;"><%= ap.presidente %></span>
+          <span style="background:#d97706;color:#fff;border-radius:20px;padding:2px 9px;font-size:.75rem;font-weight:800;"><%= ap.totale %></span>
+        </div>
+        <% }) %>
+      </div>
+    </div>
+    <% } %>
+
     <% if (!aste || aste.length === 0) { %>
       <div class="card" style="padding:32px;text-align:center;color:var(--gray-400);">
         Nessuna asta con offerte rivelate ancora disponibile.
