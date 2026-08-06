@@ -23,7 +23,9 @@ function _fmt(v, decimals = 2) {
 
 async function _previewSyncTM() {
   // Mostra giocatori con contratto valido su giocatori inattivi (indicatore di lavoro atteso)
-  const count = await prisma.contratto.count({ where: { valido: true, giocatore: { active: false } } });
+  const count = await prisma.contratto.count({
+    where: { valido: true, giocatore: { active: false, rosaGiocatori: { none: { categoria: 'U21' } } } },
+  });
   const squadre = await parametriService.getSerieATeamNames() ?? [];
   return `<p>Il job aggiornerà le quotazioni Transfermarkt per <strong>${squadre.length}</strong> squadre di Serie A.</p>
     ${count > 0 ? `<p>⚠️ Ci sono <strong>${count}</strong> contratti attivi su giocatori attualmente inattivi che potrebbero essere aggiornati.</p>` : ''}
@@ -32,7 +34,7 @@ async function _previewSyncTM() {
 
 async function _previewSvincoliAlert() {
   const contratti = await prisma.contratto.findMany({
-    where: { valido: true, giocatore: { active: false } },
+    where: { valido: true, giocatore: { active: false, rosaGiocatori: { none: { categoria: 'U21' } } } },
     select: { giocatore: { select: { nome: true, ruolo: true } }, fantaTeam: { select: { nome: true } } },
   });
   if (contratti.length === 0) return '<p style="color:#6b7280;">Nessun contratto attivo su giocatori inattivi al momento.</p>';

@@ -1247,24 +1247,25 @@ async function showStoricoAste(req, res) {
         });
       }
 
-      // Contratti creati da questa asta (fantaTeam + giocatore = vinto l'asta)
-      const contrattiAsta = await prisma.contratto.findMany({
+      // Proposte confermate o auto-scadute = giocatore acquistato in questa asta
+      const proposteVinte = await prisma.propostaContrattoAsta.findMany({
         where: {
-          dataStipula: auctionDate,
-          tipo: 'Acquisto',
+          auctionDate,
+          status: { in: ['ACCEPTED', 'EXPIRED_AUTO'] },
         },
         select: {
           giocatoreId: true,
-          fantaTeamId: true,
-          importoOperazione: true,
-          fantaTeam: { select: { nome: true } },
+          stipendio:   true,
+          fantaTeam:   { select: { nome: true } },
+          user:        { select: { nickname: true, email: true } },
         },
       });
       const vincitriciByGiocatore = {};
-      for (const c of contrattiAsta) {
-        vincitriciByGiocatore[c.giocatoreId] = {
-          team:    c.fantaTeam?.nome || '?',
-          importo: c.importoOperazione ? Number(c.importoOperazione) : null,
+      for (const p of proposteVinte) {
+        vincitriciByGiocatore[p.giocatoreId] = {
+          team:       p.fantaTeam?.nome || '?',
+          presidente: p.user?.nickname || p.user?.email?.split('@')[0] || '?',
+          importo:    p.stipendio ? Number(p.stipendio) : null,
         };
       }
 
@@ -1284,24 +1285,33 @@ async function showStoricoAste(req, res) {
 
     // Conta nomination per presidente su tutte le aste
     const conteggioMap = {};
+    const acquistatiMap = {};
     for (const asta of aste) {
       for (const g of asta.giocatori) {
         const pres = g.nominatoDa;
         conteggioMap[pres] = (conteggioMap[pres] || 0) + 1;
+        if (g.vincitore) {
+          const pKey = g.vincitore.presidente;
+          acquistatiMap[pKey] = (acquistatiMap[pKey] || 0) + 1;
+        }
       }
     }
     const nominazioniPerPresidente = Object.entries(conteggioMap)
+      .map(([presidente, totale]) => ({ presidente, totale }))
+      .sort((a, b) => b.totale - a.totale);
+    const acquistatiPerPresidente = Object.entries(acquistatiMap)
       .map(([presidente, totale]) => ({ presidente, totale }))
       .sort((a, b) => b.totale - a.totale);
 
     res.render('fanta/storico-aste', {
       aste,
       nominazioniPerPresidente,
+      acquistatiPerPresidente,
       currentUser: req.user,
     });
   } catch (err) {
     console.error('showStoricoAste error:', err.message);
-    res.render('fanta/storico-aste', { aste: [], nominazioniPerPresidente: [], currentUser: req.user });
+    res.render('fanta/storico-aste', { aste: [], nominazioniPerPresidente: [], acquistatiPerPresidente: [], currentUser: req.user });
   }
 }
 
