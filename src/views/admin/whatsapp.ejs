@@ -243,6 +243,87 @@
     </div>
     <% } %>
 
+    <!-- Notifiche — configurazione gruppi per tipo -->
+    <% if (typeof waParams !== 'undefined' && waParams.length > 0) { %>
+    <%
+      const _wp = {};
+      waParams.forEach(p => { _wp[p.chiave] = p; });
+      const _wg = (typeof waGroupsList !== 'undefined') ? waGroupsList : [];
+      const _hasG = _wg.length > 0;
+      function _waSelect(p) {
+        if (!p) return '';
+        const opts = ['<option value="">— usa gruppo default —</option>',
+          ..._wg.map(g => `<option value="${g.id}"${p.valore === g.id ? ' selected' : ''}>${g.name} (${g.participants} membri)</option>`)
+        ].join('');
+        const ctrl = _hasG
+          ? `<select name="valore" style="flex:1;padding:7px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:.84rem;">${opts}</select>`
+          : `<input type="text" name="valore" value="${p.valore || ''}" placeholder="es. 120363XXXXXXXX@g.us" style="flex:1;padding:7px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:.84rem;">`;
+        return `<form style="display:flex;gap:8px;align-items:center;margin-top:6px;" action="/admin/parametri/${p.id}" method="POST">${ctrl}<button type="submit" style="padding:6px 12px;background:#1a3a2a;color:#fff;border:none;border-radius:6px;font-weight:700;cursor:pointer;">💾</button></form>`;
+      }
+    %>
+    <div class="wa-card">
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:16px;">
+        <h3 style="margin:0;color:var(--green-dark);">🔔 Notifiche — Gruppi per tipo</h3>
+        <% if (_hasG) { %>
+        <form action="/admin/whatsapp/refresh-groups" method="POST" style="margin:0;margin-left:auto;">
+          <button type="submit" style="padding:5px 12px;background:#25d366;color:#fff;border:none;border-radius:6px;font-weight:700;font-size:.8rem;cursor:pointer;">🔄 Aggiorna gruppi</button>
+        </form>
+        <% } %>
+      </div>
+
+      <% if (!_hasG) { %>
+      <p style="font-size:.83rem;color:#92400e;background:#fef3c7;padding:10px 14px;border-radius:8px;border:1px solid #fcd34d;margin-bottom:16px;">
+        ⚠️ Nessun gruppo disponibile — connetti WhatsApp e clicca <strong>Aggiorna gruppi</strong> nella sezione gruppi qui sotto.
+      </p>
+      <% } %>
+
+      <div style="display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));">
+
+        <% if (_wp['whatsapp_enabled']) { %>
+        <div style="background:#f8fafc;border:1.5px solid #25d366;border-radius:10px;padding:14px 16px;">
+          <div style="font-size:.78rem;font-weight:800;color:#25d366;text-transform:uppercase;letter-spacing:.4px;">whatsapp_enabled</div>
+          <div style="font-size:.82rem;color:#64748b;margin:4px 0 8px;">Abilita l'invio di notifiche WhatsApp al gruppo</div>
+          <% const _waOn = _wp['whatsapp_enabled'].valore === 'true'; %>
+          <form action="/admin/parametri/<%= _wp['whatsapp_enabled'].id %>" method="POST" style="margin:0;">
+            <input type="hidden" name="valore" value="<%= _waOn ? 'false' : 'true' %>">
+            <button type="submit" style="padding:8px 18px;border:none;border-radius:7px;font-weight:700;font-size:.88rem;cursor:pointer;background:<%= _waOn ? '#25d366' : '#e5e7eb' %>;color:<%= _waOn ? '#fff' : '#374151' %>">
+              <%= _waOn ? '✅ Attivo — clicca per disabilitare' : '○ Disabilitato — clicca per abilitare' %>
+            </button>
+          </form>
+        </div>
+        <% } %>
+
+        <% if (_wp['whatsapp_group_id']) { %>
+        <div style="background:#f8fafc;border:1.5px solid #25d366;border-left-width:4px;border-radius:10px;padding:14px 16px;">
+          <div style="font-size:.78rem;font-weight:800;color:#166534;text-transform:uppercase;letter-spacing:.4px;">Gruppo default <span style="font-weight:400;color:#64748b;">(fallback)</span></div>
+          <div style="font-size:.82rem;color:#64748b;margin:4px 0 2px;">Usato per i tipi di notifica senza gruppo specifico configurato.</div>
+          <%- _waSelect(_wp['whatsapp_group_id']) %>
+        </div>
+        <% } %>
+
+        <% [
+          ['whatsapp_group_offerta_mercato',       '🤝', 'Offerta di mercato',                   'Offerta P2P accettata dalla controparte',                           '#3b82f6'],
+          ['whatsapp_group_acquisto_p2p',          '🔄', 'Acquisto P2P',                         'Trasferimento P2P completato · Riepilogo settimanale',              '#6366f1'],
+          ['whatsapp_group_fine_nomination',       '🎯', 'Fine tempo massimo nomination',         'Nomination inviate dai presidenti · Chiusura finestra nomination',  '#f59e0b'],
+          ['whatsapp_group_aggiudicazioni_asta',   '🏆', 'Riepilogo aggiudicazioni offerte asta', 'Invio offerte asta da parte di un presidente',                     '#10b981'],
+          ['whatsapp_group_fine_offerte',          '🔐', 'Fine tempo offerte — password',         'Chiusura finestra offerte · Reminder comunicazione password',      '#ef4444'],
+          ['whatsapp_group_gestione_rosa',         '✂️', 'Gestione rosa',                         'Tagli · Svincoli',                                                  '#94a3b8'],
+          ['whatsapp_group_cedibili',              '🏷️', 'Giocatori Cedibili',                    'Quando un presidente segna un giocatore come cedibile',             '#f97316'],
+        ].forEach(([chiave, emoji, label, desc, color]) => {
+          const p = _wp[chiave];
+          if (!p) return;
+        %>
+        <div style="background:#f8fafc;border:1.5px solid <%= color %>;border-left-width:4px;border-radius:10px;padding:14px 16px;">
+          <div style="font-size:.78rem;font-weight:800;color:<%= color %>;text-transform:uppercase;letter-spacing:.4px;"><%= emoji %> <%= label %></div>
+          <div style="font-size:.82rem;color:#64748b;margin:4px 0 2px;"><%= desc %></div>
+          <%- _waSelect(p) %>
+        </div>
+        <% }); %>
+
+      </div>
+    </div>
+    <% } %>
+
     <!-- Storico ultimi messaggi inviati -->
     <div class="wa-card">
       <h3 style="margin: 0 0 12px; color: var(--green-dark);">Ultimi messaggi inviati</h3>

@@ -1796,7 +1796,31 @@ async function getWhatsappPage(req, res) {
   const history = whatsappService.getHistory();
   const queue   = whatsappService.getQueue();
   const message = req.query.message ? decodeURIComponent(req.query.message) : null;
-  res.render('admin/whatsapp', { currentUser: req.user, status, qrDataURL, phone, groups, history, queue, message });
+
+  // Carica parametri WA e lista gruppi (con fallback cache)
+  const params = await parametriService.getAll();
+  let waGroupsList = [];
+  if (status === 'READY' && groups.length > 0) {
+    waGroupsList = groups;
+  } else {
+    try {
+      const cacheRaw = params.whatsapp_groups_cache;
+      if (cacheRaw) waGroupsList = JSON.parse(cacheRaw);
+    } catch { /* cache malformata */ }
+  }
+
+  // Assicura esistenza parametro cedibili (upsert silenzioso al primo accesso)
+  await prisma.parametro.upsert({
+    where:  { chiave: 'whatsapp_group_cedibili' },
+    update: {},
+    create: { chiave: 'whatsapp_group_cedibili', valore: '', descrizione: 'Gruppo WA per notifiche giocatori cedibili' },
+  }).catch(() => {});
+
+  const waParams = await prisma.parametro.findMany({
+    where: { chiave: { startsWith: 'whatsapp_' } },
+  });
+
+  res.render('admin/whatsapp', { currentUser: req.user, status, qrDataURL, phone, groups, history, queue, message, waParams, waGroupsList });
 }
 
 async function resendWhatsapp(req, res) {

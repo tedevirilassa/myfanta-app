@@ -139,6 +139,26 @@ async function showInviaOfferta(req, res) {
     return { contrattoId: c.id, nome: c.giocatore.nome, ruolo: c.giocatore.ruolo, penale };
   });
 
+  // Cedibili di tutti gli altri team (per la sezione in cima alla pagina)
+  const cedibiliRaw = await prisma.rosaGiocatore.findMany({
+    where: { cedibile: true, fantaTeamId: { not: myTeam.id } },
+    include: {
+      giocatore: { include: { quotazioni: { orderBy: { createdAt: 'desc' }, take: 1 } } },
+      fantaTeam: { include: { user: { select: { nickname: true, email: true } } } },
+    },
+    orderBy: { fantaTeam: { nome: 'asc' } },
+  });
+  const cedibili = cedibiliRaw.map(r => ({
+    teamId:      r.fantaTeamId,
+    teamNome:    r.fantaTeam.nome,
+    presidente:  r.fantaTeam.user?.nickname || r.fantaTeam.user?.email?.split('@')[0] || '—',
+    giocatoreId: r.giocatoreId,
+    nome:        r.giocatore.nome,
+    ruolo:       r.giocatore.ruolo,
+    squadra:     r.giocatore.squadra,
+    valore:      r.giocatore.quotazioni[0]?.valore ? Number(r.giocatore.quotazioni[0].valore) : null,
+  }));
+
   res.render("mercato/invia-offerta", {
     currentUser: req.user,
     altriTeam,
@@ -148,6 +168,7 @@ async function showInviaOfferta(req, res) {
     maxPct,
     params: _params,
     mieRosaPerTaglio,
+    cedibili,
     error: req.query.error ? decodeURIComponent(req.query.error) : null,
     success: req.query.success === "1",
     categoriaAssegnata: req.query.categoriaAssegnata ? decodeURIComponent(req.query.categoriaAssegnata) : null,

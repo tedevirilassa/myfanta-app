@@ -66,6 +66,10 @@ const server = app.listen(PORT, () => {
   const { scheduleAnteprimaGiornaliera } = require('./jobs/cron-anteprima-giornaliera.job');
   scheduleAnteprimaGiornaliera();
 
+  // Reset bimestrale flag cedibile su tutti i giocatori.
+  const { scheduleCedibiliReset } = require('./jobs/cron-cedibili-reset.job');
+  scheduleCedibiliReset();
+
   // WhatsApp Web client: inizializza in background (QR code su /admin/whatsapp).
   const whatsappService = require('./services/whatsapp.service');
   whatsappService.initWhatsApp();

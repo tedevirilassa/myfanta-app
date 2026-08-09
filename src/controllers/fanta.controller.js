@@ -2126,7 +2126,53 @@ async function showArchivioMercato(req, res) {
   }
 }
 
-module.exports = { showClassifica, showListaGiocatori, showRose, showRosaDettaglio, showRegolamento, showDashboard, showRinnoviCheck, showMovimenti, showStoricoAste, showPlusvalenze, showStatistiche, showModificaRosa, saveModificaRosa, showArchivioMercato, spostaCategoriaRosa };
+module.exports = { showClassifica, showListaGiocatori, showRose, showRosaDettaglio, showRegolamento, showDashboard, showRinnoviCheck, showMovimenti, showStoricoAste, showPlusvalenze, showStatistiche, showModificaRosa, saveModificaRosa, showArchivioMercato, spostaCategoriaRosa, toggleCedibile };
+
+// ── POST /fanta/rose/cedibile/toggle ─────────────────────────────────────────
+async function toggleCedibile(req, res) {
+  const myTeam = req.user.fantaTeam;
+  if (!myTeam) return res.status(403).json({ error: 'Nessun team.' });
+
+  const rosaGiocatoreId = parseInt(req.body.rosaGiocatoreId, 10);
+  if (isNaN(rosaGiocatoreId)) return res.status(400).json({ error: 'ID non valido.' });
+
+  const rosaEntry = await prisma.rosaGiocatore.findFirst({
+    where: { id: rosaGiocatoreId, fantaTeamId: myTeam.id },
+    include: {
+      giocatore: { select: { nome: true, ruolo: true, squadra: true, valore: true } },
+      fantaTeam: { select: { nome: true } },
+    },
+  });
+  if (!rosaEntry) return res.status(404).json({ error: 'Giocatore non trovato in rosa.' });
+
+  const nuovoCedibile = !rosaEntry.cedibile;
+  await prisma.rosaGiocatore.update({ where: { id: rosaGiocatoreId }, data: { cedibile: nuovoCedibile } });
+
+  if (nuovoCedibile) {
+    const presidente = req.user.nickname || req.user.email.split('@')[0];
+    const valore = rosaEntry.giocatore.valore ? Number(rosaEntry.giocatore.valore).toFixed(2) : '—';
+    const nome  = rosaEntry.giocatore.nome;
+    const ruolo = rosaEntry.giocatore.ruolo;
+    const squad = rosaEntry.giocatore.squadra || '?';
+    const team  = rosaEntry.fantaTeam.nome;
+
+    const frasi = [
+      `😭 DISPERAZIONE TOTALE\n${presidente} ha aperto le porte del rifugio per *${nome}*.\nL'uomo non sa più come pagare le bollette. Qualcuno lo aiuti.\n📍 Ruolo: ${ruolo} | Squadra: ${squad} | Valore TM: ${valore} M\n🏚️ Provenienza: ${team}`,
+      `🚨 SOS FINANZIARIO\n${presidente} implora l'universo di prendersi *${nome}* (${squad}).\nIl bilancio piange. La famiglia piange. Anche il cane piange.\n💶 Valore TM: ${valore} M — Ruolo: ${ruolo} — Team: ${team}`,
+      `🏳️ RESA INCONDIZIONATA\n${presidente} getta la spugna su *[${ruolo}] ${nome}*.\n"Non lo voglio più, portatelo via, vi prego" — sue parole testuali.\n📊 ${squad} | ${valore} M | Team: ${team}`,
+      `🔥 SALDI DI FINE STAGIONE\n*${nome}* messo in vetrina da ${presidente} (${team}).\nL'affare del secolo? Probabile. La disperazione del secolo? Certa.\n👤 ${ruolo} | ${squad} | TM: ${valore} M`,
+      `😤 ${presidente.toUpperCase()} HA PERSO LA TESTA\nMette in vendita *${nome}* come se fosse un divano su subito.it.\nRuolo: ${ruolo} | ${squad} | Valore: ${valore} M | Team: ${team}\n⚠️ Verificare le condizioni mentali del presidente`,
+      `📢 ANNUNCIO DISPERATO\n${presidente} offre *${nome}* in cambio di qualsiasi cosa.\nCrediti, figurine, uno sguardo di compassione — tutto vale.\n🏷️ ${ruolo} | ${squad} | ${valore} M — ${team}`,
+    ];
+    const msg = frasi[Math.floor(Math.random() * frasi.length)];
+    try {
+      const whatsappService = require('../services/whatsapp.service');
+      whatsappService.sendToGroup(msg, 'cedibili');
+    } catch (_) {}
+  }
+
+  return res.json({ ok: true, cedibile: nuovoCedibile });
+}
 
 // ── POST /fanta/rose/sposta-categoria ────────────────────────────────────────
 // Sposta un giocatore tra InRosa, FuoriRosa e U21 senza impatto finanziario.
@@ -2321,7 +2367,7 @@ async function showRosaDettaglio(req, res) {
           include: { giocatore: true },
         },
         rosaGiocatori: {
-          select: { giocatoreId: true, categoria: true },
+          select: { id: true, giocatoreId: true, categoria: true, cedibile: true },
         },
       },
     });
@@ -2329,7 +2375,13 @@ async function showRosaDettaglio(req, res) {
     if (!fantaTeam) return res.redirect("/fanta/rose");
 
     const rosaMap = {};
-    fantaTeam.rosaGiocatori.forEach((r) => { rosaMap[r.giocatoreId] = r.categoria; });
+    const cedibileMap = {};
+    const rosaIdMap = {};
+    fantaTeam.rosaGiocatori.forEach((r) => {
+      rosaMap[r.giocatoreId]    = r.categoria;
+      cedibileMap[r.giocatoreId] = r.cedibile;
+      rosaIdMap[r.giocatoreId]   = r.id;
+    });
 
     const ruoloOrdine = { P: 0, D: 1, C: 2, A: 3 };
 
@@ -2349,6 +2401,8 @@ async function showRosaDettaglio(req, res) {
         categoria: rosaMap[c.giocatore.id] || "InRosa",
         stipendio: c.importoOperazione ? +c.importoOperazione : 0,
         transfermarktId: c.giocatore.transfermarktId || null,
+        cedibile:         cedibileMap[c.giocatore.id] ?? false,
+        rosaGiocatoreId:  rosaIdMap[c.giocatore.id]   ?? null,
       };
     }).sort((a, b) => (ruoloOrdine[a.ruolo] ?? 9) - (ruoloOrdine[b.ruolo] ?? 9) || a.nome.localeCompare(b.nome));
 
