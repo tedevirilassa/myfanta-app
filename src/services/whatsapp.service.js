@@ -157,6 +157,7 @@ async function _flushQueue() {
   for (const item of fresh) {
     await sendToGroup(item.message, item.tipo);
   }
+  _persistQueue(); // persiste la coda vuota nel DB per evitare re-invio al prossimo riavvio
 }
 
 function getStatus() {

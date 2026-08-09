@@ -593,7 +593,7 @@
       try { const _p = JSON.parse(_nomOverride); _nomDates = Array.isArray(_p) ? _p : (_p ? [String(_p)] : []); }
       catch { if (_nomOverride) _nomDates = [_nomOverride]; }
     %>
-    <details id="nomination-calendario" style="margin-top:24px; border:1.5px solid var(--gray-200); border-radius:10px; overflow:hidden;">
+    <details id="nomination-calendario" style="margin-top:24px; border:1.5px solid var(--gray-200); border-radius:10px; overflow:hidden; background:#fff;">
       <summary style="cursor:pointer; padding:14px 20px; font-size:1rem; font-weight:800; color:var(--green-dark); display:flex; align-items:center; gap:8px; background:#f8fafc; list-style:none;">
         <span>🎯</span> Nomination &amp; Aste
         <span style="margin-left:auto;">
@@ -624,14 +624,16 @@
 
           <div style="display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start;margin-bottom:16px;">
             <!-- Calendario multi-selezione -->
-            <div>
-              <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
-                <button type="button" onclick="nomCalNav(-1)" style="border:none;background:none;cursor:pointer;font-size:1.1rem;color:var(--green-dark);padding:0 4px;">◀</button>
-                <strong id="nom-cal-title" style="font-size:.92rem;min-width:140px;text-align:center;"></strong>
-                <button type="button" onclick="nomCalNav(+1)" style="border:none;background:none;cursor:pointer;font-size:1.1rem;color:var(--green-dark);padding:0 4px;">▶</button>
-                <button type="button" onclick="nomCalClear()" style="margin-left:6px;font-size:.72rem;color:#dc2626;background:none;border:1px solid #fca5a5;border-radius:5px;cursor:pointer;padding:2px 8px;">✕ deseleziona tutto</button>
+            <div style="background:#fff;border:1.5px solid #e5e7eb;border-radius:10px;padding:14px 16px;box-shadow:0 1px 4px rgba(0,0,0,.06);">
+              <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+                <button type="button" onclick="nomCalNav(-1)" style="border:1px solid #e5e7eb;background:#f9fafb;border-radius:6px;cursor:pointer;font-size:.9rem;color:#374151;padding:3px 10px;font-weight:700;">&#9664;</button>
+                <strong id="nom-cal-title" style="font-size:.92rem;min-width:140px;text-align:center;color:#111827;"></strong>
+                <button type="button" onclick="nomCalNav(+1)" style="border:1px solid #e5e7eb;background:#f9fafb;border-radius:6px;cursor:pointer;font-size:.9rem;color:#374151;padding:3px 10px;font-weight:700;">&#9654;</button>
+                <button type="button" onclick="nomCalReset()" style="font-size:.72rem;color:#166534;background:#dcfce7;border:1px solid #bbf7d0;border-radius:5px;cursor:pointer;padding:3px 10px;font-weight:600;" title="Ripristina tutti i <%= _GIORNI[_nomGiorno] %> futuri">&#x21BA; Ripristina <%= _GIORNI[_nomGiorno] %></button>
+                <button type="button" onclick="nomCalClear()" style="font-size:.72rem;color:#dc2626;background:#fff;border:1px solid #fca5a5;border-radius:5px;cursor:pointer;padding:3px 10px;font-weight:600;" title="Azzera selezione (torna a ricorrenza automatica)">&#x2715; Deseleziona tutto</button>
               </div>
-              <div id="nom-cal-grid" style="display:grid;grid-template-columns:repeat(7,36px);gap:3px;"></div>
+              <div id="nom-cal-grid" style="display:grid;grid-template-columns:repeat(7,38px);gap:4px;"></div>
+              <div style="margin-top:8px;font-size:.72rem;color:#6b7280;">🟠 = data asta selezionata &nbsp;|&nbsp; bordo verde = oggi</div>
             </div>
 
             <div style="display:flex;flex-direction:column;gap:12px;padding-top:4px;">
@@ -651,24 +653,25 @@
               <button type="submit" style="padding:9px 20px;background:var(--green-dark);color:#fff;border:none;border-radius:8px;font-weight:700;cursor:pointer;font-size:.9rem;">
                 💾 Salva
               </button>
+              <div style="font-size:.74rem;color:#64748b;max-width:180px;">
+                Senza selezione → ricorrenza automatica ogni <strong><%= _GIORNI[_nomGiorno] %></strong>.
+              </div>
             </div>
-          </div>
-          <div style="font-size:.75rem;color:#64748b;">
-            Clicca sui giorni per selezionare le date delle aste. Senza selezione viene usata la ricorrenza settimanale (ogni <%= _GIORNI[_nomGiorno] %>).
           </div>
         </form>
 
         <style>
-          .nom-d { width:34px;height:34px;display:flex;align-items:center;justify-content:center;border-radius:6px;font-size:.82rem;font-weight:600;border:1.5px solid transparent;user-select:none; }
+          .nom-d { width:36px;height:36px;display:flex;align-items:center;justify-content:center;border-radius:6px;font-size:.85rem;font-weight:600;border:1.5px solid transparent;user-select:none;color:#111827;background:#fff; }
           .nom-d.clickable { cursor:pointer; }
-          .nom-d.clickable:hover { background:#dbeafe;border-color:#bfdbfe; }
-          .nom-d.sel { background:#f97316;color:#fff;border-color:#ea580c; }
-          .nom-d.past { color:#d1d5db; }
-          .nom-d.today { border-color:#16a34a; }
-          .nom-d.hd { font-size:.68rem;font-weight:800;color:#9ca3af; }
+          .nom-d.clickable:hover { background:#dbeafe;border-color:#93c5fd;color:#1e40af; }
+          .nom-d.sel { background:#f97316;color:#fff !important;border-color:#ea580c;font-weight:800; }
+          .nom-d.past { color:#c4c4c4 !important;cursor:default;background:#f9fafb; }
+          .nom-d.today { border-color:#16a34a;border-width:2px; }
+          .nom-d.hd { font-size:.72rem;font-weight:800;color:#6b7280;background:#f3f4f6;border-radius:4px; }
         </style>
         <script>
           (function() {
+            const ASTA_GIORNO = <%= _nomGiorno %>; // giorno settimana predefinito (0=Dom..6=Sab)
             const input  = document.getElementById('nom-dates-input');
             let sel      = new Set(JSON.parse(input.value || '[]'));
             const MESI   = ['Gennaio','Febbraio','Marzo','Aprile','Maggio','Giugno','Luglio','Agosto','Settembre','Ottobre','Novembre','Dicembre'];
@@ -678,6 +681,24 @@
 
             function iso(y,m,d){ return `${y}-${String(m+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`; }
 
+            // Genera tutti i giorni con ASTA_GIORNO dai prossimi 90 giorni
+            function defaultDates() {
+              const dates = [];
+              const cur = new Date();
+              for (let i = 0; i <= 90; i++) {
+                const d = new Date(cur);
+                d.setDate(cur.getDate() + i);
+                if (d.getDay() === ASTA_GIORNO) dates.push(d.toISOString().split('T')[0]);
+              }
+              return dates;
+            }
+
+            // Se nessuna data è salvata, pre-seleziona i giorni predefiniti
+            if (sel.size === 0) {
+              defaultDates().forEach(d => sel.add(d));
+              input.value = JSON.stringify([...sel].sort());
+            }
+
             function render() {
               document.getElementById('nom-cal-title').textContent = MESI[vM] + ' ' + vY;
               const grid = document.getElementById('nom-cal-grid');
@@ -685,19 +706,20 @@
               GG.forEach(g => { const e = document.createElement('div'); e.className='nom-d hd'; e.textContent=g; grid.appendChild(e); });
               const firstDow = (new Date(vY, vM, 1).getDay() + 6) % 7;
               const days = new Date(vY, vM+1, 0).getDate();
-              for (let i=0;i<firstDow;i++) { const e=document.createElement('div'); e.className='nom-d'; grid.appendChild(e); }
-              for (let d=1;d<=days;d++) {
-                const s = iso(vY,vM,d);
+              for (let i = 0; i < firstDow; i++) { const e = document.createElement('div'); e.className='nom-d'; grid.appendChild(e); }
+              for (let d = 1; d <= days; d++) {
+                const s = iso(vY, vM, d);
                 const e = document.createElement('div');
-                e.className = 'nom-d' + (s<todayS?' past':' clickable') + (s===todayS?' today':'') + (sel.has(s)?' sel':'');
+                e.className = 'nom-d' + (s < todayS ? ' past' : ' clickable') + (s === todayS ? ' today' : '') + (sel.has(s) ? ' sel' : '');
                 e.textContent = d;
-                if (s >= todayS) e.addEventListener('click', () => { sel.has(s)?sel.delete(s):sel.add(s); input.value=JSON.stringify([...sel].sort()); render(); });
+                if (s >= todayS) e.addEventListener('click', () => { sel.has(s) ? sel.delete(s) : sel.add(s); input.value = JSON.stringify([...sel].sort()); render(); });
                 grid.appendChild(e);
               }
             }
 
-            window.nomCalNav = d => { vM+=d; if(vM>11){vM=0;vY++;} if(vM<0){vM=11;vY--;} render(); };
-            window.nomCalClear = () => { sel.clear(); input.value='[]'; render(); };
+            window.nomCalNav   = d => { vM += d; if (vM > 11) { vM = 0; vY++; } if (vM < 0) { vM = 11; vY--; } render(); };
+            window.nomCalClear  = () => { sel.clear(); input.value = '[]'; render(); };
+            window.nomCalReset  = () => { sel.clear(); defaultDates().forEach(d => sel.add(d)); input.value = JSON.stringify([...sel].sort()); render(); };
             render();
           })();
         </script>

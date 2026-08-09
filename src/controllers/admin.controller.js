@@ -1241,29 +1241,8 @@ async function saveNominationCalendario(req, res) {
   res.redirect("/admin/parametri?calsaved=1");
 }
 
-  const upsert = (chiave, valore, descrizione) =>
-    prisma.parametro.upsert({
-      where:  { chiave },
-      update: { valore: String(valore) },
-      create: { chiave, valore: String(valore), descrizione },
-    });
-
-  await Promise.all([
-    upsert('nomination_asta_giorno',   gVal,         "Giorno della settimana in cui si svolge l'asta (0=Dom, 1=Lun, 6=Sab)"),
-    upsert('nomination_ora_chiusura',  oVal,         'Ora di chiusura nomination e apertura offerte (0-23)'),
-    upsert('nomination_max_per_asta',  mVal,         'Numero massimo di nomination per presidente per sessione'),
-    upsert('nomination_date_override', dateOverride, 'Data specifica prossima asta (YYYY-MM-DD). Vuoto = usa giorno della settimana.'),
-  ]);
-  parametriService.invalidateCache();
-
-  await logAction({
-    azione: "UPDATE", entita: "parametro", entitaId: null,
-    dettaglio: { tipo: "nomination-calendario", astaGiorno: gVal, oraChiusura: oVal, maxPerAsta: mVal, dateOverride },
-    adminId: req.user.id,
-  });
-
-  res.redirect("/admin/parametri?calsaved=1");
-}
+// ─────────────────────────────────────────────────────────────────────────────
+// POST /admin/log/:id/rollback
 
 // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 // POST /admin/log/:id/rollback â€” Annulla l'operazione registrata nel log
