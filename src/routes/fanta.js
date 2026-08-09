@@ -48,6 +48,9 @@ router.post("/esuberi", express.urlencoded({ extended: true }), richiestaTaglioC
 // Sposta giocatore tra categorie rosa (InRosa / FuoriRosa / U21)
 router.post("/rose/sposta-categoria", express.urlencoded({ extended: false }), ctrl.spostaCategoriaRosa);
 
+// Segna/rimuovi giocatore come cedibile
+router.post("/rose/cedibile/toggle", express.json(), ctrl.toggleCedibile);
+
 // Proposte contratto asta
 router.get("/proposte-asta", proposteAstaCtrl.showProposte);
 router.post("/proposte-asta/:id/conferma", express.urlencoded({ extended: false }), proposteAstaCtrl.confermaProposta);

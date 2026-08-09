@@ -254,6 +254,7 @@ model RosaGiocatore {
   giocatoreId  Int
   categoria    CategoriaRosa  @default(InRosa)
   stagione     String
+  cedibile     Boolean        @default(false)
   createdAt    DateTime       @default(now())
   updatedAt    DateTime       @default(now()) @updatedAt
   fantaTeam    FantaTeam      @relation(fields: [fantaTeamId], references: [id])

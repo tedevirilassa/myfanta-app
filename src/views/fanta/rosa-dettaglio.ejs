@@ -62,6 +62,13 @@
       border-radius: 6px; cursor: pointer; white-space: nowrap; margin-left: 4px;
     }
     .btn-sposta:hover { background: #bfdbfe; }
+    .btn-cedibile {
+      padding: 3px 10px; font-size: .72rem; font-weight: 700;
+      background: #f3f4f6; color: #374151; border: 1px solid #d1d5db;
+      border-radius: 6px; cursor: pointer; white-space: nowrap; transition: background .15s, color .15s;
+    }
+    .btn-cedibile.attivo { background: #fef08a; color: #854d0e; border-color: #fde68a; }
+    .btn-cedibile:disabled { opacity: .5; cursor: not-allowed; }
     .alert-success { background: #dcfce7; color: #166534; border-left: 4px solid #16a34a; border-radius: 6px; padding: 10px 16px; margin-bottom: 14px; font-weight: 600; }
 
     .rosa-stats-row {
@@ -145,7 +152,7 @@
             <th>Scadenza</th>
             <th>Anni Rim.</th>
             <th>Formula</th>
-            <% if (isOwner) { %><th style="width:80px;"></th><% } %>
+            <% if (isOwner) { %><th style="width:90px;">Cedibile</th><% } %>
           </tr>
         </thead>
         <tbody>
@@ -166,23 +173,11 @@
             <td><span class="badge-tipo badge-<%= g.tipo %>"><%= g.tipo %></span></td>
             <% if (isOwner) { %>
             <td style="text-align:center;">
-              <% if (g.tipo === 'Acquisto') { %>
-              <%
-                const _penale = g.anniContratto > 1 ? ((g.anniContratto - 1) * g.stipendio) : 0;
-                const _msg = _penale > 0
-                  ? 'Tagliare ' + g.nome + '? Penale: ' + _penale.toFixed(2) + ' M (' + (g.anniContratto - 1) + ' ann' + (g.anniContratto - 1 === 1 ? 'o' : 'i') + ' x ' + g.stipendio.toFixed(2) + ' M)'
-                  : 'Tagliare ' + g.nome + '? Ultimo anno: nessuna penale.';
-              %>
-              <form method="POST" action="/fanta/contratti/<%= g.contrattoId %>/taglia" style="margin:0;display:inline;">
-                <button type="submit" class="btn-taglia" onclick="return confirm(this.dataset.msg)" data-msg="<%= _msg %>">&#9986; Taglia</button>
-              </form>
-              <% if (countU21 < maxU21 && g.eta != null && g.eta <= 21) { %>
-              <form method="POST" action="/fanta/rose/sposta-categoria" style="margin:0;display:inline;" onsubmit="return confirm('Spostare <%= g.nome %> in U21?')">
-                <input type="hidden" name="giocatoreId" value="<%= g.id %>">
-                <input type="hidden" name="nuovaCategoria" value="U21">
-                <button type="submit" class="btn-sposta">→ U21</button>
-              </form>
-              <% } %>
+              <% if (g.rosaGiocatoreId) { %>
+              <button class="btn-cedibile <%= g.cedibile ? 'attivo' : '' %>"
+                onclick="toggleCedibile(<%= g.rosaGiocatoreId %>, this)">
+                🏷️ Cedibile
+              </button>
               <% } %>
             </td>
             <% } %>
@@ -206,23 +201,11 @@
             <td><span class="badge-tipo badge-<%= g.tipo %>"><%= g.tipo %></span></td>
             <% if (isOwner) { %>
             <td style="text-align:center;">
-              <% if (g.tipo === 'Acquisto') { %>
-              <%
-                const _penaleF = g.anniContratto > 1 ? ((g.anniContratto - 1) * g.stipendio) : 0;
-                const _msgF = _penaleF > 0
-                  ? 'Tagliare ' + g.nome + '? Penale: ' + _penaleF.toFixed(2) + ' M (' + (g.anniContratto - 1) + ' ann' + (g.anniContratto - 1 === 1 ? 'o' : 'i') + ' x ' + g.stipendio.toFixed(2) + ' M)'
-                  : 'Tagliare ' + g.nome + '? Ultimo anno: nessuna penale.';
-              %>
-              <form method="POST" action="/fanta/contratti/<%= g.contrattoId %>/taglia" style="margin:0;display:inline;">
-                <button type="submit" class="btn-taglia" onclick="return confirm(this.dataset.msg)" data-msg="<%= _msgF %>">&#9986; Taglia</button>
-              </form>
-              <% if (countU21 < maxU21 && g.eta != null && g.eta <= 21) { %>
-              <form method="POST" action="/fanta/rose/sposta-categoria" style="margin:0;display:inline;" onsubmit="return confirm('Spostare <%= g.nome %> in U21?')">
-                <input type="hidden" name="giocatoreId" value="<%= g.id %>">
-                <input type="hidden" name="nuovaCategoria" value="U21">
-                <button type="submit" class="btn-sposta">→ U21</button>
-              </form>
-              <% } %>
+              <% if (g.rosaGiocatoreId) { %>
+              <button class="btn-cedibile <%= g.cedibile ? 'attivo' : '' %>"
+                onclick="toggleCedibile(<%= g.rosaGiocatoreId %>, this)">
+                🏷️ Cedibile
+              </button>
               <% } %>
             </td>
             <% } %>
@@ -246,23 +229,11 @@
             <td><span class="badge-tipo badge-<%= g.tipo %>"><%= g.tipo %></span></td>
             <% if (isOwner) { %>
             <td style="text-align:center;">
-              <% if (g.tipo === 'Acquisto') { %>
-              <%
-                const _penaleU = g.anniContratto > 1 ? ((g.anniContratto - 1) * g.stipendio) : 0;
-                const _msgU = _penaleU > 0
-                  ? 'Tagliare ' + g.nome + '? Penale: ' + _penaleU.toFixed(2) + ' M (' + (g.anniContratto - 1) + ' ann' + (g.anniContratto - 1 === 1 ? 'o' : 'i') + ' x ' + g.stipendio.toFixed(2) + ' M)'
-                  : 'Tagliare ' + g.nome + '? Ultimo anno: nessuna penale.';
-              %>
-              <form method="POST" action="/fanta/contratti/<%= g.contrattoId %>/taglia" style="margin:0;display:inline;">
-                <button type="submit" class="btn-taglia" onclick="return confirm(this.dataset.msg)" data-msg="<%= _msgU %>">&#9986; Taglia</button>
-              </form>
-              <% if (inRosa.length < maxInRosa || fuoriRosa.length < maxFR) { %>
-              <form method="POST" action="/fanta/rose/sposta-categoria" style="margin:0;display:inline;" onsubmit="return confirm('Spostare <%= g.nome %> in rosa principale?')">
-                <input type="hidden" name="giocatoreId" value="<%= g.id %>">
-                <input type="hidden" name="nuovaCategoria" value="<%= fuoriRosa.length < maxFR ? 'FuoriRosa' : 'InRosa' %>">
-                <button type="submit" class="btn-sposta" style="background:#dcfce7;color:#166534;border-color:#bbf7d0;">→ Rosa</button>
-              </form>
-              <% } %>
+              <% if (g.rosaGiocatoreId) { %>
+              <button class="btn-cedibile <%= g.cedibile ? 'attivo' : '' %>"
+                onclick="toggleCedibile(<%= g.rosaGiocatoreId %>, this)">
+                🏷️ Cedibile
+              </button>
               <% } %>
             </td>
             <% } %>
@@ -273,5 +244,28 @@
     </div>
     <% } %>
   </div>
+
+  <script>
+    async function toggleCedibile(rosaGiocatoreId, btn) {
+      btn.disabled = true;
+      try {
+        const res  = await fetch('/fanta/rose/cedibile/toggle', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rosaGiocatoreId }),
+        });
+        const data = await res.json();
+        if (data.ok) {
+          btn.classList.toggle('attivo', data.cedibile);
+          btn.title = data.cedibile ? 'Rimuovi dalla lista cedibili' : 'Segna come cedibile';
+        } else {
+          alert('Errore: ' + (data.error || 'sconosciuto'));
+        }
+      } catch (_) {
+        alert('Errore di rete');
+      }
+      btn.disabled = false;
+    }
+  </script>
 </body>
 </html>
