@@ -1179,16 +1179,43 @@ async function saveCalendarioDate(req, res) {
 
 // â”€â”€ POST /admin/parametri/nomination-calendario â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function saveNominationCalendario(req, res) {
-  const gVal = parseInt(req.body.astaGiorno,  10);
+  const rawDates = (req.body.auctionDate || '').trim(); // JSON array o stringa vuota
   const oVal = parseInt(req.body.oraChiusura, 10);
   const mVal = parseInt(req.body.maxPerAsta,  10);
 
-  if (isNaN(gVal) || gVal < 0 || gVal > 6)
-    return res.redirect("/admin/parametri?error=" + encodeURIComponent("Giorno asta non valido (0â€“6)."));
   if (isNaN(oVal) || oVal < 0 || oVal > 23)
-    return res.redirect("/admin/parametri?error=" + encodeURIComponent("Ora chiusura non valida (0â€“23)."));
+    return res.redirect("/admin/parametri?error=" + encodeURIComponent("Ora chiusura non valida (0-23)."));
   if (isNaN(mVal) || mVal < 1 || mVal > 10)
-    return res.redirect("/admin/parametri?error=" + encodeURIComponent("Max nomination non valido (1â€“10)."));
+    return res.redirect("/admin/parametri?error=" + encodeURIComponent("Max nomination non valido (1-10)."));
+
+  let gVal;
+  let dateOverride = '';
+
+  if (rawDates) {
+    let dates = [];
+    try {
+      const parsed = JSON.parse(rawDates);
+      dates = Array.isArray(parsed) ? parsed.filter(Boolean) : (parsed ? [String(parsed)] : []);
+    } catch {
+      dates = rawDates ? [rawDates] : [];
+    }
+
+    // Valida formato YYYY-MM-DD e filtra date passate
+    const today = new Date().toISOString().split('T')[0];
+    const valid = dates.filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= today).sort();
+
+    if (valid.length > 0) {
+      // Usa il giorno della settimana della prima data selezionata per sincronizzare la logica finestra
+      gVal = new Date(valid[0] + 'T12:00:00.000Z').getUTCDay();
+      dateOverride = JSON.stringify(valid);
+    } else {
+      const cur = await parametriService.getCalendarioNomination();
+      gVal = cur.astaGiorno;
+    }
+  } else {
+    const cur = await parametriService.getCalendarioNomination();
+    gVal = cur.astaGiorno;
+  }
 
   const upsert = (chiave, valore, descrizione) =>
     prisma.parametro.upsert({
@@ -1198,15 +1225,40 @@ async function saveNominationCalendario(req, res) {
     });
 
   await Promise.all([
-    upsert('nomination_asta_giorno',  gVal, 'Giorno della settimana in cui si svolge l\'asta (0=Dom, 1=Lun, â€¦, 6=Sab)'),
-    upsert('nomination_ora_chiusura', oVal, 'Ora di chiusura nomination e apertura offerte (0â€“23)'),
-    upsert('nomination_max_per_asta', mVal, 'Numero massimo di nomination per presidente per sessione'),
+    upsert('nomination_asta_giorno',   gVal,         "Giorno della settimana in cui si svolge l'asta (0=Dom, 1=Lun, 6=Sab)"),
+    upsert('nomination_ora_chiusura',  oVal,         'Ora di chiusura nomination e apertura offerte (0-23)'),
+    upsert('nomination_max_per_asta',  mVal,         'Numero massimo di nomination per presidente per sessione'),
+    upsert('nomination_date_override', dateOverride, 'JSON array di date aste selezionate (YYYY-MM-DD[]). Vuoto = ricorrenza settimanale.'),
   ]);
   parametriService.invalidateCache();
 
   await logAction({
     azione: "UPDATE", entita: "parametro", entitaId: null,
-    dettaglio: { tipo: "nomination-calendario", astaGiorno: gVal, oraChiusura: oVal, maxPerAsta: mVal },
+    dettaglio: { tipo: "nomination-calendario", astaGiorno: gVal, oraChiusura: oVal, maxPerAsta: mVal, dateOverride },
+    adminId: req.user.id,
+  });
+
+  res.redirect("/admin/parametri?calsaved=1");
+}
+
+  const upsert = (chiave, valore, descrizione) =>
+    prisma.parametro.upsert({
+      where:  { chiave },
+      update: { valore: String(valore) },
+      create: { chiave, valore: String(valore), descrizione },
+    });
+
+  await Promise.all([
+    upsert('nomination_asta_giorno',   gVal,         "Giorno della settimana in cui si svolge l'asta (0=Dom, 1=Lun, 6=Sab)"),
+    upsert('nomination_ora_chiusura',  oVal,         'Ora di chiusura nomination e apertura offerte (0-23)'),
+    upsert('nomination_max_per_asta',  mVal,         'Numero massimo di nomination per presidente per sessione'),
+    upsert('nomination_date_override', dateOverride, 'Data specifica prossima asta (YYYY-MM-DD). Vuoto = usa giorno della settimana.'),
+  ]);
+  parametriService.invalidateCache();
+
+  await logAction({
+    azione: "UPDATE", entita: "parametro", entitaId: null,
+    dettaglio: { tipo: "nomination-calendario", astaGiorno: gVal, oraChiusura: oVal, maxPerAsta: mVal, dateOverride },
     adminId: req.user.id,
   });
 

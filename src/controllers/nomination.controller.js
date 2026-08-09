@@ -19,7 +19,7 @@ async function createNomination(req, res) {
     return res.status(400).json({ error: 'INVALID_INPUT', message: 'giocatoreId non valido.' });
   }
 
-  const { astaGiorno, oraChiusura, maxPerAsta } = await parametriService.getCalendarioNomination();
+  const { astaGiorno, oraChiusura, maxPerAsta, dateOverride } = await parametriService.getCalendarioNomination();
 
   if (!isNominationWindowOpen(new Date(), astaGiorno, oraChiusura)) {
     return res.status(409).json({
@@ -36,7 +36,7 @@ async function createNomination(req, res) {
   }
 
   const gId         = parseInt(giocatoreId, 10);
-  const auctionDate = getNextAstaDay(new Date(), astaGiorno);
+  const auctionDate = getNextAstaDay(new Date(), astaGiorno, dateOverride);
 
   // Check se l'utente ha già inviato il riepilogo nomination per questa asta
   const lockKey   = `nom_inviata_${userId}_${auctionDate.toISOString().split('T')[0]}`;
@@ -192,8 +192,8 @@ async function showMieNominations(req, res) {
       },
       orderBy: [{ auctionDate: 'desc' }, { createdAt: 'asc' }],
     });
-    const { astaGiorno, oraChiusura, maxPerAsta } = await parametriService.getCalendarioNomination();
-    const nextMonday  = getNextAstaDay(new Date(), astaGiorno);
+    const { astaGiorno, oraChiusura, maxPerAsta, dateOverride } = await parametriService.getCalendarioNomination();
+    const nextMonday  = getNextAstaDay(new Date(), astaGiorno, dateOverride);
     const windowOpen  = isNominationWindowOpen(new Date(), astaGiorno, oraChiusura);
     const isOfferOpen = isOfferWindowOpen(new Date(), astaGiorno, oraChiusura);
 
@@ -492,12 +492,12 @@ async function showMieNominations(req, res) {
       message: req.query.message ? decodeURIComponent(req.query.message) : null,
     });
   } catch (err) {
-    const _cal = await parametriService.getCalendarioNomination().catch(() => ({ astaGiorno: 1, oraChiusura: 23, maxPerAsta: 2 }));
+    const _cal = await parametriService.getCalendarioNomination().catch(() => ({ astaGiorno: 1, oraChiusura: 23, maxPerAsta: 2, dateOverride: null }));
     res.render('fanta/nominations', {
       currentUser:          req.user,
       isImpersonating:      !!req.impersonator,
       nominations:          [],
-      nextMonday:           getNextAstaDay(new Date(), _cal.astaGiorno),
+      nextMonday:           getNextAstaDay(new Date(), _cal.astaGiorno, _cal.dateOverride),
       windowOpen:           false,
       astaGiorno:           _cal.astaGiorno,
       oraChiusura:          _cal.oraChiusura,
@@ -638,8 +638,8 @@ async function inviaRiepilogoNominations(req, res) {
   const fantaTeam = req.user.fantaTeam;
   if (!fantaTeam) return res.status(403).json({ error: 'NO_TEAM', message: 'Nessun team associato.' });
 
-  const { astaGiorno } = await parametriService.getCalendarioNomination();
-  const auctionDate = getNextAstaDay(new Date(), astaGiorno);
+  const { astaGiorno, dateOverride: _do } = await parametriService.getCalendarioNomination();
+  const auctionDate = getNextAstaDay(new Date(), astaGiorno, _do);
 
   const mieNoms = await prisma.nomination.findMany({
     where: { userId, auctionDate, status: 'PENDING' },

@@ -18,7 +18,23 @@ const DEFAULTS = {
  * If `from` is already that weekday, returns the same day.
  * Stored as UTC noon (12:00:00) to be timezone-safe.
  */
-function getNextAstaDay(from = new Date(), astaGiorno = DEFAULTS.astaGiorno) {
+function getNextAstaDay(from = new Date(), astaGiorno = DEFAULTS.astaGiorno, dateOverride = null) {
+  if (dateOverride) {
+    // Supporta sia array JSON che singola stringa YYYY-MM-DD
+    let dates = [];
+    try {
+      const parsed = JSON.parse(dateOverride);
+      dates = Array.isArray(parsed) ? parsed : [String(parsed)];
+    } catch {
+      dates = [dateOverride];
+    }
+    const today = new Date(Date.UTC(from.getFullYear(), from.getMonth(), from.getDate()));
+    const future = dates
+      .map(s => new Date(s + 'T12:00:00.000Z'))
+      .filter(d => !isNaN(d.getTime()) && d >= today)
+      .sort((a, b) => a - b);
+    if (future.length > 0) return future[0];
+  }
   const d = new Date(from);
   const day = d.getDay(); // 0=Sun, ..., 6=Sat
   const daysUntil = day === astaGiorno ? 0 : (astaGiorno - day + 7) % 7;

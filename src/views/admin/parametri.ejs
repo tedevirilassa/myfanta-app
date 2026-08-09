@@ -562,56 +562,6 @@
             </div>
           </div>
 
-          <!-- Nomination Settimanale -->
-          <%
-            const _GIORNI = ['Domenica','Lunedì','Martedì','Mercoledì','Giovedì','Venerdì','Sabato'];
-            const _nomGiorno  = (params.nomination_asta_giorno  != null) ? parseInt(params.nomination_asta_giorno)  : 1;
-            const _nomOra     = (params.nomination_ora_chiusura != null) ? parseInt(params.nomination_ora_chiusura) : 23;
-            const _nomMax     = (params.nomination_max_per_asta != null) ? parseInt(params.nomination_max_per_asta) : 2;
-            const _offGiorno  = (_nomGiorno + 1) % 7;
-          %>
-          <div class="cal-card <%= nominationWindowOpen ? 'cal-active' : 'cal-inactive' %>">
-            <div class="cal-card-header">
-              <div class="cal-card-title">Nomination Settimanale</div>
-              <span class="cal-card-icon">&#127919;</span>
-            </div>
-            <div class="cal-card-desc">
-              Le nomination si chiudono il <strong><%= _GIORNI[_nomGiorno] %></strong> alle <strong><%= _nomOra %>:00</strong>,
-              quando aprono le offerte. Le offerte si chiudono il giorno successivo
-              (<strong><%= _GIORNI[_offGiorno] %></strong>).
-              Ogni presidente può fare al massimo <strong><%= _nomMax %></strong> nomination per sessione.
-            </div>
-            <span class="cal-status <%= nominationWindowOpen ? 'open' : 'closed' %>">
-              <%= nominationWindowOpen ? '&#9679; Nomination aperte' : '&#9675; Nomination chiuse' %>
-            </span>
-            <form action="/admin/parametri/nomination-calendario" method="POST" style="margin-top:10px;">
-              <div class="cal-dates" style="flex-wrap:wrap;gap:10px;">
-                <div class="cal-date-field">
-                  <label>Giorno asta</label>
-                  <select name="astaGiorno" style="padding:6px 10px;border:1.5px solid var(--gray-200);border-radius:7px;font-size:.84rem;background:#fff;outline:none;width:130px;">
-                    <% _GIORNI.forEach(function(g, i) { %>
-                    <option value="<%= i %>" <%= _nomGiorno === i ? 'selected' : '' %>><%= g %></option>
-                    <% }); %>
-                  </select>
-                </div>
-                <div class="cal-date-field">
-                  <label>Ora chiusura nom.</label>
-                  <select name="oraChiusura" style="padding:6px 10px;border:1.5px solid var(--gray-200);border-radius:7px;font-size:.84rem;background:#fff;outline:none;width:90px;">
-                    <% for (var _h = 0; _h <= 23; _h++) { %>
-                    <option value="<%= _h %>" <%= _nomOra === _h ? 'selected' : '' %>><%= _h %>:00</option>
-                    <% } %>
-                  </select>
-                </div>
-                <div class="cal-date-field">
-                  <label>Max nom. per asta</label>
-                  <input type="number" name="maxPerAsta" min="1" max="10" value="<%= _nomMax %>"
-                         style="padding:6px 10px;border:1.5px solid var(--gray-200);border-radius:7px;font-size:.84rem;background:#fff;width:70px;">
-                </div>
-              </div>
-              <button type="submit" class="btn-save-dates" style="margin-top:10px;">&#128190; Salva</button>
-            </form>
-          </div>
-
           <!-- Fine Stagione -->
           <div class="cal-card cal-danger">
             <div class="cal-card-header">
@@ -628,6 +578,129 @@
           </div>
 
         </div><%# /cal-grid %>
+      </div>
+    </details>
+
+    <!-- ══ NOMINATION ════════════════════════════════════════════════════════ -->
+    <%
+      const _GIORNI = ['Domenica','Lunedì','Martedì','Mercoledì','Giovedì','Venerdì','Sabato'];
+      const _nomGiorno   = (params.nomination_asta_giorno  != null) ? parseInt(params.nomination_asta_giorno)  : 1;
+      const _nomOra      = (params.nomination_ora_chiusura != null) ? parseInt(params.nomination_ora_chiusura) : 23;
+      const _nomMax      = (params.nomination_max_per_asta != null) ? parseInt(params.nomination_max_per_asta) : 2;
+      const _nomOverride = params.nomination_date_override || '';
+      const _offGiorno   = (_nomGiorno + 1) % 7;
+      let _nomDates = [];
+      try { const _p = JSON.parse(_nomOverride); _nomDates = Array.isArray(_p) ? _p : (_p ? [String(_p)] : []); }
+      catch { if (_nomOverride) _nomDates = [_nomOverride]; }
+    %>
+    <details id="nomination-calendario" style="margin-top:24px; border:1.5px solid var(--gray-200); border-radius:10px; overflow:hidden;">
+      <summary style="cursor:pointer; padding:14px 20px; font-size:1rem; font-weight:800; color:var(--green-dark); display:flex; align-items:center; gap:8px; background:#f8fafc; list-style:none;">
+        <span>🎯</span> Nomination &amp; Aste
+        <span style="margin-left:auto;">
+          <span style="padding:3px 10px; border-radius:12px; font-size:.75rem; font-weight:700; text-transform:uppercase;
+            background:<%= nominationWindowOpen ? '#dcfce7' : '#fee2e2' %>;
+            color:<%= nominationWindowOpen ? '#166534' : '#991b1b' %>">
+            <%= nominationWindowOpen ? 'Aperte' : 'Chiuse' %>
+          </span>
+        </span>
+      </summary>
+      <div style="padding:18px 20px;">
+
+        <% if (_nomDates.length > 0) { %>
+        <div style="margin-bottom:16px;padding:12px 16px;background:#dbeafe;border-radius:8px;border:1px solid #bfdbfe;font-size:.85rem;color:#1e40af;">
+          📅 <strong><%= _nomDates.length %> dat<%= _nomDates.length === 1 ? 'a' : 'e' %> selezionat<%= _nomDates.length === 1 ? 'a' : 'e' %>:</strong>
+          <%= _nomDates.slice().sort().map(d => new Date(d + 'T12:00:00Z').toLocaleDateString('it-IT', { day:'2-digit', month:'short' })).join(' · ') %>
+          &mdash; chiusura alle <strong><%= _nomOra %>:00</strong>
+        </div>
+        <% } else { %>
+        <div style="margin-bottom:16px;padding:12px 16px;background:#f0fdf4;border-radius:8px;border:1px solid #bbf7d0;font-size:.85rem;color:#166534;">
+          🔁 <strong>Ricorrenza:</strong> ogni <strong><%= _GIORNI[_nomGiorno] %></strong> alle <strong><%= _nomOra %>:00</strong>.
+          Offerte chiudono il <strong><%= _GIORNI[_offGiorno] %></strong>.
+        </div>
+        <% } %>
+
+        <form action="/admin/parametri/nomination-calendario" method="POST">
+          <input type="hidden" name="auctionDate" id="nom-dates-input" value="<%- JSON.stringify(_nomDates) %>">
+
+          <div style="display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start;margin-bottom:16px;">
+            <!-- Calendario multi-selezione -->
+            <div>
+              <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
+                <button type="button" onclick="nomCalNav(-1)" style="border:none;background:none;cursor:pointer;font-size:1.1rem;color:var(--green-dark);padding:0 4px;">◀</button>
+                <strong id="nom-cal-title" style="font-size:.92rem;min-width:140px;text-align:center;"></strong>
+                <button type="button" onclick="nomCalNav(+1)" style="border:none;background:none;cursor:pointer;font-size:1.1rem;color:var(--green-dark);padding:0 4px;">▶</button>
+                <button type="button" onclick="nomCalClear()" style="margin-left:6px;font-size:.72rem;color:#dc2626;background:none;border:1px solid #fca5a5;border-radius:5px;cursor:pointer;padding:2px 8px;">✕ deseleziona tutto</button>
+              </div>
+              <div id="nom-cal-grid" style="display:grid;grid-template-columns:repeat(7,36px);gap:3px;"></div>
+            </div>
+
+            <div style="display:flex;flex-direction:column;gap:12px;padding-top:4px;">
+              <div style="display:flex;flex-direction:column;gap:4px;">
+                <label style="font-size:.78rem;font-weight:700;color:var(--gray-600);">Ora chiusura nomination</label>
+                <select name="oraChiusura" style="padding:8px 12px;border:1.5px solid var(--gray-200);border-radius:8px;font-size:.9rem;background:#fff;width:100px;">
+                  <% for (var _h = 0; _h <= 23; _h++) { %>
+                  <option value="<%= _h %>" <%= _nomOra === _h ? 'selected' : '' %>><%= _h %>:00</option>
+                  <% } %>
+                </select>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:4px;">
+                <label style="font-size:.78rem;font-weight:700;color:var(--gray-600);">Max nomination per asta</label>
+                <input type="number" name="maxPerAsta" min="1" max="10" value="<%= _nomMax %>"
+                       style="padding:8px 12px;border:1.5px solid var(--gray-200);border-radius:8px;font-size:.9rem;width:80px;background:#fff;">
+              </div>
+              <button type="submit" style="padding:9px 20px;background:var(--green-dark);color:#fff;border:none;border-radius:8px;font-weight:700;cursor:pointer;font-size:.9rem;">
+                💾 Salva
+              </button>
+            </div>
+          </div>
+          <div style="font-size:.75rem;color:#64748b;">
+            Clicca sui giorni per selezionare le date delle aste. Senza selezione viene usata la ricorrenza settimanale (ogni <%= _GIORNI[_nomGiorno] %>).
+          </div>
+        </form>
+
+        <style>
+          .nom-d { width:34px;height:34px;display:flex;align-items:center;justify-content:center;border-radius:6px;font-size:.82rem;font-weight:600;border:1.5px solid transparent;user-select:none; }
+          .nom-d.clickable { cursor:pointer; }
+          .nom-d.clickable:hover { background:#dbeafe;border-color:#bfdbfe; }
+          .nom-d.sel { background:#f97316;color:#fff;border-color:#ea580c; }
+          .nom-d.past { color:#d1d5db; }
+          .nom-d.today { border-color:#16a34a; }
+          .nom-d.hd { font-size:.68rem;font-weight:800;color:#9ca3af; }
+        </style>
+        <script>
+          (function() {
+            const input  = document.getElementById('nom-dates-input');
+            let sel      = new Set(JSON.parse(input.value || '[]'));
+            const MESI   = ['Gennaio','Febbraio','Marzo','Aprile','Maggio','Giugno','Luglio','Agosto','Settembre','Ottobre','Novembre','Dicembre'];
+            const GG     = ['Lu','Ma','Me','Gi','Ve','Sa','Do'];
+            const todayS = new Date().toISOString().split('T')[0];
+            let vY = new Date().getFullYear(), vM = new Date().getMonth();
+
+            function iso(y,m,d){ return `${y}-${String(m+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`; }
+
+            function render() {
+              document.getElementById('nom-cal-title').textContent = MESI[vM] + ' ' + vY;
+              const grid = document.getElementById('nom-cal-grid');
+              grid.innerHTML = '';
+              GG.forEach(g => { const e = document.createElement('div'); e.className='nom-d hd'; e.textContent=g; grid.appendChild(e); });
+              const firstDow = (new Date(vY, vM, 1).getDay() + 6) % 7;
+              const days = new Date(vY, vM+1, 0).getDate();
+              for (let i=0;i<firstDow;i++) { const e=document.createElement('div'); e.className='nom-d'; grid.appendChild(e); }
+              for (let d=1;d<=days;d++) {
+                const s = iso(vY,vM,d);
+                const e = document.createElement('div');
+                e.className = 'nom-d' + (s<todayS?' past':' clickable') + (s===todayS?' today':'') + (sel.has(s)?' sel':'');
+                e.textContent = d;
+                if (s >= todayS) e.addEventListener('click', () => { sel.has(s)?sel.delete(s):sel.add(s); input.value=JSON.stringify([...sel].sort()); render(); });
+                grid.appendChild(e);
+              }
+            }
+
+            window.nomCalNav = d => { vM+=d; if(vM>11){vM=0;vY++;} if(vM<0){vM=11;vY--;} render(); };
+            window.nomCalClear = () => { sel.clear(); input.value='[]'; render(); };
+            render();
+          })();
+        </script>
       </div>
     </details>
 

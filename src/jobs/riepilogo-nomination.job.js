@@ -25,15 +25,19 @@ const GIORNI_IT = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 
 async function _run() {
   try {
     const params = await parametriService.getCalendarioNomination();
-    const { astaGiorno, oraChiusura } = params;
+    const { astaGiorno, oraChiusura, dateOverride } = params;
 
     const now  = new Date();
     const day  = now.getDay();
     const hour = now.getHours();
     const min  = now.getMinutes();
+    const todayISO = now.toISOString().split('T')[0];
 
-    // Controlla se siamo esattamente 1 minuto dopo la chiusura nomination
-    if (day !== astaGiorno || hour !== oraChiusura || min !== 1) return;
+    // Con date override controlla la data specifica, altrimenti usa il giorno della settimana
+    const isAstaDay = dateOverride
+      ? (todayISO === dateOverride && hour === oraChiusura && min === 1)
+      : (day === astaGiorno && hour === oraChiusura && min === 1);
+    if (!isAstaDay) return;
 
     // Calcola la data dell'asta corrente (astaGiorno a noon UTC)
     const auctionDate = new Date(Date.UTC(
