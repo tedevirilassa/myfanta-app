@@ -70,6 +70,13 @@
       border-radius: 6px; cursor: pointer; background: #f9fafb; font-weight: 600;
     }
     .copy-btn:hover { background: #e5e7eb; }
+
+    @keyframes wa-spin { to { transform: rotate(360deg); } }
+    .wa-spinner-ring {
+      display: inline-block; width: 44px; height: 44px;
+      border: 4px solid #e5e7eb; border-top-color: #1d6fa4;
+      border-radius: 50%; animation: wa-spin .9s linear infinite;
+    }
   </style>
 </head>
 <body>
@@ -99,15 +106,17 @@
         <% } %>
       </div>
 
-      <% if (status === 'QR_PENDING' && qrDataURL) { %>
-      <div class="wa-qr" id="qrContainer">
+      <div id="wa-spinner" style="<%= status === 'INITIALIZING' ? '' : 'display:none;' %>text-align:center;margin:20px 0;">
+        <div class="wa-spinner-ring"></div>
+        <p style="color:#6b7280;font-size:.85rem;margin-top:10px;">Inizializzazione in corso, attendi il QR code…</p>
+      </div>
+      <div class="wa-qr" id="qrContainer" style="<%= (status === 'QR_PENDING' && qrDataURL) ? '' : 'display:none;' %>">
         <p style="color: #6b7280; font-size: .85rem; margin-bottom: 8px;">
           Scansiona questo codice con WhatsApp sul tuo telefono<br>
           <em>( Impostazioni → Dispositivi collegati → Collega un dispositivo )</em>
         </p>
-        <img id="qrImage" src="<%= qrDataURL %>" alt="QR WhatsApp">
+        <img id="qrImage" src="<%= qrDataURL || '' %>" alt="QR WhatsApp">
       </div>
-      <% } %>
 
       <% if (status === 'READY') { %>
       <p style="margin-top: 12px; color: #166534; font-weight: 600;">✅ Client connesso e pronto per l'invio.</p>
@@ -123,26 +132,17 @@
       </p>
       <% } %>
 
-      <% if (status === 'INITIALIZING') { %>
-      <p style="margin-top: 12px; color: #92400e;">
-        Inizializzazione in corso, attendi qualche secondo poi ricarica la pagina.
-      </p>
-      <% } %>
+
 
       <!-- Azioni reinizializzazione -->
       <% if (status !== 'READY') { %>
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;padding-top:14px;border-top:1px solid #e5e7eb;">
-        <form action="/admin/whatsapp/reinit" method="POST" style="margin:0;">
-          <button type="submit" style="padding:9px 18px;background:#1d6fa4;color:#fff;border:none;border-radius:8px;font-weight:700;font-size:.85rem;cursor:pointer;">
-            🔄 Reinizializza client
-          </button>
-        </form>
-        <form action="/admin/whatsapp/reset" method="POST" style="margin:0;"
-              onsubmit="return confirm('Eliminare la sessione salvata e generare un nuovo QR?')">
-          <button type="submit" style="padding:9px 18px;background:#dc2626;color:#fff;border:none;border-radius:8px;font-weight:700;font-size:.85rem;cursor:pointer;">
-            🗑 Elimina sessione e nuovo QR
-          </button>
-        </form>
+        <button id="btn-reinit" onclick="waAction('/admin/whatsapp/reinit')" style="padding:9px 18px;background:#1d6fa4;color:#fff;border:none;border-radius:8px;font-weight:700;font-size:.85rem;cursor:pointer;">
+          🔄 Reinizializza client
+        </button>
+        <button id="btn-reset" onclick="waAction('/admin/whatsapp/reset', true)" style="padding:9px 18px;background:#dc2626;color:#fff;border:none;border-radius:8px;font-weight:700;font-size:.85rem;cursor:pointer;">
+          🗑 Elimina sessione e nuovo QR
+        </button>
       </div>
       <% } %>
     </div>
@@ -347,25 +347,76 @@
       });
     }
 
-    // Polling ogni 4s per aggiornare stato e QR
-    (function poll() {
-      const currentStatus = '<%= status %>';
-      if (currentStatus === 'READY') return; // nessun polling necessario
+    let _polling = false;
 
-      setInterval(async () => {
+    function _setButtonsEnabled(on) {
+      ['btn-reinit','btn-reset'].forEach(id => {
+        const b = document.getElementById(id);
+        if (b) { b.disabled = !on; b.style.opacity = on ? '' : '0.45'; b.style.cursor = on ? 'pointer' : 'not-allowed'; }
+      });
+    }
+    function _showSpinner() {
+      document.getElementById('wa-spinner').style.display = '';
+      document.getElementById('qrContainer').style.display = 'none';
+    }
+    function _showQR(url) {
+      document.getElementById('wa-spinner').style.display = 'none';
+      document.getElementById('qrImage').src = url;
+      document.getElementById('qrContainer').style.display = '';
+    }
+
+    function _showError(msg) {
+      document.getElementById('wa-spinner').style.display = 'none';
+      document.getElementById('qrContainer').style.display = 'none';
+      let el = document.getElementById('wa-error');
+      if (!el) {
+        el = document.createElement('p');
+        el.id = 'wa-error';
+        el.style.cssText = 'margin-top:12px;color:#991b1b;font-weight:600;';
+        document.getElementById('statusBadge').insertAdjacentElement('afterend', el);
+      }
+      el.textContent = msg;
+    }
+
+    function _startPolling() {
+      if (_polling) return;
+      _polling = true;
+      const timer = setInterval(async () => {
         try {
-          const res = await fetch('/admin/whatsapp/status');
+          const res  = await fetch('/admin/whatsapp/status');
           const data = await res.json();
-
-          // Se lo stato è cambiato, ricarica la pagina per mostrare la UI aggiornata
-          if (data.status !== currentStatus) {
+          if (data.status === 'READY') {
+            clearInterval(timer);
             location.reload();
-          } else if (data.qrDataURL) {
-            const img = document.getElementById('qrImage');
-            if (img && img.src !== data.qrDataURL) img.src = data.qrDataURL;
+          } else if (data.status === 'QR_PENDING' && data.qrDataURL) {
+            _showQR(data.qrDataURL);
+            _setButtonsEnabled(true);
+          } else if (data.status === 'DISCONNECTED') {
+            clearInterval(timer);
+            _polling = false;
+            _showError('❌ Inizializzazione fallita — client disconnesso. Riprova con i pulsanti qui sotto.');
+            _setButtonsEnabled(true);
           }
+          // INITIALIZING: spinner già visibile, niente da fare
         } catch (_) {}
-      }, 4000);
+      }, 2000);
+    }
+
+    async function waAction(url, requireConfirm) {
+      if (requireConfirm && !confirm('Eliminare la sessione salvata e generare un nuovo QR?')) return;
+      _setButtonsEnabled(false);
+      _showSpinner();
+      try { await fetch(url, { method: 'POST' }); } catch (_) {}
+      _startPolling();
+    }
+
+    // Avvia polling automatico se la pagina carica già in stato non-READY
+    (function initPoll() {
+      const s = '<%= status %>';
+      if (s === 'READY') return;
+      if (s === 'INITIALIZING') { _startPolling(); return; }
+      // QR_PENDING o DISCONNECTED: polling leggero per aggiornare QR o rileva READY
+      _startPolling();
     })();
   </script>
 </body>
