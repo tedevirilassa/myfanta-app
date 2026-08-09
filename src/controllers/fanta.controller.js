@@ -395,8 +395,8 @@ async function showListaGiocatori(req, res) {
     });
 
     // Nomination data for this user
-    const { astaGiorno, oraChiusura, maxPerAsta } = await parametriService.getCalendarioNomination();
-    const nextMonday = getNextAstaDay(new Date(), astaGiorno);
+    const { astaGiorno, oraChiusura, maxPerAsta, dateOverride } = await parametriService.getCalendarioNomination();
+    const nextMonday = getNextAstaDay(new Date(), astaGiorno, dateOverride);
     const windowOpen = isNominationWindowOpen(new Date(), astaGiorno, oraChiusura);
     const mieNominations = req.user.fantaTeam
       ? await prisma.nomination.findMany({

@@ -175,10 +175,12 @@ async function getCalendarioNomination() {
   const g = parseInt(p.nomination_asta_giorno,  10);
   const o = parseInt(p.nomination_ora_chiusura, 10);
   const m = parseInt(p.nomination_max_per_asta, 10);
+  const dateOverride = p.nomination_date_override || null;
   return {
     astaGiorno:  (Number.isFinite(g) && g >= 0 && g <= 6)  ? g : _NOM_DEFAULTS.astaGiorno,
     oraChiusura: (Number.isFinite(o) && o >= 0 && o <= 23) ? o : _NOM_DEFAULTS.oraChiusura,
     maxPerAsta:  (Number.isFinite(m) && m >= 1)             ? m : _NOM_DEFAULTS.maxPerAsta,
+    dateOverride,
   };
 }
 

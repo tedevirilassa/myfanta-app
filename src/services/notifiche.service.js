@@ -140,11 +140,11 @@ async function getNotifiche(user) {
 
   // 5. Nominations: notifica solo se la finestra è aperta e l'utente ha ancora slot disponibili
   tasks.push((async () => {
-    const { astaGiorno, oraChiusura, maxPerAsta } = cal;
+    const { astaGiorno, oraChiusura, maxPerAsta, dateOverride: _calDO } = cal;
     if (!isNominationWindowOpen(oggi, astaGiorno, oraChiusura)) {
       return { key: 'nominations', label: 'Nomination', count: 0, href: '/fanta/nominations' };
     }
-    const nextAsta = getNextAstaDay(oggi, astaGiorno);
+    const nextAsta = getNextAstaDay(oggi, astaGiorno, _calDO);
     const usate = await prisma.nomination.count({
       where: { userId, auctionDate: nextAsta, status: 'PENDING' },
     });
@@ -299,7 +299,7 @@ async function getNotifiche(user) {
 
     // 10. Nomination degli altri per l'asta corrente (finestra nomination aperta o chiusa-offerte)
     tasks.push((async () => {
-      const nextAsta = getNextAstaDay(oggi, astaGiorno);
+      const nextAsta = getNextAstaDay(oggi, astaGiorno, cal.dateOverride);
       const totaleNom = await prisma.nomination.count({
         where: { auctionDate: nextAsta, status: { not: 'CANCELLED' }, NOT: { userId } },
       });
