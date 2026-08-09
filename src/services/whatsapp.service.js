@@ -7,6 +7,7 @@ const { Client, LocalAuth } = require('whatsapp-web.js');
 const QRCode = require('qrcode');
 const fs    = require('fs');
 const path  = require('path');
+const { execSync } = require('child_process');
 
 // Stato condiviso accessibile via getStatus()
 const _state = {
@@ -100,6 +101,7 @@ async function _loadFromDB() {
       const now = Date.now();
       const loaded = JSON.parse(qRow.valore);
       const fresh = loaded.filter(m => now - m.enqueuedAt <= QUEUE_TTL_MS).slice(0, QUEUE_MAX);
+      _queue.length = 0; // evita duplicati in caso di reinit
       _queue.push(...fresh);
       if (fresh.length) {
         console.log(`[whatsapp] coda ripristinata dal DB (${fresh.length} messaggi in attesa)`);
@@ -128,6 +130,11 @@ function getQueue() {
 function _enqueue(message, tipo) {
   if (_queue.length >= QUEUE_MAX) {
     console.warn('[whatsapp] queue piena — messaggio scartato:', tipo);
+    return;
+  }
+  // ignora duplicati esatti già in coda
+  if (_queue.some(m => m.message === message && m.tipo === tipo)) {
+    console.warn('[whatsapp] messaggio duplicato ignorato, tipo:', tipo);
     return;
   }
   _queue.push({ message, tipo, enqueuedAt: Date.now() });
@@ -213,16 +220,47 @@ async function initWhatsApp() {
   _startWatchdog();
 }
 
+/** Forza la chiusura del processo Chrome gestito da Puppeteer (zombie guard). */
+function _killBrowserProcess() {
+  // Tentativo 1: kill via PID Puppeteer (preciso)
+  try {
+    const pid = _client?.pupBrowser?.process()?.pid;
+    if (pid) {
+      if (process.platform === 'win32') {
+        execSync(`taskkill /F /PID ${pid} /T`, { stdio: 'ignore' });
+      } else {
+        process.kill(-pid, 'SIGKILL');
+      }
+      console.log(`[whatsapp] Chrome (PID ${pid}) terminato`);
+      return;
+    }
+  } catch (_) {}
+  // Tentativo 2: kill per cmdline contenente "whatsapp-session" (fallback zombie)
+  try {
+    if (process.platform === 'win32') {
+      execSync(
+        `wmic process where "name='chrome.exe' and commandline like '%whatsapp-session%'" call terminate`,
+        { stdio: 'ignore', shell: true }
+      );
+    } else {
+      execSync('pkill -9 -f "chrome.*whatsapp-session"', { stdio: 'ignore' });
+    }
+    console.log('[whatsapp] processi Chrome (whatsapp-session) terminati via fallback');
+  } catch (_) {}
+}
+
 /** Distrugge il client esistente e lo re-inizializza (mostra nuovo QR). */
 async function reinitWhatsApp() {
   _state.status = 'INITIALIZING';
   _state.qrDataURL = null;
   _state.phone = null;
-  // Mantieni la coda: i messaggi fresh verranno inviati al reconnect
   if (_client) {
+    _killBrowserProcess();
     try { await _client.destroy(); } catch (_) {}
     _client = null;
   }
+  // lascia il tempo al processo di rilasciare i lock sui file
+  await new Promise(r => setTimeout(r, 1500));
   await initWhatsApp();
 }
 
@@ -233,9 +271,11 @@ async function resetSession() {
   _state.qrDataURL = null;
   _state.phone = null;
   if (_client) {
+    _killBrowserProcess();
     try { await _client.destroy(); } catch (_) {}
     _client = null;
   }
+  await new Promise(r => setTimeout(r, 2000));
   if (fs.existsSync(sessionDir)) {
     fs.rmSync(sessionDir, { recursive: true, force: true });
     console.log('[whatsapp] Cartella sessione eliminata:', sessionDir);
