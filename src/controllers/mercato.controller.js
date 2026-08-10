@@ -194,7 +194,7 @@ async function showInbox(req, res) {
     fantaTeamRicevente: { select: { id: true, nome: true, user: { select: { nickname: true } } } },
   };
 
-  const [ricevute, inviate] = await Promise.all([
+  const [ricevute, inviate, cedibiliRaw] = await Promise.all([
     prisma.trattativaMercato.findMany({
       where:   { fantaTeamRiceventeId: myTeam.id },
       include,
@@ -205,12 +205,32 @@ async function showInbox(req, res) {
       include,
       orderBy: { createdAt: "desc" },
     }),
+    prisma.rosaGiocatore.findMany({
+      where: { cedibile: true, fantaTeamId: { not: myTeam.id } },
+      include: {
+        giocatore: { include: { quotazioni: { orderBy: { createdAt: 'desc' }, take: 1 } } },
+        fantaTeam: { include: { user: { select: { nickname: true, email: true } } } },
+      },
+      orderBy: { fantaTeam: { nome: 'asc' } },
+    }),
   ]);
+
+  const cedibili = cedibiliRaw.map(r => ({
+    teamId:      r.fantaTeamId,
+    teamNome:    r.fantaTeam.nome,
+    presidente:  r.fantaTeam.user?.nickname || r.fantaTeam.user?.email?.split('@')[0] || '—',
+    giocatoreId: r.giocatoreId,
+    nome:        r.giocatore.nome,
+    ruolo:       r.giocatore.ruolo,
+    squadra:     r.giocatore.squadra,
+    valore:      r.giocatore.quotazioni[0]?.valore ? Number(r.giocatore.quotazioni[0].valore) : null,
+  }));
 
   res.render("mercato/inbox", {
     currentUser: req.user,
     ricevute,
     inviate,
+    cedibili,
     trattativaId: req.query.trattativaId ? parseInt(req.query.trattativaId, 10) : null,
     error:   req.query.error   ? decodeURIComponent(req.query.error) : null,
     success: req.query.success ? decodeURIComponent(req.query.success) : null,

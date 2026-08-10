@@ -2133,20 +2133,40 @@ async function toggleCedibile(req, res) {
   const myTeam = req.user.fantaTeam;
   if (!myTeam) return res.status(403).json({ error: 'Nessun team.' });
 
-  const rosaGiocatoreId = parseInt(req.body.rosaGiocatoreId, 10);
-  if (isNaN(rosaGiocatoreId)) return res.status(400).json({ error: 'ID non valido.' });
+  const rosaGiocatoreId = parseInt(req.body.rosaGiocatoreId, 10) || null;
+  const giocatoreId     = parseInt(req.body.giocatoreId, 10)     || null;
 
-  const rosaEntry = await prisma.rosaGiocatore.findFirst({
-    where: { id: rosaGiocatoreId, fantaTeamId: myTeam.id },
-    include: {
-      giocatore: { select: { nome: true, ruolo: true, squadra: true, valore: true } },
-      fantaTeam: { select: { nome: true } },
-    },
-  });
+  if (!rosaGiocatoreId && !giocatoreId) return res.status(400).json({ error: 'ID non valido.' });
+
+  let rosaEntry;
+  if (rosaGiocatoreId) {
+    rosaEntry = await prisma.rosaGiocatore.findFirst({
+      where: { id: rosaGiocatoreId, fantaTeamId: myTeam.id },
+      include: {
+        giocatore: { select: { nome: true, ruolo: true, squadra: true, valore: true } },
+        fantaTeam: { select: { nome: true } },
+      },
+    });
+  } else {
+    // Crea la riga RosaGiocatore se mancante (giocatore con contratto ma non in rosa_giocatori)
+    const now        = new Date();
+    const meseInizio = 7;
+    const annoInizio = now.getMonth() + 1 >= meseInizio ? now.getFullYear() : now.getFullYear() - 1;
+    const stagione   = `${annoInizio}-${annoInizio + 1}`;
+    rosaEntry = await prisma.rosaGiocatore.upsert({
+      where:  { fantaTeamId_giocatoreId: { fantaTeamId: myTeam.id, giocatoreId } },
+      create: { fantaTeamId: myTeam.id, giocatoreId, categoria: 'InRosa', stagione },
+      update: {},
+      include: {
+        giocatore: { select: { nome: true, ruolo: true, squadra: true, valore: true } },
+        fantaTeam: { select: { nome: true } },
+      },
+    });
+  }
   if (!rosaEntry) return res.status(404).json({ error: 'Giocatore non trovato in rosa.' });
 
   const nuovoCedibile = !rosaEntry.cedibile;
-  await prisma.rosaGiocatore.update({ where: { id: rosaGiocatoreId }, data: { cedibile: nuovoCedibile } });
+  await prisma.rosaGiocatore.update({ where: { id: rosaEntry.id }, data: { cedibile: nuovoCedibile } });
 
   if (nuovoCedibile) {
     const presidente = req.user.nickname || req.user.email.split('@')[0];
