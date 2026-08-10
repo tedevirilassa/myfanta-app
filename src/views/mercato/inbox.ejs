@@ -61,6 +61,46 @@
     <% if (error)   { %><div class="alert alert-error">❌ <%= error %></div><% } %>
     <% if (success) { %><div class="alert alert-success">✅ <%= success %></div><% } %>
 
+    <% const _cedibili = typeof cedibili !== 'undefined' ? cedibili : []; %>
+    <% if (_cedibili.length > 0) { %>
+    <div style="background:#fff;border:1.5px solid #fde68a;border-left:4px solid #f59e0b;border-radius:10px;padding:16px 20px;margin-bottom:20px;">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
+        <h3 style="margin:0;font-size:.95rem;color:#92400e;">🏷️ Giocatori in Vendita (<%= _cedibili.length %>)</h3>
+      </div>
+      <table style="width:100%;border-collapse:collapse;font-size:.84rem;">
+        <thead>
+          <tr style="background:#fef3c7;">
+            <th style="padding:7px 10px;text-align:left;color:#92400e;font-size:.75rem;">R</th>
+            <th style="padding:7px 10px;text-align:left;color:#92400e;font-size:.75rem;">Giocatore</th>
+            <th style="padding:7px 10px;text-align:left;color:#92400e;font-size:.75rem;">Squadra</th>
+            <th style="padding:7px 10px;text-align:left;color:#92400e;font-size:.75rem;">Valore TM</th>
+            <th style="padding:7px 10px;text-align:left;color:#92400e;font-size:.75rem;">Team</th>
+            <th style="padding:7px 10px;"></th>
+          </tr>
+        </thead>
+        <tbody>
+          <% _cedibili.forEach(c => { %>
+          <tr style="border-bottom:1px solid #fde68a;">
+            <td style="padding:7px 10px;">
+              <span style="display:inline-block;width:20px;height:20px;line-height:20px;text-align:center;border-radius:50%;font-weight:800;font-size:.65rem;color:#fff;background:<%= c.ruolo==='P'?'#64748b':c.ruolo==='D'?'#2563eb':c.ruolo==='C'?'#16a34a':'#dc2626' %>"><%= c.ruolo %></span>
+            </td>
+            <td style="padding:7px 10px;font-weight:700;"><%= c.nome %></td>
+            <td style="padding:7px 10px;color:#6b7280;"><%= c.squadra || '—' %></td>
+            <td style="padding:7px 10px;"><%= c.valore != null ? c.valore.toFixed(2) + ' M' : '—' %></td>
+            <td style="padding:7px 10px;"><%= c.teamNome %> <span style="color:#9ca3af;font-size:.76rem;">(<%= c.presidente %>)</span></td>
+            <td style="padding:7px 10px;text-align:right;">
+              <a href="/mercato/invia-offerta?teamId=<%= c.teamId %>"
+                 style="padding:4px 12px;background:#1d6fa4;color:#fff;border-radius:6px;font-size:.78rem;font-weight:700;text-decoration:none;">
+                Fai offerta →
+              </a>
+            </td>
+          </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+    <% } %>
+
     <div class="tabs-inline">
       <button class="tab-inline active" data-tab="ricevute">
         📥 Offerte Ricevute

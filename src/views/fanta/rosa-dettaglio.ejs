@@ -173,12 +173,10 @@
             <td><span class="badge-tipo badge-<%= g.tipo %>"><%= g.tipo %></span></td>
             <% if (isOwner) { %>
             <td style="text-align:center;">
-              <% if (g.rosaGiocatoreId) { %>
               <button class="btn-cedibile <%= g.cedibile ? 'attivo' : '' %>"
-                onclick="toggleCedibile(<%= g.rosaGiocatoreId %>, this)">
+                onclick="toggleCedibile(<%= g.rosaGiocatoreId || 0 %>, <%= g.id %>, this)">
                 🏷️ Cedibile
               </button>
-              <% } %>
             </td>
             <% } %>
           </tr>
@@ -201,12 +199,10 @@
             <td><span class="badge-tipo badge-<%= g.tipo %>"><%= g.tipo %></span></td>
             <% if (isOwner) { %>
             <td style="text-align:center;">
-              <% if (g.rosaGiocatoreId) { %>
               <button class="btn-cedibile <%= g.cedibile ? 'attivo' : '' %>"
-                onclick="toggleCedibile(<%= g.rosaGiocatoreId %>, this)">
+                onclick="toggleCedibile(<%= g.rosaGiocatoreId || 0 %>, <%= g.id %>, this)">
                 🏷️ Cedibile
               </button>
-              <% } %>
             </td>
             <% } %>
           </tr>
@@ -229,12 +225,10 @@
             <td><span class="badge-tipo badge-<%= g.tipo %>"><%= g.tipo %></span></td>
             <% if (isOwner) { %>
             <td style="text-align:center;">
-              <% if (g.rosaGiocatoreId) { %>
               <button class="btn-cedibile <%= g.cedibile ? 'attivo' : '' %>"
-                onclick="toggleCedibile(<%= g.rosaGiocatoreId %>, this)">
+                onclick="toggleCedibile(<%= g.rosaGiocatoreId || 0 %>, <%= g.id %>, this)">
                 🏷️ Cedibile
               </button>
-              <% } %>
             </td>
             <% } %>
           </tr>
@@ -246,13 +240,14 @@
   </div>
 
   <script>
-    async function toggleCedibile(rosaGiocatoreId, btn) {
+    async function toggleCedibile(rosaGiocatoreId, giocatoreId, btn) {
       btn.disabled = true;
       try {
+        const body = rosaGiocatoreId ? { rosaGiocatoreId } : { giocatoreId };
         const res  = await fetch('/fanta/rose/cedibile/toggle', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ rosaGiocatoreId }),
+          body: JSON.stringify(body),
         });
         const data = await res.json();
         if (data.ok) {
