@@ -610,7 +610,7 @@
             %>
             <div style="margin-bottom:26px;">
               <div class="auction-header">
-                🗓 Asta lunedì <%= _fmtMon(_gNoms[0].auctionDate) %>
+                🗓 Asta <%= _fmtMon(_gNoms[0].auctionDate) %>
                 <% if (_isNext) { %><span class="auction-badge">prossima</span><% } %>
                 <span style="color:#fff;font-weight:600;text-transform:none;font-size:.72rem;">
                   (<%= _gNoms.length %> nomination, <%= Object.keys(_byPres).length %> presidenti)
