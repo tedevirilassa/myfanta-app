@@ -187,13 +187,20 @@ module.exports = { sendEmailToUser, sendEmailTo, sendNotifEmail, sendNotifEmailT
  * Come sendEmailToUser, ma rispetta la preferenza notifEmail dell'utente.
  * Restituisce { ok: false, skipped: true } se l'utente ha disattivato le email.
  */
-async function sendNotifEmail(userId, subject, htmlContent) {
+async function sendNotifEmail(userId, subject, htmlContent, tipo = null) {
   const pref = await prisma.user.findUnique({
     where:  { id: userId },
     select: { notifEmail: true, email: true, nickname: true },
   });
   if (!pref) return { ok: false, error: 'utente non trovato' };
-  if (pref.notifEmail === false) return { ok: false, skipped: true };
+
+  if (tipo) {
+    const { getCanale } = require('./notifica-preferenze.service');
+    const canale = await getCanale(userId, tipo);
+    if (canale === 'banner' || canale === 'niente') return { ok: false, skipped: true };
+  } else {
+    if (pref.notifEmail === false) return { ok: false, skipped: true };
+  }
   const html = wrapLayout(htmlContent, pref.nickname || null);
   try {
     if (!process.env.SMTP_USER || !process.env.SMTP_PASS) return { ok: false, error: 'SMTP non configurato' };

@@ -30,6 +30,7 @@ model User {
   proposteContrattoAsta    PropostaContrattoAsta[]
   proposteRiscatto         PropostaRiscatto[]
   notificheBanner          NotificaBanner[]
+  notificaPreferenze       NotificaPreferenza[]
 
   @@map("fantapresidenti")
 }
@@ -548,4 +549,16 @@ model NotificaBanner {
 
   @@index([userId, letta])
   @@map("notifiche_banner")
+}
+
+// Preferenze per tipo di notifica: banner | email | niente
+model NotificaPreferenza {
+  id      Int    @id @default(autoincrement())
+  userId  Int
+  tipo    String
+  canale  String @default("banner") // banner | email | niente
+  user    User   @relation(fields: [userId], references: [id])
+
+  @@unique([userId, tipo])
+  @@map("notifica_preferenze")
 }

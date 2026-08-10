@@ -535,12 +535,18 @@ async function getNotifiche(user) {
  * Crea una notifica banner persistente per un utente.
  * Rispetta la preferenza notifBanner dell'utente.
  */
-async function createNotificaBanner(userId, messaggio, href = '/fanta/movimenti') {
-  const user = await prisma.user.findUnique({
-    where:  { id: userId },
-    select: { notifBanner: true },
-  });
-  if (!user || user.notifBanner === false) return { ok: false, skipped: true };
+async function createNotificaBanner(userId, messaggio, href = '/fanta/movimenti', tipo = null) {
+  if (tipo) {
+    const { getCanale } = require('./notifica-preferenze.service');
+    const canale = await getCanale(userId, tipo);
+    if (canale === 'email' || canale === 'niente') return { ok: false, skipped: true };
+  } else {
+    const user = await prisma.user.findUnique({
+      where:  { id: userId },
+      select: { notifBanner: true },
+    });
+    if (!user || user.notifBanner === false) return { ok: false, skipped: true };
+  }
   await prisma.notificaBanner.create({ data: { userId, messaggio, href } });
   return { ok: true };
 }

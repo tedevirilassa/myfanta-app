@@ -214,8 +214,8 @@ async function notifyMovimento(movimentoId) {
     const { subject, testoBanner, testoHtml, href } = describeMovimento(mov);
 
     await Promise.allSettled([
-      createNotificaBanner(team.user.id, testoBanner, href),
-      sendNotifEmail(team.user.id, subject, testoHtml),
+      createNotificaBanner(team.user.id, testoBanner, href, 'rosa_movimenti'),
+      sendNotifEmail(team.user.id, subject, testoHtml, 'rosa_movimenti'),
     ]);
     return { ok: true };
   } catch (err) {
@@ -253,7 +253,7 @@ async function notifyMovimenti(ids) {
       if (!team || !team.user) continue;
       const { testoBanner, href } = describeMovimento(m);
       try {
-        await createNotificaBanner(team.user.id, testoBanner, href);
+        await createNotificaBanner(team.user.id, testoBanner, href, 'rosa_movimenti');
       } catch (err) {
         console.error(`[notifiche-movimento] banner mov ${m.id}: ${err.message}`);
       }
@@ -276,7 +276,7 @@ async function notifyMovimenti(ids) {
       const desc = describeGruppoEmail(g.causale, g.movs);
       if (!desc) continue;
       try {
-        await sendNotifEmail(g.userId, desc.subject, desc.testoHtml);
+        await sendNotifEmail(g.userId, desc.subject, desc.testoHtml, 'rosa_movimenti');
       } catch (err) {
         console.error(`[notifiche-movimento] email gruppo userId=${g.userId} causale=${g.causale}: ${err.message}`);
       }

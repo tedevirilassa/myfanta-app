@@ -485,7 +485,8 @@ async function creaOfferta(req, res) {
 <div style="text-align: center; margin: 20px 0;">
     <a href="${linkTrattativa}" style="background-color: #28a745; color: white; padding: 12px 20px; text-decoration: none; border-radius: 5px; font-weight: bold; display: inline-block;">Visualizza e Rispondi all'Offerta</a>
 </div>
-<p style="font-size: 11px; color: #666;">Se il pulsante non funziona, copia e incolla questo link nel tuo browser: ${linkTrattativa}</p>`
+<p style="font-size: 11px; color: #666;">Se il pulsante non funziona, copia e incolla questo link nel tuo browser: ${linkTrattativa}</p>`,
+      'mercato_offerta_ricevuta'
     );
   }
 
@@ -797,7 +798,8 @@ async function _eseguiTransferimento(trattativa, anniContratto, categoria, userI
         `<p>Il trasferimento di <strong>${nomGiocatore}</strong> al team
          <strong>${trattativa.fantaTeamMittente.nome}</strong> per
          <strong>${importo.toFixed(2)} M</strong> è stato completato.</p>
-         <p>I crediti sono stati accreditati sulla tua situazione finanziaria.</p>`
+         <p>I crediti sono stati accreditati sulla tua situazione finanziaria.</p>`,
+        'mercato_completato'
       );
     }
   } else {
@@ -811,7 +813,8 @@ async function _eseguiTransferimento(trattativa, anniContratto, categoria, userI
          <strong>${trattativa.fantaTeamMittente.nome}</strong> per
          <strong>${importo.toFixed(2)} M</strong> è stato registrato con
          decorrenza <strong>${dataDecorrenza}</strong>.</p>
-         <p>Il giocatore resterà nella rosa attuale e i crediti non saranno movimentati fino al raggiungimento della data di decorrenza.</p>`
+         <p>Il giocatore resterà nella rosa attuale e i crediti non saranno movimentati fino al raggiungimento della data di decorrenza.</p>`,
+        'mercato_completato'
       );
     }
   }
@@ -890,7 +893,8 @@ async function rispondiOfferta(req, res) {
         `Offerta rifiutata ❌ per ${trattativa.giocatore.nome}`,
         `<p>La tua offerta di <strong>${Number(trattativa.importoOfferta).toFixed(2)} M</strong>
          per <strong>${trattativa.giocatore.nome}</strong> è stata <strong>rifiutata ❌</strong>.</p>
-         ${motivoRifiuto ? `<p>Motivazione: ${motivoRifiuto}</p>` : ""}`
+         ${motivoRifiuto ? `<p>Motivazione: ${motivoRifiuto}</p>` : ""}`,
+        'mercato_risposta'
       );
     }
     await logAction({
@@ -929,7 +933,8 @@ async function rispondiOfferta(req, res) {
         `Offerta accettata ✅ per ${trattativa.giocatore.nome}`,
         `<p>La tua offerta di <strong>${Number(trattativa.importoOfferta).toFixed(2)} M</strong>
          per <strong>${trattativa.giocatore.nome}</strong> è stata <strong>accettata ✅</strong>.</p>
-         <p>Puoi ora procedere alla <a href="/mercato/inbox">finalizzazione del trasferimento</a>.</p>`
+         <p>Puoi ora procedere alla <a href="/mercato/inbox">finalizzazione del trasferimento</a>.</p>`,
+        'mercato_risposta'
       );
     }
     await logAction({
