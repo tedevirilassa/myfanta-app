@@ -38,7 +38,11 @@
       "Bash(node -c src/services/log.service.js)",
       "Bash(node -c src/controllers/fine-stagione.controller.js)",
       "Bash(node scripts/_check-classifica-live.js)",
-      "Bash(node -e 'require\\('\\\\''dotenv'\\\\''\\).config\\(\\); const p=require\\('\\\\''./src/lib/prisma'\\\\''\\); \\(async\\(\\)=>{const sfs=await p.situazioneFinanziaria.findMany\\({where:{stagione:'\\\\''2025-2026'\\\\''},orderBy:{nomePresidente:'\\\\''asc'\\\\''}}\\); for\\(const s of sfs\\)console.log\\(s.nomePresidente.padEnd\\(12\\),'\\\\''crediti='\\\\''+Number\\(s.crediti\\),'\\\\''valoreRose\\(stored\\)='\\\\''+Number\\(s.valoreRose\\),'\\\\''stipendi\\(stored\\)='\\\\''+Number\\(s.stipendi\\)\\); await p.$disconnect\\(\\);}\\)\\(\\)')"
+      "Bash(node -e 'require\\('\\\\''dotenv'\\\\''\\).config\\(\\); const p=require\\('\\\\''./src/lib/prisma'\\\\''\\); \\(async\\(\\)=>{const sfs=await p.situazioneFinanziaria.findMany\\({where:{stagione:'\\\\''2025-2026'\\\\''},orderBy:{nomePresidente:'\\\\''asc'\\\\''}}\\); for\\(const s of sfs\\)console.log\\(s.nomePresidente.padEnd\\(12\\),'\\\\''crediti='\\\\''+Number\\(s.crediti\\),'\\\\''valoreRose\\(stored\\)='\\\\''+Number\\(s.valoreRose\\),'\\\\''stipendi\\(stored\\)='\\\\''+Number\\(s.stipendi\\)\\); await p.$disconnect\\(\\);}\\)\\(\\)')",
+      "Bash(mkdir \"c:\\\\Users\\\\fantauser\\\\fantaprod\\\\prisma\\\\migrations\\\\20260810000000_add_notifica_preferenze\")"
+    ],
+    "additionalDirectories": [
+      "c:\\Users\\fantauser\\fantaprod\\prisma\\migrations"
     ]
   }
 }
