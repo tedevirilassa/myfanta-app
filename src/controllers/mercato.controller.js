@@ -475,7 +475,8 @@ async function creaOfferta(req, res) {
       `<p>Il FantaTeam <strong>${trattativa.fantaTeamMittente.nome}</strong> ha appena inviato una proposta ufficiale per l'acquisto di <strong>${trattativa.giocatore.nome}</strong>.</p>
 <ul>
     <li><strong>Offerta sul piatto:</strong> ${importoOfferta.toFixed(2)} crediti</li>
-    <li><strong>Tipo Contratto:</strong> ${tipoContratto}${clausola ? ` (${clausola})` : ' (Nessuna)'}</li>
+    <li><strong>Tipo Contratto:</strong> ${tipoContratto}</li>
+    ${clausola ? `<li><strong>Clausola:</strong> ${{ DirittoRicompra: 'Diritto di Ricompra', ObbligoRicompra: 'Obbligo di Ricompra', DirittoRiscatto: 'Diritto di Riscatto', ObbligoRiscatto: 'Obbligo di Riscatto' }[clausola] || clausola}${importoClausola != null ? ` — <strong>${importoClausola.toFixed(2)} M</strong>` : ''}</li>` : ''}
     <li><strong>Data Decorrenza:</strong> ${dataDecorrenza}</li>
     <li><strong>Durata contratto proposta:</strong> ${anniContrattoProposti} anni</li>
     <li><strong>Categoria in rosa proposta:</strong> ${categoriaProposta}</li>
@@ -510,8 +511,17 @@ async function creaOfferta(req, res) {
     adminId: req.user.id,
   });
 
+  const _msgsOfferta = [
+    `🤫 NOTIZIA BOMBA! Una proposta di mercato è appena atterrata sul tavolo... qualcuno vuole comprare qualcuno! Chi sarà? 👀🔥`,
+    `📨 OFFERTA IN ARRIVO! Qualcuno ha appena mosso le acque del mercato... una proposta ufficiale è sul tavolo! 🔎`,
+    `👀 SI MUOVE QUALCOSA! Un presidente ha appena recapitato una busta... dentro c'è un'offerta di mercato! 💼`,
+    `🕵️ INDISCREZIONE DI MERCATO! Fonti vicine alla lega parlano di una trattativa in corso. I diretti interessati sono al corrente. Restate sintonizzati! 📡`,
+    `💣 BOMBA! Il mercato non dorme mai: una nuova offerta è appena entrata in gioco. Qualcuno sta per perdere (o guadagnare) un pezzo della propria rosa! 😏`,
+    `🔔 DING DING! Suona la campana del mercato! Una proposta formale è stata recapitata. Il destinatario ha 48 ore per rispondere... ⏱️`,
+    `🤐 Non possiamo dirvi chi, non possiamo dirvi quanto... ma una proposta di mercato è appena partita. Bocche cucite! 🤫`,
+  ];
   require('../services/whatsapp.service')
-    .sendToGroup(`🤫 NOTIZIA BOMBA! Una proposta di mercato è appena atterrata sul tavolo... qualcuno vuole comprare qualcuno! Chi sarà? 👀🔥`, 'offerta_mercato')
+    .sendToGroup(_msgsOfferta[Math.floor(Math.random() * _msgsOfferta.length)], 'offerta_mercato')
     .catch(() => {});
 
   return res.status(201).json({ ok: true, trattativaId: trattativa.id, categoriaAssegnata: categoriaProposta });
@@ -685,6 +695,7 @@ async function _eseguiTransferimento(trattativa, anniContratto, categoria, userI
         data: {
           tipo:              trattativa.tipoContratto || "Acquisto",
           clausola:          trattativa.clausola || null,
+          importoClausola:   trattativa.importoClausola ?? null,
           dataStipula,
           durataContratto:   anniContratto,
           dataFine,
@@ -737,6 +748,7 @@ async function _eseguiTransferimento(trattativa, anniContratto, categoria, userI
         data: {
           tipo:              trattativa.tipoContratto || "Acquisto",
           clausola:          trattativa.clausola || null,
+          importoClausola:   trattativa.importoClausola ?? null,
           dataStipula,
           durataContratto:   anniContratto,
           dataFine,
@@ -819,9 +831,29 @@ async function _eseguiTransferimento(trattativa, anniContratto, categoria, userI
     }
   }
 
-  const _msgWa = immediato
-    ? `� UFFICIALE! *${nomGiocatore}* lascia *${trattativa.fantaTeamRicevente.nome}* e veste la maglia di *${trattativa.fantaTeamMittente.nome}* per ${importo.toFixed(2)} M! 🔥`
-    : `📅 AFFARE FATTO (con effetto futuro)! *${nomGiocatore}* → *${trattativa.fantaTeamMittente.nome}* per ${importo.toFixed(2)} M, decorrenza ${dataDecorrenza}. Segnate il calendario! 🗓️`;
+  const _venditore  = trattativa.fantaTeamRicevente.nome;
+  const _acquirente = trattativa.fantaTeamMittente.nome;
+  const _importoStr = importo.toFixed(2);
+  const _msgsImmediati = [
+    `🚨 UFFICIALE! *${nomGiocatore}* lascia *${_venditore}* e veste la maglia di *${_acquirente}* per ${_importoStr} M! 🔥`,
+    `💥 BOMBA DI MERCATO! *${nomGiocatore}* è un nuovo giocatore di *${_acquirente}*! *${_venditore}* incassa ${_importoStr} M. Colpo fatto! 💰`,
+    `✍️ FIRMATO! *${nomGiocatore}* ha messo la firma con *${_acquirente}*. *${_venditore}* saluta e ringrazia per ${_importoStr} M. 🖊️`,
+    `🤝 AFFARE CHIUSO! *${_acquirente}* mette le mani su *${nomGiocatore}*: ${_importoStr} M e giocatore preso! *${_venditore}* sorride. 💸`,
+    `📰 BREAKING NEWS — *${nomGiocatore}* dice addio a *${_venditore}* e abbraccia *${_acquirente}* per ${_importoStr} M! 🤩`,
+    `🔔 UFFICIALE: *${nomGiocatore}* si trasferisce da *${_venditore}* a *${_acquirente}* per ${_importoStr} M. Benvenuto! 👋`,
+    `🚀 COLPO DI MERCATO! *${_acquirente}* vola su *${nomGiocatore}* e lo strappa a *${_venditore}* per ${_importoStr} M! 💨`,
+  ];
+  const _msgsSchedati = [
+    `📅 AFFARE FATTO (con effetto futuro)! *${nomGiocatore}* → *${_acquirente}* per ${_importoStr} M, decorrenza ${dataDecorrenza}. Segnate il calendario! 🗓️`,
+    `🗓️ OPERAZIONE PROGRAMMATA! *${nomGiocatore}* lascia *${_venditore}* e approda a *${_acquirente}* per ${_importoStr} M a partire da ${dataDecorrenza}. ⏳`,
+    `📋 ACCORDO RAGGIUNTO! *${nomGiocatore}* da *${_venditore}* a *${_acquirente}* per ${_importoStr} M con decorrenza ${dataDecorrenza}. Il tempo farà il resto! ⌚`,
+  ];
+  const _clausolaLabel = { DirittoRicompra: 'Diritto di Ricompra', ObbligoRicompra: 'Obbligo di Ricompra', DirittoRiscatto: 'Diritto di Riscatto', ObbligoRiscatto: 'Obbligo di Riscatto' };
+  const _clausolaSuffix = trattativa.clausola
+    ? `\n📌 Con clausola di *${_clausolaLabel[trattativa.clausola] || trattativa.clausola}*${trattativa.importoClausola != null ? ` a *${Number(trattativa.importoClausola).toFixed(2)} M*` : ''}.`
+    : '';
+  const _pool  = immediato ? _msgsImmediati : _msgsSchedati;
+  const _msgWa = _pool[Math.floor(Math.random() * _pool.length)] + _clausolaSuffix;
   require('../services/whatsapp.service').sendToGroup(_msgWa, 'acquisto_p2p').catch(() => {});
 
   return { contrattoNuovoId: nuovoContratto?.id, differito: !immediato };

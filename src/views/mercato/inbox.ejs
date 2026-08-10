@@ -47,6 +47,13 @@
     .modal-actions { display:flex; gap:10px; margin-top:20px; justify-content:flex-end; }
 
     .empty-state { text-align:center; color:var(--gray-400); padding:40px 20px; font-size:.9rem; }
+
+    .cedibili-wrap { overflow-x:auto; -webkit-overflow-scrolling:touch; }
+    .cedibili-wrap table { min-width:520px; }
+    @media (max-width:520px) {
+      .col-sq { display:none; }
+      .cedibili-wrap table { min-width:380px; }
+    }
   </style>
 </head>
 <body>
@@ -67,12 +74,13 @@
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
         <h3 style="margin:0;font-size:.95rem;color:#92400e;">🏷️ Giocatori in Vendita (<%= _cedibili.length %>)</h3>
       </div>
+      <div class="cedibili-wrap">
       <table style="width:100%;border-collapse:collapse;font-size:.84rem;">
         <thead>
           <tr style="background:#fef3c7;">
             <th style="padding:7px 10px;text-align:left;color:#92400e;font-size:.75rem;">R</th>
             <th style="padding:7px 10px;text-align:left;color:#92400e;font-size:.75rem;">Giocatore</th>
-            <th style="padding:7px 10px;text-align:left;color:#92400e;font-size:.75rem;">Squadra</th>
+            <th class="col-sq" style="padding:7px 10px;text-align:left;color:#92400e;font-size:.75rem;">Squadra</th>
             <th style="padding:7px 10px;text-align:left;color:#92400e;font-size:.75rem;">Valore TM</th>
             <th style="padding:7px 10px;text-align:left;color:#92400e;font-size:.75rem;">Team</th>
             <th style="padding:7px 10px;"></th>
@@ -85,12 +93,12 @@
               <span style="display:inline-block;width:20px;height:20px;line-height:20px;text-align:center;border-radius:50%;font-weight:800;font-size:.65rem;color:#fff;background:<%= c.ruolo==='P'?'#64748b':c.ruolo==='D'?'#2563eb':c.ruolo==='C'?'#16a34a':'#dc2626' %>"><%= c.ruolo %></span>
             </td>
             <td style="padding:7px 10px;font-weight:700;"><%= c.nome %></td>
-            <td style="padding:7px 10px;color:#6b7280;"><%= c.squadra || '—' %></td>
+            <td class="col-sq" style="padding:7px 10px;color:#6b7280;"><%= c.squadra || '—' %></td>
             <td style="padding:7px 10px;"><%= c.valore != null ? c.valore.toFixed(2) + ' M' : '—' %></td>
             <td style="padding:7px 10px;"><%= c.teamNome %> <span style="color:#9ca3af;font-size:.76rem;">(<%= c.presidente %>)</span></td>
             <td style="padding:7px 10px;text-align:right;">
               <a href="/mercato/invia-offerta?teamId=<%= c.teamId %>"
-                 style="padding:4px 12px;background:#1d6fa4;color:#fff;border-radius:6px;font-size:.78rem;font-weight:700;text-decoration:none;">
+                 style="padding:4px 12px;background:#1d6fa4;color:#fff;border-radius:6px;font-size:.78rem;font-weight:700;text-decoration:none;white-space:nowrap;">
                 Fai offerta →
               </a>
             </td>
@@ -98,6 +106,7 @@
           <% }) %>
         </tbody>
       </table>
+      </div>
     </div>
     <% } %>
 
@@ -144,6 +153,12 @@
                 📋 Proposta contratto: <strong><%= t.anniContrattoProposti || '—' %> anni</strong> &middot; <strong><%= t.categoriaProposta || '—' %></strong>
               </span>
             <% } %>
+            <% if (t.clausola) { %>
+              <% const _clausolaLabel = { DirittoRicompra:'Diritto di Ricompra', ObbligoRicompra:'Obbligo di Ricompra', DirittoRiscatto:'Diritto di Riscatto', ObbligoRiscatto:'Obbligo di Riscatto' }[t.clausola] || t.clausola; %>
+              <br><span style="font-size:.78rem; color:#b45309; margin-top:4px; display:inline-block;">
+                📌 Clausola: <strong><%= _clausolaLabel %></strong><% if (t.importoClausola) { %> &middot; <strong><%= Number(t.importoClausola).toFixed(2) %> M</strong><% } %>
+              </span>
+            <% } %>
             <% if (t.motivoRifiuto) { %><br><em>Motivo rifiuto: <%= t.motivoRifiuto %></em><% } %>
           </div>
           <% if (t.stato === 'PENDING') { %>
@@ -182,6 +197,12 @@
             <% if (t.anniContrattoProposti || t.categoriaProposta) { %>
               <br><span style="font-size:.78rem; color:var(--green-dark); margin-top:4px; display:inline-block;">
                 📋 Proposta contratto: <strong><%= t.anniContrattoProposti || '—' %> anni</strong> &middot; <strong><%= t.categoriaProposta || '—' %></strong>
+              </span>
+            <% } %>
+            <% if (t.clausola) { %>
+              <% const _clausolaLabelInv = { DirittoRicompra:'Diritto di Ricompra', ObbligoRicompra:'Obbligo di Ricompra', DirittoRiscatto:'Diritto di Riscatto', ObbligoRiscatto:'Obbligo di Riscatto' }[t.clausola] || t.clausola; %>
+              <br><span style="font-size:.78rem; color:#b45309; margin-top:4px; display:inline-block;">
+                📌 Clausola: <strong><%= _clausolaLabelInv %></strong><% if (t.importoClausola) { %> &middot; <strong><%= Number(t.importoClausola).toFixed(2) %> M</strong><% } %>
               </span>
             <% } %>
             <% if (t.motivoRifiuto) { %><br><em>Motivo rifiuto: <%= t.motivoRifiuto %></em><% } %>

@@ -327,6 +327,7 @@
               data-fanta-team-id="<%= c.fantaTeamId %>"
               data-fanta-team-nome="<%= c.fantaTeam.nome %>"
               data-clausola="<%= c.clausola || '' %>"
+              data-importo-clausola="<%= c.importoClausola != null ? parseFloat(c.importoClausola).toFixed(2) : '' %>"
               data-data-stipula="<%= c.dataStipula %>"
               data-durata="<%= c.durataContratto %>"
               data-data-fine="<%= c.dataFine || '' %>"
@@ -407,6 +408,14 @@
               <option value="ObbligoRiscatto">Obbl. riscatto</option>
               <option value="ObbligoRicompra">Obbl. ricompra</option>
             </select>
+          </div>
+        </div>
+
+        <div class="d-form-row">
+          <div class="d-form-group">
+            <label for="d-importo-clausola">Importo clausola (M€)</label>
+            <input type="number" id="d-importo-clausola" name="importoClausola"
+                   min="0" step="0.01" placeholder="es. 18.00">
           </div>
         </div>
 
@@ -546,6 +555,7 @@
 
       setSelectVal('d-tipo',       d.tipo);
       setSelectVal('d-clausola',   d.clausola);
+      document.getElementById('d-importo-clausola').value = d.importoClausola || '';
       setSelectVal('d-durata',     d.durata);
       document.getElementById('d-provenienza').value = d.provenienza || '';
       document.getElementById('d-destinazione').value = d.destinazione || '';

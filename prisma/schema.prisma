@@ -121,6 +121,7 @@ model Contratto {
   id                Int                   @id @default(autoincrement())
   tipo              TipoContratto
   clausola          ClausolaContratto?
+  importoClausola   Decimal?              @db.Decimal(10, 2)
   dataStipula       DateTime
   durataContratto   Int
   dataFine          DateTime?
