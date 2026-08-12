@@ -1,0 +1,189 @@
+TODO — Gap tra Regolamento e funzionalità del sito
+Generato: 2026-08-12
+=======================================================
+
+LEGENDA: [MANCANTE] = non gestito dal sito
+         [PARZIALE]  = gestito ma incompleto o manuale
+         [OK]        = già coperto
+
+=======================================================
+SEZIONE: ISCRIZIONE E PREMI (Art. 1-3)
+=======================================================
+
+[MANCANTE] Art. 1 — Tracciamento pagamenti quote reali (60€ / 70€ per presidente)
+  → Aggiungere modulo/registro pagamenti quote annuali con stato "pagato/non pagato"
+    e data pagamento per ciascun presidente.
+
+[MANCANTE] Art. 2 — Sanzione per mancata presentazione formazione (3 volte → caparra ripartita)
+  → Il sito non traccia le formazioni (delegate a Fantamaster). Servirebbero:
+    a) un campo contatore "formazioni non presentate" per presidente
+    b) una logica automatica di redistribuzione caparra al raggiungimento di 3 assenze
+
+[PARZIALE] Art. 3 — Premi coppa di lega, Champions, Europa League, Supercoppa
+  → Il sistema premi gestisce solo i premi di campionato e classifica.
+    Aggiungere gestione automatica (o almeno tracciamento manuale) dei premi per:
+    - Coppa di Lega (1°: 50€, 2°: 15€)
+    - Champions League (vincitore: 50€)
+    - Europa League (vincitore: 30€)
+    - Supercoppa (vincitore: 20€)
+  → Il criterio di spareggio per parità punti (fantamedia) non è implementato nell'albo.
+
+=======================================================
+SEZIONE: STIPENDI, PREMI E BOTTEGHINO (Art. 5-13)
+=======================================================
+
+[PARZIALE] Art. 5 — Stipendio acquisti fuori mercato standard = 10% quotazione a luglio
+  → Verificare che per i trasferimenti COMPLETED_DEFERRED con dataDecorrenza > luglio
+    lo stipendio venga ricalcolato sulla quotazione aggiornata al momento dell'attivazione
+    e non sulla quotazione alla data dell'offerta.
+
+[PARZIALE] Art. 7 — Limite rinnovi = 2,5% della media tra rosa più ricca e più povera (quotazioni TM inizio giugno)
+  → Verificare che il calcolo del salary cap rinnovi usi la media (ricca+povera)/2 delle
+    rose TM di inizio giugno. Attualmente il parametro è fisso nel DB: renderlo dinamico
+    con calcolo automatico a inizio giugno.
+
+[MANCANTE] Art. 11 — Handicap 5 punti per le ultime 2 squadre in coppa di lega
+  → Non esiste la gestione della coppa di lega. Vedi Art. 40-42.
+
+[MANCANTE] Art. 12 — Botteghino coppa di lega: 1M per ogni partita di coppa in casa
+  → Nessun sistema di botteghino per la coppa. Serve tracciamento partite e
+    accredito automatico o manuale di 1M per partita casalinga di coppa.
+
+[MANCANTE] Art. 13 — Botteghino campionato: 2M per ogni giornata di campionato in casa
+  → Il botteghino non è gestito automaticamente. Attualmente gli eventuali accrediti
+    passano per aggiustamenti manuali. Implementare:
+    a) importazione calendario Fantamaster con designazione casa/trasferta
+    b) accredito automatico 2M a ogni giornata per la squadra di casa
+
+=======================================================
+SEZIONE: ROSE, U21 E INFORTUNI (Art. 14-19)
+=======================================================
+
+[PARZIALE] Art. 16-17 — Verifica età U21 a fine stagione (scatto 22 anni)
+  → Il sito ha gli slot U21 ma non esegue automaticamente la verifica delle date
+    di nascita dei giocatori U21 a fine stagione. Implementare:
+    a) job a fine stagione che identifica giocatori U21 che hanno compiuto 22 anni
+    b) notifica automatica al presidente con scadenza per regolarizzare lo slot
+
+[MANCANTE] Art. 18 — Gestione infortuni ≥ 3 mesi (sostituzione con fuori rosa o prestito)
+  → Il sito non traccia la durata degli infortuni. Aggiungere:
+    a) campo "infortunato_fino_a" sul giocatore (o sulla RosaGiocatore)
+    b) flag che sblocca la sostituzione con fuori rosa o l'accettazione di un prestito
+       anche a mercato chiuso, limitatamente allo stesso ruolo
+    c) link/riferimento ai siti ufficiali (Fantacalcio.it, Pianetafanta.it) nella UI
+
+[MANCANTE] Art. 19 — Giocatore in prestito ceduto all'estero: rimborso quotazione + restituzione metà prestito
+  → Non esiste logica automatica. Quando un giocatore passa all'estero (availability
+    cambia o active=false), il sistema dovrebbe:
+    a) rimborsare la quotazione al presidente titolare del cartellino
+    b) notificare il presidente che aveva il giocatore in prestito di restituire metà
+       dell'importo del prestito oneroso
+
+=======================================================
+SEZIONE: MERCATO (Art. 20-39)
+=======================================================
+
+[MANCANTE] Art. 24 — Scadenza 36h prima della 1a giornata per dichiarare in rosa / fuori rosa
+  → Non c'è una scadenza automatica bloccante per la dichiarazione della rosa iniziale.
+    Aggiungere un parametro "data_dichiarazione_rosa" e un check che impedisca
+    modifiche alla categorizzazione (InRosa/FuoriRosa/U21) dopo tale scadenza.
+
+[MANCANTE] Art. 26 — Diritto di ricompra: max 2 esercitabili per presidente
+  → Il sito non gestisce la formula "cessione con diritto di ricompra". Aggiungere:
+    a) flag "con_diritto_ricompra" sulla TrattativaMercato
+    b) contatore "diritti_ricompra_esercitabili" per presidente (max 2 attivi)
+    c) UI per esercitare il diritto entro la finestra concordata
+
+[MANCANTE] Art. 27 — Divieto sub-prestito (prestito di giocatore già in prestito)
+  → La validazione del mercato P2P non verifica se il giocatore ceduto era a sua
+    volta ricevuto in prestito. Aggiungere check in creaOfferta/rispondiOfferta:
+    se il giocatore ha un contratto di tipo "Prestito" nel team mittente → bloccare.
+
+[PARZIALE] Art. 28 — Prelazione: da esercitare entro 15 giorni e nella stessa sessione di mercato
+  → Il sistema prelazioni esiste ma non applica automaticamente il limite di 15 giorni
+    né verifica che la stessa sessione di mercato sia aperta. Aggiungere:
+    a) scadenza automatica della prelazione a +15 giorni dalla notifica
+    b) check che la finestra di mercato corrente sia quella in cui è scattata la prelazione
+
+[MANCANTE] Art. 30 — Operazioni entro 36h prima della prima partita: efficaci dalla giornata successiva
+  → Il sito permette dataDecorrenza libera ma non applica automaticamente lo slittamento
+    alla giornata successiva per operazioni inviate nelle ultime 36h pre-partita.
+    Richiederebbe integrazione del calendario Fantamaster per sapere quando è
+    la prima partita della prossima giornata.
+
+[PARZIALE] Art. 33 — Liste nomination comunicate via email a tutti i presidenti
+  → Il sito gestisce le nomination internamente, ma non invia automaticamente via email
+    la lista delle nomination a tutti i presidenti.
+    Aggiungere invio email recap nomination a tutti i presidenti al momento
+    della chiusura della finestra (lunedì 23:00).
+
+[PARZIALE] Art. 34 — Offerte AES criptate inviate via email a tutti i presidenti
+  → La cifratura AES è implementata nel sito. Ma le offerte non vengono inviate
+    automaticamente via email a tutti. Aggiungere invio automatico delle offerte
+    cifrate a tutti i presidenti alla chiusura della finestra (martedì 21:00).
+
+=======================================================
+SEZIONE: COMPETIZIONI AGGIUNTIVE (Art. 40-42)
+=======================================================
+
+[MANCANTE] Art. 40 — Champions League
+  → Non gestita. Implementare:
+    a) selezione automatica dei 4 finalisti (primi 4 della stagione precedente)
+    b) sorteggio semifinali (o integrazione con Fantamaster)
+    c) tracciamento risultati semifinale e finale
+    d) accredito botteghino 2M per partita casalinga (max 4M per squadra)
+    e) erogazione premio 50€ al vincitore
+
+[MANCANTE] Art. 41 — Europa League
+  → Non gestita. Implementare:
+    a) selezione automatica 5° e 6° classificato stagione precedente
+    b) tracciamento risultato della finale secca
+    c) accredito botteghino 2M per ciascuna finalista
+    d) erogazione premio 30€ al vincitore
+
+[MANCANTE] Art. 42 — Supercoppa di Lega
+  → Non gestita. Implementare:
+    a) selezione automatica: vincitore campionato vs vincitore coppa di lega
+       (con fallback a finalista coppa se stessa squadra ha vinto entrambe)
+    b) tracciamento risultato della finale secca
+    c) erogazione premio 20€ al vincitore
+
+=======================================================
+MIGLIORAMENTI TRASVERSALI SUGGERITI
+=======================================================
+
+[ ] Integrazione calendario Fantamaster (giornate, date partite, casa/trasferta)
+    necessaria per: botteghino campionato (Art. 13), operazioni 36h (Art. 30)
+
+[ ] Invio email automatiche: recap nomination (Art. 33) e offerte cifrate (Art. 34)
+
+[ ] Pagina "Competizioni" per gestire coppa di lega, Champions, Europa League,
+    Supercoppa con bracket visualizzato e tracciamento risultati
+
+[ ] Registro quote reali (€) con stato pagamento per ciascun presidente (Art. 1)
+
+[ ] Dashboard admin con semaforo "adempienza regolamento" per ogni stagione:
+    - quote pagate
+    - botteghino aggiornato
+    - premi erogati
+    - U21 verificati
+
+=======================================================
+FUNZIONALITÀ GIÀ COPERTE (non richiedono interventi)
+=======================================================
+
+[OK] Art. 5/6   — Stipendio 10% TM (acquisto standard) e 5% (mercato gennaio)
+[OK] Art. 14    — Composizione rosa (min 25, slot P/D/C/A + fuori rosa + U21)
+[OK] Art. 15    — Scambio contestuale (mercato P2P)
+[OK] Art. 20    — Mercato aperto + trasferimenti differiti
+[OK] Art. 21    — Ruolo bloccato al momento dell'acquisto
+[OK] Art. 22    — Ruolo al momento della decorrenza per acquisti pre-mercato
+[OK] Art. 25    — Operazioni P2P con dataDecorrenza libera
+[OK] Art. 31    — Sistema nomination + aste (lunedì nomination, martedì offerte)
+[OK] Art. 32    — Blocco nomination senza crediti sufficienti
+[OK] Art. 34    — Cifratura AES delle offerte nel sito
+[OK] Art. 35    — Invalidazione offerte per crediti insufficienti rispettando l'ordine
+[OK] Art. 36/37 — Offerta minima = quotazione TM, incremento minimo 0,1M
+[OK] Art. 38/39 — Tiebreaker VMR per offerte identiche
+[OK] Art. 8/9   — Sistema premi fine stagione con percentuali per piazzamento
+[OK] Prelazioni — Sistema prelazione per rientro in Serie A (base)

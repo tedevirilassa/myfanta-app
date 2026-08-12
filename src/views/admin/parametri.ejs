@@ -620,7 +620,7 @@
         <% } %>
 
         <form action="/admin/parametri/nomination-calendario" method="POST">
-          <input type="hidden" name="auctionDate" id="nom-dates-input" value="<%- JSON.stringify(_nomDates) %>">
+          <input type="hidden" name="auctionDate" id="nom-dates-input" value="<%= JSON.stringify(_nomDates) %>">
 
           <div style="display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start;margin-bottom:16px;">
             <!-- Calendario multi-selezione -->
