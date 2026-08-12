@@ -1283,9 +1283,10 @@ async function showStoricoAste(req, res) {
       return { auctionDate, giocatori: giocatoriInAsta };
     }));
 
-    // Conta nomination per presidente su tutte le aste
+    // Conta nomination, acquisti e offerte per presidente su tutte le aste
     const conteggioMap = {};
     const acquistatiMap = {};
+    const offerteMap = {};
     for (const asta of aste) {
       for (const g of asta.giocatori) {
         const pres = g.nominatoDa;
@@ -1293,6 +1294,9 @@ async function showStoricoAste(req, res) {
         if (g.vincitore) {
           const pKey = g.vincitore.presidente;
           acquistatiMap[pKey] = (acquistatiMap[pKey] || 0) + 1;
+        }
+        for (const o of g.offerte) {
+          offerteMap[o.presidente] = (offerteMap[o.presidente] || 0) + 1;
         }
       }
     }
@@ -1302,16 +1306,20 @@ async function showStoricoAste(req, res) {
     const acquistatiPerPresidente = Object.entries(acquistatiMap)
       .map(([presidente, totale]) => ({ presidente, totale }))
       .sort((a, b) => b.totale - a.totale);
+    const offertePerPresidente = Object.entries(offerteMap)
+      .map(([presidente, totale]) => ({ presidente, totale }))
+      .sort((a, b) => b.totale - a.totale);
 
     res.render('fanta/storico-aste', {
       aste,
       nominazioniPerPresidente,
       acquistatiPerPresidente,
+      offertePerPresidente,
       currentUser: req.user,
     });
   } catch (err) {
     console.error('showStoricoAste error:', err.message);
-    res.render('fanta/storico-aste', { aste: [], nominazioniPerPresidente: [], acquistatiPerPresidente: [], currentUser: req.user });
+    res.render('fanta/storico-aste', { aste: [], nominazioniPerPresidente: [], acquistatiPerPresidente: [], offertePerPresidente: [], currentUser: req.user });
   }
 }
 

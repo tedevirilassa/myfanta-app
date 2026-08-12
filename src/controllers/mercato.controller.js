@@ -194,7 +194,7 @@ async function showInbox(req, res) {
     fantaTeamRicevente: { select: { id: true, nome: true, user: { select: { nickname: true } } } },
   };
 
-  const [ricevute, inviate, cedibiliRaw] = await Promise.all([
+  const [ricevute, inviate, cedibiliRaw, clausoleRicompra] = await Promise.all([
     prisma.trattativaMercato.findMany({
       where:   { fantaTeamRiceventeId: myTeam.id },
       include,
@@ -212,6 +212,16 @@ async function showInbox(req, res) {
         fantaTeam: { include: { user: { select: { nickname: true, email: true } } } },
       },
       orderBy: { fantaTeam: { nome: 'asc' } },
+    }),
+    // Clausole di ricompra esercitabili da questo team
+    prisma.contratto.findMany({
+      where: {
+        clausola:  { in: ['DirittoRicompra', 'ObbligoRicompra'] },
+        valido:    true,
+        provenienza: myTeam.nome,
+      },
+      include: { giocatore: true, fantaTeam: true },
+      orderBy: { scadenzaClausola: 'asc' },
     }),
   ]);
 
@@ -231,6 +241,7 @@ async function showInbox(req, res) {
     ricevute,
     inviate,
     cedibili,
+    clausoleRicompra,
     trattativaId: req.query.trattativaId ? parseInt(req.query.trattativaId, 10) : null,
     error:   req.query.error   ? decodeURIComponent(req.query.error) : null,
     success: req.query.success ? decodeURIComponent(req.query.success) : null,
@@ -251,6 +262,8 @@ async function creaOfferta(req, res) {
   const tipoContratto        = (req.body.tipoContratto  || "Acquisto").trim();
   const clausola             = (req.body.clausola       || "").trim()  || null;
   const importoClausola      = req.body.importoClausola != null && req.body.importoClausola !== "" ? parseFloat(req.body.importoClausola) : null;
+  const scadenzaClausolaRaw  = (req.body.scadenzaClausola || "").trim();
+  const scadenzaClausola     = scadenzaClausolaRaw ? new Date(scadenzaClausolaRaw) : null;
   const anniContrattoProposti = parseInt(req.body.anniContrattoProposti, 10);
   let categoriaProposta       = (req.body.categoriaProposta || "").trim();
 
@@ -438,6 +451,7 @@ async function creaOfferta(req, res) {
       tipoContratto,
       clausola:             clausola || null,
       importoClausola:      importoClausola ?? null,
+      scadenzaClausola:     scadenzaClausola ?? null,
       anniContrattoProposti,
       categoriaProposta,
       scadenzaAt,
@@ -476,7 +490,7 @@ async function creaOfferta(req, res) {
 <ul>
     <li><strong>Offerta sul piatto:</strong> ${importoOfferta.toFixed(2)} crediti</li>
     <li><strong>Tipo Contratto:</strong> ${tipoContratto}</li>
-    ${clausola ? `<li><strong>Clausola:</strong> ${{ DirittoRicompra: 'Diritto di Ricompra', ObbligoRicompra: 'Obbligo di Ricompra', DirittoRiscatto: 'Diritto di Riscatto', ObbligoRiscatto: 'Obbligo di Riscatto' }[clausola] || clausola}${importoClausola != null ? ` — <strong>${importoClausola.toFixed(2)} M</strong>` : ''}</li>` : ''}
+    ${clausola ? `<li><strong>Clausola:</strong> ${{ DirittoRicompra: 'Diritto di Ricompra', ObbligoRicompra: 'Obbligo di Ricompra', DirittoRiscatto: 'Diritto di Riscatto', ObbligoRiscatto: 'Obbligo di Riscatto' }[clausola] || clausola}${importoClausola != null ? ` — <strong>${importoClausola.toFixed(2)} M</strong>` : ''}${scadenzaClausola ? ` — scade il <strong>${scadenzaClausola.toLocaleDateString('it-IT')}</strong>` : ''}</li>` : ''}
     <li><strong>Data Decorrenza:</strong> ${dataDecorrenza}</li>
     <li><strong>Durata contratto proposta:</strong> ${anniContrattoProposti} anni</li>
     <li><strong>Categoria in rosa proposta:</strong> ${categoriaProposta}</li>
@@ -696,6 +710,7 @@ async function _eseguiTransferimento(trattativa, anniContratto, categoria, userI
           tipo:              trattativa.tipoContratto || "Acquisto",
           clausola:          trattativa.clausola || null,
           importoClausola:   trattativa.importoClausola ?? null,
+          scadenzaClausola:  trattativa.scadenzaClausola ?? null,
           dataStipula,
           durataContratto:   anniContratto,
           dataFine,
@@ -749,6 +764,7 @@ async function _eseguiTransferimento(trattativa, anniContratto, categoria, userI
           tipo:              trattativa.tipoContratto || "Acquisto",
           clausola:          trattativa.clausola || null,
           importoClausola:   trattativa.importoClausola ?? null,
+          scadenzaClausola:  trattativa.scadenzaClausola ?? null,
           dataStipula,
           durataContratto:   anniContratto,
           dataFine,
@@ -1515,4 +1531,177 @@ async function adminAnnullaDifferito(req, res) {
   }
 }
 
-module.exports = { showInviaOfferta, showInbox, creaOfferta, rispondiOfferta, finalizzaTransferimento, attivaTrattativeDifferite, showAdminDifferiti, adminModificaDifferito, adminAnnullaDifferito };
+// ═══════════════════════════════════════════════════════════════════════════════
+// RICOMPRA: logica interna + endpoint
+// ═══════════════════════════════════════════════════════════════════════════════
+
+const { createNotificaBanner } = require('../services/notifiche.service');
+
+async function _eseguiRicompra(contrattoId, { anniContratto, categoriaProposta }, adminId) {
+  const anni = parseInt(anniContratto, 10);
+  if (!anni || anni < 1) throw new Error("Durata contratto non valida.");
+  if (!categoriaProposta) throw new Error("Categoria in rosa obbligatoria.");
+
+  // ── Preflight ──────────────────────────────────────────────────────────────
+  const contratto = await prisma.contratto.findUnique({
+    where: { id: contrattoId },
+    include: {
+      giocatore: { include: { quotazioni: { orderBy: { createdAt: 'desc' }, take: 1 } } },
+      fantaTeam: { include: { user: { select: { id: true, nickname: true } } } },
+    },
+  });
+  if (!contratto) throw new Error("Contratto non trovato.");
+  if (!['DirittoRicompra', 'ObbligoRicompra'].includes(contratto.clausola))
+    throw new Error("Il contratto non ha una clausola di ricompra.");
+  if (!contratto.valido) throw new Error("Il contratto non è valido.");
+
+  const oggi = new Date();
+  if (contratto.clausola === 'DirittoRicompra' && contratto.scadenzaClausola && contratto.scadenzaClausola < oggi)
+    throw new Error(`La clausola è scaduta il ${contratto.scadenzaClausola.toLocaleDateString('it-IT')}.`);
+
+  // Team B = acquirente attuale (fantaTeam del contratto)
+  const teamB = contratto.fantaTeam;
+  const importo = contratto.importoClausola ? Number(contratto.importoClausola) : 0;
+
+  // Team A = venditore originale (provenienza)
+  if (!contratto.provenienza) throw new Error("Il contratto non ha provenienza (venditore originale) registrata.");
+  const teamA = await prisma.fantaTeam.findFirst({
+    where: { nome: contratto.provenienza },
+    include: { user: { select: { id: true, nickname: true } } },
+  });
+  if (!teamA) throw new Error(`Team di provenienza "${contratto.provenienza}" non trovato.`);
+
+  // Verifica crediti Team A
+  const sfA = await prisma.situazioneFinanziaria.findFirst({ where: { fantaTeamId: teamA.id } });
+  const sfB = await prisma.situazioneFinanziaria.findFirst({ where: { fantaTeamId: teamB.id } });
+  if (!sfA) throw new Error("Situazione finanziaria del team acquirente non trovata.");
+  if (!sfB) throw new Error("Situazione finanziaria del team cedente non trovata.");
+  if (importo > 0 && Number(sfA.crediti) < importo)
+    throw new Error(`Crediti insufficienti: ${Number(sfA.crediti).toFixed(2)} disponibili, ${importo.toFixed(2)} necessari.`);
+
+  // Calcola stipendio nuovo contratto
+  const params = await parametriService.getAll();
+  const quotVal = contratto.giocatore.quotazioni[0]?.valore
+    ? Number(contratto.giocatore.quotazioni[0].valore)
+    : Number(contratto.valoreGiocatore || 0);
+  const stipendioPct = parseFloat(params.stipendio_percentuale || "0.10");
+  const stipendioNuovo = calcolaStipendio(quotVal, stipendioPct);
+
+  const nomGiocatore = contratto.giocatore.nome;
+
+  // ── Transazione ───────────────────────────────────────────────────────────
+  const { nuovoContratto, vecchioContrattoId } = await prisma.$transaction(async (tx) => {
+    // 1. Invalida contratto Team B
+    await tx.contratto.update({
+      where: { id: contrattoId },
+      data: { valido: false, destinazione: teamA.nome },
+    });
+
+    // 2. Nuovo contratto Team A
+    const dataStipula = new Date();
+    const dataFine    = new Date(Date.UTC(dataStipula.getUTCFullYear() + anni, dataStipula.getUTCMonth(), 1));
+    const nuovo = await tx.contratto.create({
+      data: {
+        tipo:              'Acquisto',
+        clausola:          null,
+        importoClausola:   null,
+        scadenzaClausola:  null,
+        dataStipula,
+        durataContratto:   anni,
+        dataFine,
+        giocatoreId:       contratto.giocatoreId,
+        fantaTeamId:       teamA.id,
+        valoreGiocatore:   quotVal || null,
+        prezzoAcquisto:    importo || null,
+        importoOperazione: stipendioNuovo,
+        provenienza:       teamB.nome,
+        destinazione:      teamA.nome,
+        valido:            true,
+      },
+    });
+
+    // 3. RosaGiocatore: rimuovi da Team B, aggiungi a Team A
+    await tx.rosaGiocatore.deleteMany({
+      where: { fantaTeamId: teamB.id, giocatoreId: contratto.giocatoreId },
+    });
+    await tx.rosaGiocatore.upsert({
+      where: { fantaTeamId_giocatoreId: { fantaTeamId: teamA.id, giocatoreId: contratto.giocatoreId } },
+      create: { fantaTeamId: teamA.id, giocatoreId: contratto.giocatoreId, categoria: categoriaProposta, cedibile: false },
+      update: { categoria: categoriaProposta, cedibile: false },
+    });
+
+    // 4. Movimenti finanziari
+    if (importo > 0) {
+      await modificaCreditiTeam(tx, {
+        sfId:           sfA.id,
+        fantaTeamId:    teamA.id,
+        deltaCrediti:   -importo,
+        deltaStipendi:  +stipendioNuovo,
+        causale:        CAUSALI.RICOMPRA_CLAUSOLA_ACQUISTO,
+        contesto:       { contrattoId: nuovo.id, giocatoreNome: nomGiocatore, importoClausola: importo },
+        adminId,
+        checkCapienza:  true,
+      });
+      await modificaCreditiTeam(tx, {
+        sfId:           sfB.id,
+        fantaTeamId:    teamB.id,
+        deltaCrediti:   +importo,
+        deltaStipendi:  -Number(contratto.importoOperazione || 0),
+        causale:        CAUSALI.RICOMPRA_CLAUSOLA_VENDITA,
+        contesto:       { contrattoId: contrattoId, giocatoreNome: nomGiocatore, importoClausola: importo },
+        adminId,
+        checkCapienza:  false,
+      });
+    }
+
+    return { nuovoContratto: nuovo, vecchioContrattoId: contrattoId };
+  });
+
+  // ── Post-transazione ──────────────────────────────────────────────────────
+  await logAction({
+    azione:    "CREATE",
+    entita:    "contratto",
+    entitaId:  nuovoContratto.id,
+    dettaglio: { tipo_operazione: "RICOMPRA_CLAUSOLA", contrattiInvalidatiIds: [vecchioContrattoId], giocatoreNome: nomGiocatore, importoClausola: importo, teamA: teamA.nome, teamB: teamB.nome },
+    adminId,
+  });
+
+  const msgBanner = `⚡ Clausola di ricompra esercitata: *${nomGiocatore}* — ${importo.toFixed(2)} M`;
+  if (teamA.user?.id) createNotificaBanner(teamA.user.id, msgBanner, '/fanta/movimenti').catch(() => {});
+  if (teamB.user?.id) createNotificaBanner(teamB.user.id, `⚡ ${nomGiocatore} è stato riacquistato da ${teamA.nome} — incassi ${importo.toFixed(2)} M.`, '/fanta/movimenti').catch(() => {});
+
+  require('../services/whatsapp.service')
+    .sendToGroup(`⚡ CLAUSOLA ESERCITATA! *${nomGiocatore}* torna in *${teamA.nome}* — *${teamB.nome}* incassa *${importo.toFixed(2)} M*! 🔄`, 'acquisto_p2p')
+    .catch(() => {});
+
+  return nuovoContratto;
+}
+
+// POST /mercato/clausola/:id/ricompra
+async function esercitaClausolaRicompra(req, res) {
+  try {
+    const contrattoId = parseInt(req.params.id, 10);
+    if (isNaN(contrattoId)) return res.status(400).json({ error: "ID contratto non valido." });
+
+    const myTeam = req.user.fantaTeam;
+    const isAdmin = req.user.role === 'ADMIN' || req.user.role === 'POWER_USER';
+
+    // Verifica autorizzazione: solo il team di provenienza (venditore originale) o admin
+    if (!isAdmin) {
+      if (!myTeam) return res.status(403).json({ error: "Nessun FantaTeam associato." });
+      const contratto = await prisma.contratto.findUnique({ where: { id: contrattoId }, select: { provenienza: true } });
+      if (!contratto) return res.status(404).json({ error: "Contratto non trovato." });
+      if (contratto.provenienza !== myTeam.nome)
+        return res.status(403).json({ error: "Non sei autorizzato a esercitare questa clausola." });
+    }
+
+    const { anniContratto, categoriaProposta } = req.body;
+    await _eseguiRicompra(contrattoId, { anniContratto, categoriaProposta }, req.user.id);
+    return res.json({ ok: true });
+  } catch (err) {
+    console.error('[esercitaClausolaRicompra]', err.message);
+    return res.status(400).json({ error: err.message });
+  }
+}
+
+module.exports = { showInviaOfferta, showInbox, creaOfferta, rispondiOfferta, finalizzaTransferimento, attivaTrattativeDifferite, showAdminDifferiti, adminModificaDifferito, adminAnnullaDifferito, esercitaClausolaRicompra, _eseguiRicompra };

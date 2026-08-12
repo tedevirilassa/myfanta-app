@@ -147,6 +147,12 @@
             <div id="clausola-hint" style="font-size:.72rem;color:var(--gray-400);margin-top:3px;"></div>
           </div>
 
+          <div id="scadenza-clausola-wrap" style="display:none;">
+            <label for="scadenzaClausola">Scadenza clausola <span style="font-weight:400;color:var(--gray-400);">(entro quando esercitarla)</span></label>
+            <input type="date" name="scadenzaClausola" id="scadenzaClausola"
+                   style="width:100%; padding:10px 12px; border:1.5px solid var(--gray-200); border-radius:8px; font-size:.9rem; background:#fafdfa;">
+          </div>
+
           <label for="dataDecorrenza">Data decorrenza (MM-YYYY)</label>
           <input type="text" name="dataDecorrenza" id="dataDecorrenza"
                  pattern="\d{2}-\d{4}" placeholder="es. 01-2027" required
@@ -234,12 +240,19 @@
     }
 
     function aggiornaHintClausola() {
-      const clausola = document.getElementById('clausola').value;
-      const wrap     = document.getElementById('clausola-wrap');
-      const hint     = document.getElementById('clausola-hint');
+      const clausola     = document.getElementById('clausola').value;
+      const wrap         = document.getElementById('clausola-wrap');
+      const hint         = document.getElementById('clausola-hint');
+      const scadenzaWrap = document.getElementById('scadenza-clausola-wrap');
 
-      if (!clausola) { wrap.style.display = 'none'; return; }
+      const RICOMPRA = ['DirittoRicompra', 'ObbligoRicompra'];
+      if (!clausola) {
+        wrap.style.display = 'none';
+        scadenzaWrap.style.display = 'none';
+        return;
+      }
       wrap.style.display = 'block';
+      scadenzaWrap.style.display = RICOMPRA.includes(clausola) ? 'block' : 'none';
 
       const RISCATTI = ['DirittoRiscatto', 'ObbligoRiscatto'];
       const base = RISCATTI.includes(clausola)

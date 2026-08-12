@@ -70,6 +70,10 @@ const server = app.listen(PORT, () => {
   const { scheduleCedibiliReset } = require('./jobs/cron-cedibili-reset.job');
   scheduleCedibiliReset();
 
+  // Esegue automaticamente gli ObbligoRicompra scaduti.
+  const { scheduleCronClausolaObbligo } = require('./jobs/cron-clausola-obbligo.job');
+  scheduleCronClausolaObbligo();
+
   // WhatsApp Web client: inizializza in background (QR code su /admin/whatsapp).
   const whatsappService = require('./services/whatsapp.service');
   whatsappService.initWhatsApp();

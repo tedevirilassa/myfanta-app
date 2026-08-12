@@ -110,6 +110,41 @@
     </div>
     <% } %>
 
+    <%
+      const _clausoleEsercitabili = typeof clausoleRicompra !== 'undefined' ? clausoleRicompra : [];
+      const _clausoleLabelMap = { DirittoRicompra:'Diritto di Ricompra', ObbligoRicompra:'Obbligo di Ricompra' };
+    %>
+    <% if (_clausoleEsercitabili.length > 0) { %>
+    <div style="background:#fff;border:1.5px solid #a5b4fc;border-left:4px solid #6366f1;border-radius:10px;padding:16px 20px;margin-bottom:20px;">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
+        <h3 style="margin:0;font-size:.95rem;color:#3730a3;">⚡ Clausole di Ricompra (<%= _clausoleEsercitabili.length %>)</h3>
+      </div>
+      <% _clausoleEsercitabili.forEach(c => {
+        const scad = c.scadenzaClausola ? new Date(c.scadenzaClausola) : null;
+        const scadStr = scad ? scad.toLocaleDateString('it-IT') : '—';
+        const oggi = new Date(); oggi.setHours(0,0,0,0);
+        const scaduta = scad && scad < oggi;
+        const urgente = scad && !scaduta && (scad - oggi) < 7 * 24 * 60 * 60 * 1000;
+      %>
+      <div style="display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #e0e7ff;flex-wrap:wrap;">
+        <span style="display:inline-block;width:22px;height:22px;line-height:22px;text-align:center;border-radius:50%;font-weight:800;font-size:.65rem;color:#fff;background:<%= c.giocatore.ruolo==='P'?'#64748b':c.giocatore.ruolo==='D'?'#2563eb':c.giocatore.ruolo==='C'?'#16a34a':'#dc2626' %>"><%= c.giocatore.ruolo %></span>
+        <strong style="min-width:130px;"><%= c.giocatore.nome %></strong>
+        <span style="color:#6b7280;font-size:.82rem;">attualmente in <strong><%= c.fantaTeam.nome %></strong></span>
+        <span style="font-size:.82rem;"><%= _clausoleLabelMap[c.clausola] %>: <strong><%= c.importoClausola ? Number(c.importoClausola).toFixed(2) + ' M' : '—' %></strong></span>
+        <span style="font-size:.82rem;color:<%= scaduta ? '#dc2626' : urgente ? '#d97706' : '#374151' %>;">
+          Scade: <strong><%= scadStr %></strong><%= scaduta ? ' ⚠️ SCADUTA' : urgente ? ' ⏰' : '' %>
+        </span>
+        <% if (!scaduta) { %>
+        <button class="btn btn-sm" style="background:#6366f1;color:#fff;padding:4px 12px;border:none;border-radius:6px;font-size:.78rem;font-weight:700;cursor:pointer;"
+                onclick="apriEsercitaRicompra(<%= c.id %>, '<%= c.giocatore.nome.replace(/'/g,"\\'") %>', '<%= c.fantaTeam.nome.replace(/'/g,"\\'") %>', <%= c.importoClausola ? Number(c.importoClausola).toFixed(2) : 0 %>)">
+          ⚡ Esercita
+        </button>
+        <% } %>
+      </div>
+      <% }) %>
+    </div>
+    <% } %>
+
     <div class="tabs-inline">
       <button class="tab-inline active" data-tab="ricevute">
         📥 Offerte Ricevute
@@ -156,7 +191,7 @@
             <% if (t.clausola) { %>
               <% const _clausolaLabel = { DirittoRicompra:'Diritto di Ricompra', ObbligoRicompra:'Obbligo di Ricompra', DirittoRiscatto:'Diritto di Riscatto', ObbligoRiscatto:'Obbligo di Riscatto' }[t.clausola] || t.clausola; %>
               <br><span style="font-size:.78rem; color:#b45309; margin-top:4px; display:inline-block;">
-                📌 Clausola: <strong><%= _clausolaLabel %></strong><% if (t.importoClausola) { %> &middot; <strong><%= Number(t.importoClausola).toFixed(2) %> M</strong><% } %>
+                📌 Clausola: <strong><%= _clausolaLabel %></strong><% if (t.importoClausola) { %> &middot; <strong><%= Number(t.importoClausola).toFixed(2) %> M</strong><% } %><% if (t.scadenzaClausola) { %> &middot; scade <strong><%= new Date(t.scadenzaClausola).toLocaleDateString('it-IT') %></strong><% } %>
               </span>
             <% } %>
             <% if (t.motivoRifiuto) { %><br><em>Motivo rifiuto: <%= t.motivoRifiuto %></em><% } %>
@@ -202,7 +237,7 @@
             <% if (t.clausola) { %>
               <% const _clausolaLabelInv = { DirittoRicompra:'Diritto di Ricompra', ObbligoRicompra:'Obbligo di Ricompra', DirittoRiscatto:'Diritto di Riscatto', ObbligoRiscatto:'Obbligo di Riscatto' }[t.clausola] || t.clausola; %>
               <br><span style="font-size:.78rem; color:#b45309; margin-top:4px; display:inline-block;">
-                📌 Clausola: <strong><%= _clausolaLabelInv %></strong><% if (t.importoClausola) { %> &middot; <strong><%= Number(t.importoClausola).toFixed(2) %> M</strong><% } %>
+                📌 Clausola: <strong><%= _clausolaLabelInv %></strong><% if (t.importoClausola) { %> &middot; <strong><%= Number(t.importoClausola).toFixed(2) %> M</strong><% } %><% if (t.scadenzaClausola) { %> &middot; scade <strong><%= new Date(t.scadenzaClausola).toLocaleDateString('it-IT') %></strong><% } %>
               </span>
             <% } %>
             <% if (t.motivoRifiuto) { %><br><em>Motivo rifiuto: <%= t.motivoRifiuto %></em><% } %>
@@ -253,6 +288,31 @@
       <div class="modal-actions">
         <button class="btn btn-sm" style="background:var(--gray-200);color:var(--gray-700);" onclick="chiudiModal('modal-finalizza')">Annulla</button>
         <button class="btn btn-success btn-sm" id="btn-conferma-finalizza">✅ Conferma trasferimento</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: esercita clausola ricompra -->
+  <div class="modal-overlay" id="modal-ricompra">
+    <div class="modal-card">
+      <h3 id="ricompra-title" style="margin-top:0;font-size:1rem;">⚡ Esercita clausola di ricompra</h3>
+      <p id="ricompra-desc" style="font-size:.88rem;color:var(--gray-600);"></p>
+      <label>Durata nuovo contratto (anni)</label>
+      <select id="ricompra-anni" style="width:100%;margin-bottom:12px;padding:8px 10px;border:1.5px solid var(--gray-200);border-radius:8px;">
+        <option value="1">1 anno</option>
+        <option value="2" selected>2 anni</option>
+        <option value="3">3 anni</option>
+      </select>
+      <label>Categoria in rosa</label>
+      <select id="ricompra-categoria" style="width:100%;margin-bottom:12px;padding:8px 10px;border:1.5px solid var(--gray-200);border-radius:8px;">
+        <option value="InRosa">In Rosa</option>
+        <option value="FuoriRosa">Fuori Rosa</option>
+        <option value="U21">U21</option>
+      </select>
+      <div id="ricompra-error" class="alert alert-error" style="display:none;margin-top:8px;"></div>
+      <div class="modal-actions">
+        <button class="btn btn-sm" style="background:var(--gray-200);color:var(--gray-700);" onclick="chiudiModal('modal-ricompra')">Annulla</button>
+        <button class="btn btn-sm" id="btn-conferma-ricompra" style="background:#6366f1;color:#fff;">⚡ Conferma ricompra</button>
       </div>
     </div>
   </div>
@@ -333,6 +393,45 @@
         errEl.style.display = 'block';
       } finally {
         btn.disabled = false; btn.textContent = '✅ Conferma trasferimento';
+      }
+    });
+
+    // ── Esercita clausola di ricompra ──────────────────────────────────────────
+    let _ricompraContrattoId = null;
+    function apriEsercitaRicompra(contrattoId, nomeGiocatore, nomeTeam, importo) {
+      _ricompraContrattoId = contrattoId;
+      document.getElementById('ricompra-title').textContent = `⚡ Esercita ricompra: ${nomeGiocatore}`;
+      document.getElementById('ricompra-desc').textContent  = `Pagherai ${importo} M a ${nomeTeam} per riportare ${nomeGiocatore} nella tua rosa.`;
+      document.getElementById('ricompra-error').style.display = 'none';
+      document.getElementById('modal-ricompra').classList.add('open');
+    }
+    document.getElementById('btn-conferma-ricompra').addEventListener('click', async () => {
+      const btn   = document.getElementById('btn-conferma-ricompra');
+      const errEl = document.getElementById('ricompra-error');
+      errEl.style.display = 'none';
+      btn.disabled = true; btn.textContent = 'Elaborazione…';
+      const body = {
+        anniContratto:    document.getElementById('ricompra-anni').value,
+        categoriaProposta: document.getElementById('ricompra-categoria').value,
+      };
+      try {
+        const r = await fetch(`/mercato/clausola/${_ricompraContrattoId}/ricompra`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        const data = await r.json();
+        if (data.ok) {
+          window.location.href = '/mercato/inbox?success=' + encodeURIComponent('Clausola esercitata! Il giocatore è tornato nella tua rosa.');
+        } else {
+          errEl.textContent = data.error || 'Errore sconosciuto.';
+          errEl.style.display = 'block';
+        }
+      } catch(err) {
+        errEl.textContent = 'Errore di rete: ' + err.message;
+        errEl.style.display = 'block';
+      } finally {
+        btn.disabled = false; btn.textContent = '⚡ Conferma ricompra';
       }
     });
 

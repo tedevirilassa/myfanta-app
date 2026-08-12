@@ -42,7 +42,8 @@
     .ts-time { font-size: .7rem; color: var(--gray-400); }
 
     /* ── descr ── */
-    .mv-descr { max-width: 320px; white-space: normal; line-height: 1.35; }
+    .mv-table td.mv-descr { max-width: 300px; white-space: normal; line-height: 1.4; }
+    .mv-descr-gap { font-size:.78rem; color:#92400e; margin-top:3px; font-style:normal; }
 
     /* ── saldo iniziale row ── */
     .row-saldo-iniziale td { background: var(--green-pale); font-weight: 700; color: var(--green-dark); border-top: 2px solid var(--green-mid); }
@@ -147,7 +148,14 @@
               <div class="ts-time"><%= timeStr %></div>
             </td>
             <td><span class="tipo-badge tipo-<%= r.tipoOp %>"><%= r.tipoOp %></span></td>
-            <td class="mv-descr"><%= r.descrizione %></td>
+            <td class="mv-descr">
+              <% if (r._isGap) { %>
+                Operazioni non tracciate nel registro movimenti<br>
+                <span class="mv-descr-gap">es. acquisti asta, aggiustamenti diretti — Gap: <strong><%= r.deltaCrediti > 0 ? '+' : '' %><%= r.deltaCrediti.toFixed(2) %> M</strong></span>
+              <% } else { %>
+                <%= r.descrizione %>
+              <% } %>
+            </td>
             <td class="hide-sm" style="text-align:right;">
               <% if (r.deltaCrediti > 0) { %>
                 <span class="delta-pos">+<%= r.deltaCrediti.toFixed(2) %></span>

@@ -122,6 +122,7 @@ model Contratto {
   tipo              TipoContratto
   clausola          ClausolaContratto?
   importoClausola   Decimal?              @db.Decimal(10, 2)
+  scadenzaClausola  DateTime?
   dataStipula       DateTime
   durataContratto   Int
   dataFine          DateTime?
@@ -288,6 +289,7 @@ model TrattativaMercato {
   tipoContratto        TipoContratto     @default(Acquisto)  // Acquisto | Prestito
   clausola             ClausolaContratto?                    // DirittoRiscatto | ObbligoRiscatto | DirittoRicompra | ObbligoRicompra
   importoClausola      Decimal?          @db.Decimal(10, 2) // importo riscatto/ricompra
+  scadenzaClausola     DateTime?                            // scadenza per esercitare la clausola (solo ricompra)
   anniContrattoProposti Int?                                // anni di contratto proposti dall'acquirente
   categoriaProposta     CategoriaRosa?                     // categoria rosa proposta dall'acquirente
   taglioContrattoId   Int?                               // contratto dichiarato da tagliare dall'acquirente

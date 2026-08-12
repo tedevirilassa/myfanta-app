@@ -593,7 +593,7 @@
       try { const _p = JSON.parse(_nomOverride); _nomDates = Array.isArray(_p) ? _p : (_p ? [String(_p)] : []); }
       catch { if (_nomOverride) _nomDates = [_nomOverride]; }
     %>
-    <details id="nomination-calendario" style="margin-top:24px; border:1.5px solid var(--gray-200); border-radius:10px; overflow:hidden; background:#fff;">
+    <details id="nomination-calendario" open style="margin-top:24px; border:1.5px solid var(--gray-200); border-radius:10px; overflow:hidden; background:#fff;">
       <summary style="cursor:pointer; padding:14px 20px; font-size:1rem; font-weight:800; color:var(--green-dark); display:flex; align-items:center; gap:8px; background:#f8fafc; list-style:none;">
         <span>🎯</span> Nomination &amp; Aste
         <span style="margin-left:auto;">
