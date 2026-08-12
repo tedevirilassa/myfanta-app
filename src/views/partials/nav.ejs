@@ -34,6 +34,66 @@
   }
   .sidebar-sub .sidebar-link { padding-left: 36px; font-size: .875rem; }
 
+  /* Flyout submenu (hover) */
+  .sidebar-flyout-wrap {
+    position: relative; width: 100%;
+  }
+  .sidebar-flyout-trigger {
+    display: flex; align-items: center; gap: 9px; min-height: 44px;
+    padding: 9px 14px 9px 18px; width: 100%;
+    color: rgba(255,255,255,.82); text-decoration: none;
+    font-size: .875rem; font-weight: 500;
+    border-left: 3px solid transparent; cursor: pointer;
+    transition: background .15s, color .15s, border-left-color .15s;
+    background: none; border-top: none; border-right: none; border-bottom: none;
+    font-family: inherit; text-align: left;
+  }
+  .sidebar-flyout-trigger::after {
+    content: '▸'; margin-left: auto; font-size: .65rem; opacity: .45;
+  }
+  .sidebar-flyout-wrap:hover .sidebar-flyout-trigger,
+  .sidebar-flyout-trigger:focus {
+    background: rgba(255,255,255,.08); color: var(--white);
+    border-left-color: var(--green-light);
+  }
+  .sidebar-flyout-menu {
+    display: none;
+    position: fixed;
+    left: var(--sidebar-w);
+    background: #1a2c1a;
+    border: 1px solid rgba(255,255,255,.15);
+    border-radius: 0 8px 8px 0;
+    box-shadow: 4px 4px 18px rgba(0,0,0,.45);
+    min-width: 190px;
+    z-index: 200;
+    overflow: hidden;
+  }
+  /* JS aggiunge .flyout-open al wrapper per mostrare il menu */
+  .flyout-open > .sidebar-flyout-menu,
+  .flyout-open > .notif-dropdown { display: block; }
+  .sidebar-flyout-menu .sidebar-link {
+    border-left: 3px solid transparent;
+    white-space: nowrap;
+  }
+  .sidebar-flyout-menu .sidebar-link:hover {
+    background: rgba(255,255,255,.1);
+    border-left-color: var(--green-light);
+  }
+  /* Mobile: menu inline (accordion) invece di flyout laterale */
+  @media (max-width: 1024px) {
+    .sidebar-flyout-menu, .notif-dropdown {
+      position: static !important;
+      left: auto !important; top: auto !important;
+      width: auto !important; min-width: 0 !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+      border-left: none !important; border-right: none !important; border-top: none !important;
+      border-bottom: 1px solid rgba(255,255,255,.1) !important;
+    }
+    .sidebar-flyout-menu .sidebar-link { white-space: normal; padding-left: 32px; }
+    .notif-item { padding-left: 32px; }
+  }
+
   /* Section separators */
   .sidebar-sep {
     font-size: .7rem; text-transform: uppercase; letter-spacing: 1px;
@@ -50,29 +110,19 @@
   }
   .sidebar-notif-badge.info { background: var(--green-mid); }
 
-  /* ── BELL DROPDOWN ─────────────────────────────────────────────── */
-  .notif-bell-btn {
-    position: relative; background: none; border: none; cursor: pointer;
-    color: rgba(255,255,255,.75); font-size: 1.2rem; padding: 6px 8px;
-    border-radius: 6px; transition: background .15s, color .15s; flex-shrink: 0;
-  }
-  .notif-bell-btn:hover { background: rgba(255,255,255,.1); color: #fff; }
-  .notif-bell-count {
-    position: absolute; top: 2px; right: 2px;
-    background: #e53e3e; color: #fff;
-    font-size: .58rem; font-weight: 900; line-height: 1;
-    min-width: 16px; height: 16px; border-radius: 8px;
-    display: flex; align-items: center; justify-content: center;
-    padding: 0 3px; pointer-events: none;
-  }
+  /* ── BELL FLYOUT ─────────────────────────────────────────────── */
   .notif-dropdown {
-    display: none; position: absolute; bottom: calc(100% + 8px); left: 0; right: 0;
-    background: #1a2e22; border: 1px solid rgba(255,255,255,.15);
-    border-radius: 10px; overflow: hidden;
-    box-shadow: 0 -4px 20px rgba(0,0,0,.45); z-index: 200;
-    max-height: 340px; overflow-y: auto;
+    display: none;
+    position: fixed;
+    left: var(--sidebar-w);
+    background: #1a2e22;
+    border: 1px solid rgba(255,255,255,.15);
+    border-radius: 0 8px 8px 0;
+    box-shadow: 4px 4px 20px rgba(0,0,0,.45);
+    z-index: 200;
+    width: 280px;
+    max-height: 360px; overflow-y: auto;
   }
-  .notif-dropdown.open { display: block; }
   .notif-dropdown-header {
     padding: 10px 14px 7px; font-size: .7rem; text-transform: uppercase;
     letter-spacing: .8px; color: rgba(255,255,255,.38); border-bottom: 1px solid rgba(255,255,255,.1);
@@ -185,7 +235,31 @@
     const _sideHomeUrl = (currentUser.fantaTeam && currentUser.fantaTeam.id)
       ? '/fanta/rose/' + currentUser.fantaTeam.id
       : (currentUser.role === 'ADMIN' ? '/admin/pannello' : '/fanta/rose');
+    const _notifAll = (typeof notifItems !== 'undefined') ? notifItems : [];
+    const _notifVisible = _notifAll.filter(it => it.count > 0);
+    const _notifTotal   = (typeof notifCount !== 'undefined') ? notifCount : _notifVisible.reduce((s,it) => s + it.count, 0);
   %>
+
+  <div id="notif-flyout-wrap" class="sidebar-flyout-wrap">
+    <button class="sidebar-flyout-trigger" aria-label="Notizie">
+      🔔
+      <% if (_notifTotal > 0) { %><span class="sidebar-notif-badge"><%= _notifTotal > 99 ? '99+' : _notifTotal %></span><% } %>
+      Notizie
+    </button>
+    <div class="notif-dropdown" id="notif-dropdown" role="menu">
+      <div class="notif-dropdown-header">Notifiche</div>
+      <% if (_notifVisible.length === 0) { %>
+      <div class="notif-dropdown-empty">Nessuna notifica attiva 🎉</div>
+      <% } else { %>
+        <% _notifVisible.forEach(function(it) { %>
+        <a href="<%= it.href %>" class="notif-item" role="menuitem">
+          <span class="notif-item-badge <%= it.info ? 'info' : '' %>"><%= it.count > 99 ? '99+' : it.count %></span>
+          <span class="notif-label"><%= it.label %></span>
+        </a>
+        <% }); %>
+      <% } %>
+    </div>
+  </div>
 
   <a href="<%= _sideHomeUrl %>" class="sidebar-link">🏠 La mia Rosa</a>
 
@@ -193,14 +267,14 @@
   <a href="/fanta/classifica"    class="sidebar-link">💰 Situazione Patrimoniale</a>
   <a href="/fanta/rose"          class="sidebar-link">📋 Rose</a>
 
-  <details class="sidebar-group">
-    <summary class="sidebar-link">🔄 Rinnovi</summary>
-    <div class="sidebar-sub">
+  <div class="sidebar-flyout-wrap" id="rinnovi-flyout">
+    <button class="sidebar-flyout-trigger">🔄 Rinnovi</button>
+    <div class="sidebar-flyout-menu" id="rinnovi-flyout-menu">
       <a href="/fanta/rinnovi"          class="sidebar-link">Le mie proposte</a>
       <a href="/fanta/rinnovi/check"    class="sidebar-link">Check lega</a>
       <a href="/fanta/rinnovi/pubblico" class="sidebar-link">Vista pubblica</a>
     </div>
-  </details>
+  </div>
 
   <a href="/fanta/movimenti"      class="sidebar-link">💳 Movimenti</a>
   <a href="/fanta/statistiche"    class="sidebar-link">📊 Statistiche</a>
@@ -214,16 +288,32 @@
 
   <% if (currentUser.role === 'ADMIN') { %>
   <div class="sidebar-sep">Admin</div>
-  <a href="/admin/pannello"             class="sidebar-link">⚙️ Admin</a>
-  <a href="/admin/dashboard"            class="sidebar-link">📊 Dashboard</a>
-  <a href="/admin/contratti/riepilogo"  class="sidebar-link">📋 Contratti</a>
-  <a href="/admin/whatsapp"             class="sidebar-link">💬 WhatsApp</a>
+  <div class="sidebar-flyout-wrap" id="admin-flyout">
+    <button class="sidebar-flyout-trigger">⚙️ Admin</button>
+    <div class="sidebar-flyout-menu" id="admin-flyout-menu" style="max-height:80vh;overflow-y:auto;">
+      <a href="/admin/pannello"              class="sidebar-link">🏠 Pannello</a>
+      <a href="/admin/dashboard"             class="sidebar-link">📊 Dashboard</a>
+      <a href="/admin/contratti/riepilogo"   class="sidebar-link">📋 Contratti</a>
+      <a href="/admin/rinnovi"               class="sidebar-link">🔄 Rinnovi</a>
+      <a href="/admin/richieste-taglio"      class="sidebar-link">✂️ Richieste taglio</a>
+      <a href="/admin/svincoli-inattivi"     class="sidebar-link">🚪 Svincoli inattivi</a>
+      <a href="/admin/situazione-finanziaria" class="sidebar-link">💰 Mod. Finanze</a>
+      <a href="/admin/mercato/differiti"     class="sidebar-link">🔁 Mercato differiti</a>
+      <a href="/admin/prelazioni"            class="sidebar-link">🏷️ Prelazioni</a>
+      <a href="/admin/premi"                 class="sidebar-link">🏅 Premi</a>
+      <a href="/admin/parametri"             class="sidebar-link">⚙️ Parametri</a>
+      <a href="/admin/calendario-azioni"     class="sidebar-link">📅 Calendario</a>
+      <a href="/admin/users"                 class="sidebar-link">👥 Utenti</a>
+      <a href="/admin/log"                   class="sidebar-link">📜 Log</a>
+      <a href="/admin/whatsapp"              class="sidebar-link">💬 WhatsApp</a>
+    </div>
+  </div>
   <% } %>
 
   <%/* User block — pushed to bottom via margin-top:auto */%>
   <div class="sidebar-user">
-    <%/* Row: username + bell */%>
-    <div class="sidebar-username" style="position:relative;">
+    <%/* Row: username */%>
+    <div class="sidebar-username">
       <span style="flex:1;min-width:0;">
         👤 <strong><%= currentUser.nickname || currentUser.email.split('@')[0] %></strong>
         <span class="badge <%= currentUser.role === 'ADMIN' ? 'badge-admin' : 'badge-user' %>"
@@ -231,36 +321,16 @@
           <%= currentUser.role %>
         </span>
       </span>
-      <%
-        const _notifAll = (typeof notifItems !== 'undefined') ? notifItems : [];
-        const _notifVisible = _notifAll.filter(it => it.count > 0);
-        const _notifTotal   = (typeof notifCount !== 'undefined') ? notifCount : _notifVisible.reduce((s,it) => s + it.count, 0);
-      %>
-      <button class="notif-bell-btn" id="notif-bell" aria-label="Notifiche" aria-expanded="false">
-        🔔
-        <% if (_notifTotal > 0) { %>
-        <span class="notif-bell-count"><%= _notifTotal > 99 ? '99+' : _notifTotal %></span>
-        <% } %>
-      </button>
-
-      <div class="notif-dropdown" id="notif-dropdown" role="menu">
-        <div class="notif-dropdown-header">Notifiche</div>
-        <% if (_notifVisible.length === 0) { %>
-        <div class="notif-dropdown-empty">Nessuna notifica attiva 🎉</div>
-        <% } else { %>
-          <% _notifVisible.forEach(function(it) { %>
-          <a href="<%= it.href %>" class="notif-item" role="menuitem">
-            <span class="notif-item-badge <%= it.info ? 'info' : '' %>"><%= it.count > 99 ? '99+' : it.count %></span>
-            <span class="notif-label"><%= it.label %></span>
-          </a>
-          <% }); %>
-        <% } %>
-      </div>
     </div>
 
-    <a href="/profilo"              class="sidebar-link">✏️ Profilo</a>
-    <a href="/auth/change-password" class="sidebar-link">🔑 Cambia password</a>
-    <a href="/fanta/opzioni"        class="sidebar-link">⚙️ Notifiche</a>
+    <div class="sidebar-flyout-wrap" id="opzioni-flyout">
+      <button class="sidebar-flyout-trigger">⚙️ Opzioni</button>
+      <div class="sidebar-flyout-menu" id="opzioni-flyout-menu">
+        <a href="/profilo"              class="sidebar-link">✏️ Profilo</a>
+        <a href="/auth/change-password" class="sidebar-link">🔑 Cambia password</a>
+        <a href="/fanta/opzioni"        class="sidebar-link">🔔 Notifiche</a>
+      </div>
+    </div>
     <form action="/auth/logout" method="POST" style="margin:0;">
       <button type="submit" class="sidebar-link" style="color:#ffb3b3; font-family:inherit;">
         🚪 Esci
@@ -285,29 +355,73 @@
   })();
 
   (function () {
-    const bell     = document.getElementById('notif-bell');
-    const dropdown = document.getElementById('notif-dropdown');
-    if (!bell || !dropdown) return;
+    const isMobile = () => window.innerWidth <= 1024;
+    const allFlyouts = [];
 
-    bell.addEventListener('click', function (e) {
-      e.stopPropagation();
-      const open = dropdown.classList.toggle('open');
-      bell.setAttribute('aria-expanded', open);
-    });
-
-    // Chiudi cliccando fuori
-    document.addEventListener('click', function (e) {
-      if (!bell.contains(e.target) && !dropdown.contains(e.target)) {
-        dropdown.classList.remove('open');
-        bell.setAttribute('aria-expanded', 'false');
-      }
-    });
-
-    // Chiudi navigando su un link del dropdown
-    dropdown.querySelectorAll('.notif-item').forEach(function (a) {
-      a.addEventListener('click', function () {
-        dropdown.classList.remove('open');
+    function closeAll(except) {
+      allFlyouts.forEach(function(f) {
+        if (f.wrap !== except) f.wrap.classList.remove('flyout-open');
       });
-    });
+    }
+
+    function initFlyout(wrapId, menuId, defaultH) {
+      const wrap = document.getElementById(wrapId);
+      const menu = document.getElementById(menuId);
+      if (!wrap || !menu) return;
+      allFlyouts.push({ wrap, menu });
+
+      function positionMenu() {
+        if (isMobile()) return;
+        // Misura l'altezza reale prima che il menu sia visibile
+        menu.style.visibility = 'hidden';
+        menu.style.display    = 'block';
+        const menuH  = menu.offsetHeight;
+        const menuW  = menu.offsetWidth;
+        menu.style.display    = '';
+        menu.style.visibility = '';
+
+        const rect    = wrap.getBoundingClientRect();
+        const top     = Math.min(rect.top, Math.max(8, window.innerHeight - menuH - 8));
+        // Evita uscita a destra su schermi stretti
+        const left    = Math.min(parseFloat(getComputedStyle(document.documentElement)
+                          .getPropertyValue('--sidebar-w')) || 220,
+                          window.innerWidth - menuW - 8);
+        menu.style.top  = top  + 'px';
+        menu.style.left = Math.max(0, left) + 'px';
+      }
+
+      if (window.matchMedia('(hover: hover)').matches) {
+        // Desktop con mouse: hover
+        wrap.addEventListener('mouseenter', function () {
+          positionMenu();
+          wrap.classList.add('flyout-open');
+        });
+        wrap.addEventListener('mouseleave', function (e) {
+          if (!wrap.contains(e.relatedTarget)) wrap.classList.remove('flyout-open');
+        });
+        menu.addEventListener('mouseleave', function (e) {
+          if (!wrap.contains(e.relatedTarget)) wrap.classList.remove('flyout-open');
+        });
+      } else {
+        // Touch / mobile: click toggle
+        const trigger = wrap.querySelector('.sidebar-flyout-trigger, .notif-bell-btn');
+        if (trigger) {
+          trigger.addEventListener('click', function (e) {
+            e.stopPropagation();
+            const isOpen = wrap.classList.contains('flyout-open');
+            closeAll(wrap);
+            if (!isOpen) { positionMenu(); wrap.classList.add('flyout-open'); }
+          });
+        }
+      }
+    }
+
+    initFlyout('notif-flyout-wrap', 'notif-dropdown',  200);
+    initFlyout('opzioni-flyout',    'opzioni-flyout-menu', 150);
+    initFlyout('rinnovi-flyout',    'rinnovi-flyout-menu', 150);
+    initFlyout('admin-flyout',      'admin-flyout-menu',   400);
+
+    // Chiudi tutti cliccando fuori dalla sidebar
+    document.addEventListener('click', function () { closeAll(null); });
   })();
 </script>
