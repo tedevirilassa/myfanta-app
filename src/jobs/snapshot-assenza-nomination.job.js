@@ -57,7 +57,8 @@ async function _run() {
 }
 
 function scheduleSnapshotAssenzaNomination() {
-  cron.schedule('0 9 * * *', _run, { timezone: 'Europe/Rome' });
+  const cronManager = require('../lib/cron-manager');
+  cronManager.schedule('snapshot-assenza-nomination', '0 9 * * *', 'Snapshot Assenza Nomination', 'Snapshot automatico se nessuna nomination nelle ultime 2 settimane (09:00)', _run);
   console.log('[snapshot-assenza-nom] Job registrato (ogni giorno alle 09:00, Europe/Rome)');
 }
 

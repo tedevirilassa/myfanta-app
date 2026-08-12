@@ -134,8 +134,9 @@ async function _run() {
 }
 
 function scheduleFineStagioneRollover() {
+  const cronManager = require('../lib/cron-manager');
   // 1° luglio ore 02:00
-  cron.schedule('0 2 1 7 *', _run, { timezone: 'Europe/Rome' });
+  cronManager.schedule('fine-stagione-rollover', '0 2 1 7 *', 'Fine Stagione — Rollover (Step 3+4)', 'Svincoli + rinnovi: 1° luglio 02:00', _run);
   console.log('[fine-stagione-rollover] Job registrato (1° luglio 02:00, Europe/Rome)');
 }
 

@@ -20,7 +20,8 @@ async function _run() {
 }
 
 function schedulePrelazioniDecay() {
-  cron.schedule('0 1 * * *', _run, { timezone: 'Europe/Rome' });
+  const cronManager = require('../lib/cron-manager');
+  cronManager.schedule('prelazioni-decay', '0 1 * * *', 'Decadenza Prelazioni', 'Marca DECADUTA le prelazioni scadute ogni giorno alle 01:00', _run);
   console.log('[prelazioni-decay] Job registrato (ogni giorno alle 01:00, Europe/Rome)');
 }
 

@@ -179,7 +179,8 @@ async function _run() {
 }
 
 function scheduleSyncTM() {
-  cron.schedule('0 3 */2 * *', _run, { timezone: 'Europe/Rome' });
+  const cronManager = require('../lib/cron-manager');
+  cronManager.schedule('sync-tm', '0 3 */2 * *', 'Sync Transfermarkt', 'Aggiornamento quotazioni e ruoli ogni 2 giorni alle 03:00', _run);
   console.log('[sync-tm-auto] Job registrato (ogni 2 giorni alle 03:00, Europe/Rome)');
 }
 

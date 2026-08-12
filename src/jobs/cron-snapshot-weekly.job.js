@@ -41,7 +41,8 @@ async function _run() {
 }
 
 function scheduleSnapshotWeekly() {
-  cron.schedule('0 23 * * 0', _run, { timezone: 'Europe/Rome' });
+  const cronManager = require('../lib/cron-manager');
+  cronManager.schedule('snapshot-weekly', '0 23 * * 0', 'Snapshot Finanziario Settimanale', 'Fotografia patrimonio team ogni domenica alle 23:00', _run);
   console.log('[snapshot-weekly] Job registrato (domenica 23:00, Europe/Rome)');
 }
 

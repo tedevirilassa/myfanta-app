@@ -111,7 +111,8 @@ async function _run() {
 }
 
 function scheduleChiusuraOfferte() {
-  cron.schedule('* * * * *', _run, { timezone: 'Europe/Rome' });
+  const cronManager = require('../lib/cron-manager');
+  cronManager.schedule('chiusura-offerte', '* * * * *', 'Chiusura Offerte', 'Email automatica 1 min dopo la chiusura delle offerte P2P', _run);
   console.log('[chiusura-offerte] Job registrato (ogni minuto, Europe/Rome)');
 }
 

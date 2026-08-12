@@ -274,7 +274,8 @@ async function _run() {
 }
 
 function scheduleAnteprimaGiornaliera() {
-  cron.schedule('0 9 * * *', _run, { timezone: 'Europe/Rome' });
+  const cronManager = require('../lib/cron-manager');
+  cronManager.schedule('anteprima-giornaliera', '0 9 * * *', 'Anteprima Giornaliera', 'Email admin alle 09:00 con attività previste per il giorno', _run);
   console.log('[anteprima-giornaliera] Job registrato (ogni giorno alle 09:00, Europe/Rome)');
 }
 

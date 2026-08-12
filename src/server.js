@@ -12,8 +12,17 @@ process.on("unhandledRejection", (reason) => {
   console.error("❌ Unhandled Rejection:", reason);
 });
 
-const server = app.listen(PORT, () => {
+const server = app.listen(PORT, async () => {
   console.log(`✅ [pid=${process.pid}] Server avviato sulla porta ${PORT}`, JSON.stringify(server.address()));
+
+  // Inizializza il cron manager: legge eventuali espressioni custom da parametri DB.
+  try {
+    await require('./lib/cron-manager').init();
+    console.log('[cron-manager] Inizializzato');
+  } catch (err) {
+    console.warn('[cron-manager] Init fallito (uso default):', err.message);
+  }
+
   // Step 2B: solo esecuzione manuale via admin (POST /admin/fine-stagione/step/2b/esegui|esegui-auto).
   // Cron automatico disabilitato per volontà del cliente — il pagamento degli stipendi
   // pluriennali deve essere sempre avviato consapevolmente da un admin.

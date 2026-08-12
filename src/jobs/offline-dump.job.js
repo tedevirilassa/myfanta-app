@@ -336,8 +336,9 @@ async function _run() {
 }
 
 function scheduleOfflineDump() {
+  const cronManager = require('../lib/cron-manager');
   // Ogni giorno alle 00:01 (ora italiana)
-  cron.schedule('1 0 * * *', _run, { timezone: 'Europe/Rome' });
+  cronManager.schedule('offline-dump', '1 0 * * *', 'Dump Offline (xlsx)', 'Export xlsx giornaliero (situazione + rose + liberi) alle 00:01', _run);
   console.log('[offline-dump] Job registrato (ogni giorno alle 00:01, Europe/Rome)');
 }
 

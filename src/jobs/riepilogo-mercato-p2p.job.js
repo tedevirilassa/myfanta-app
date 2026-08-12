@@ -165,7 +165,8 @@ async function _saveIdempotenza(weekKey) {
  * Ogni lunedì alle 08:00 (Europe/Rome).
  */
 function scheduleRiepilogoMercatoP2P() {
-  cron.schedule('0 8 * * 1', _run, { timezone: 'Europe/Rome' });
+  const cronManager = require('../lib/cron-manager');
+  cronManager.schedule('riepilogo-mercato-p2p', '0 8 * * 1', 'Riepilogo Mercato P2P', 'Email + banner riepilogo trattative settimanali ogni lunedì alle 08:00', _run);
   console.log('[riepilogo-p2p] Job registrato (lunedì 08:00, Europe/Rome)');
 }
 

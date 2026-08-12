@@ -51,6 +51,11 @@ router.post("/svincoli-inattivi/applica", ctrl.approveSvincoliInattivi);
 // ── Strumenti Manuali (hub funzioni automatizzate) ──────
 router.get("/manual-old", ctrl.showManualOld);
 
+// ── Cron Jobs ────────────────────────────────────────────
+router.get("/cron-jobs",             ctrl.showCronJobs);
+router.post("/cron-jobs/:id/save",   express.urlencoded({ extended: false }), ctrl.saveCronExpr);
+router.post("/cron-jobs/:id/reset",  ctrl.resetCronExpr);
+
 // ── Fine stagione (rollover 30 giugno) ──────────────────
 const fineStagioneCtrl = require("../controllers/fine-stagione.controller");
 router.get("/fine-stagione",         fineStagioneCtrl.showFineStagione);
