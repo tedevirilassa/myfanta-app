@@ -166,8 +166,9 @@ async function _saveIdempotenza(auctionKey) {
  * Registra il cron job (chiamato una sola volta da server.js).
  */
 function scheduleRiepilogoNomination() {
+  const cronManager = require('../lib/cron-manager');
   // Controlla ogni minuto
-  cron.schedule('* * * * *', _run, { timezone: 'Europe/Rome' });
+  cronManager.schedule('riepilogo-nomination', '* * * * *', 'Riepilogo Nomination', 'Email automatica 1 min dopo la chiusura delle nomination', _run);
   console.log('[riepilogo-nom] Job registrato (ogni minuto, Europe/Rome)');
 }
 

@@ -40,7 +40,8 @@ async function _run() {
 }
 
 function scheduleSvincoliAlert() {
-  cron.schedule('0 10 * * 3', _run, { timezone: 'Europe/Rome' });
+  const cronManager = require('../lib/cron-manager');
+  cronManager.schedule('svincoli-alert', '0 10 * * 3', 'Alert Svincoli Inattivi', 'Notifica admin giocatori inattivi da svincolare ogni mercoledì alle 10:00', _run);
   console.log('[svincoli-alert] Job registrato (mercoledì 10:00, Europe/Rome)');
 }
 

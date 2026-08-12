@@ -19,8 +19,9 @@ async function _run() {
 }
 
 function scheduleCedibiliReset() {
+  const cronManager = require('../lib/cron-manager');
   // 0 0 1 */2 * = mezzanotte del 1° di ogni mese pari
-  cron.schedule('0 0 1 */2 *', _run, { timezone: 'Europe/Rome' });
+  cronManager.schedule('cedibili-reset', '0 0 1 */2 *', 'Reset Flag Cedibili', 'Reset bimestrale flag cedibile su tutti i giocatori (mezzanotte 1° mese pari)', _run);
   console.log('[cedibili-reset] Job registrato (1° di ogni mese pari alle 00:00, Europe/Rome)');
 }
 

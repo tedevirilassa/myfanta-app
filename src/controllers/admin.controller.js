@@ -1913,7 +1913,64 @@ async function refreshWhatsappGroups(req, res) {
   res.redirect('/admin/parametri?warefreshed=' + groups.length);
 }
 
-module.exports = { listUsers, toggleActive, resetPassword, showInvite, inviteUser, showEditProfile, saveEditProfile, showPannello, showAdminDashboard, showManualOld, inlineEditUser, showNuovoContratto, saveNuovoContratto, listContrattiRiepilogo, saveEditContratto, annullaContratto, listLog, rollbackLog, changeRole, createGiocatore, updateGiocatore, deleteGiocatore, deleteUser, assignFantaTeam, listSituazioneFinanziaria, assignFantaTeamToSituazione, adjustCrediti, saveUserFields, listParametri, saveParametro, saveSerieATeams, addSerieATeam, removeSerieATeam, initRuoliTM, listRosa, showRosa, saveRosa, syncQuotazioni, showSyncTransfermarkt, checkScrapingOggi, runScrapeTransfermarkt, importTransfermarkt, exportQuotazioniCsv, showPremi, savePremi, showPremiCombinati, showPremiClassifica, savePremiClassifica, showRealignRuoli, applyRealignRuoli, listSvincoliInattivi, approveSvincoliInattivi, startImpersonate, stopImpersonate, showCalendarioAzioni, saveCalendarioDate, saveNominationCalendario, listPrelazioni, decadiPrelazione, creaPropostaRiscatto, saveParametroRoseMod, showRoseModTest, saveRoseModCategorie, getWhatsappPage, getWhatsappStatus, getWhatsappGroups, reinitWhatsapp, resetWhatsappSession, sendWhatsappTest, refreshWhatsappGroups, resendWhatsapp, showRegolamentoAdmin, uploadRegolamento };
+module.exports = { listUsers, toggleActive, resetPassword, showInvite, inviteUser, showEditProfile, saveEditProfile, showPannello, showAdminDashboard, showManualOld, showCronJobs, saveCronExpr, resetCronExpr, inlineEditUser, showNuovoContratto, saveNuovoContratto, listContrattiRiepilogo, saveEditContratto, annullaContratto, listLog, rollbackLog, changeRole, createGiocatore, updateGiocatore, deleteGiocatore, deleteUser, assignFantaTeam, listSituazioneFinanziaria, assignFantaTeamToSituazione, adjustCrediti, saveUserFields, listParametri, saveParametro, saveSerieATeams, addSerieATeam, removeSerieATeam, initRuoliTM, listRosa, showRosa, saveRosa, syncQuotazioni, showSyncTransfermarkt, checkScrapingOggi, runScrapeTransfermarkt, importTransfermarkt, exportQuotazioniCsv, showPremi, savePremi, showPremiCombinati, showPremiClassifica, savePremiClassifica, showRealignRuoli, applyRealignRuoli, listSvincoliInattivi, approveSvincoliInattivi, startImpersonate, stopImpersonate, showCalendarioAzioni, saveCalendarioDate, saveNominationCalendario, listPrelazioni, decadiPrelazione, creaPropostaRiscatto, saveParametroRoseMod, showRoseModTest, saveRoseModCategorie, getWhatsappPage, getWhatsappStatus, getWhatsappGroups, reinitWhatsapp, resetWhatsappSession, sendWhatsappTest, refreshWhatsappGroups, resendWhatsapp, showRegolamentoAdmin, uploadRegolamento };
+
+// ── GET /admin/cron-jobs ──────────────────────────────────────────────────────
+function showCronJobs(req, res) {
+  const cronManager = require('../lib/cron-manager');
+  const jobs = cronManager.getAll();
+  // Aggiunge step2b come voce statica (disabilitato by design)
+  const STEP2B = {
+    id: 'step2b',
+    label: 'Step 2B — Stipendi Pluriennali',
+    desc: 'Addebito stipendi contratti pluriennali: 1° luglio 03:00 — disabilitato, solo esecuzione manuale.',
+    defaultExpr: '0 3 1 7 *',
+    expr: '0 3 1 7 *',
+    isCustom: false,
+    disabled: true,
+  };
+  res.render('admin/cron-jobs', {
+    currentUser: req.user,
+    jobs: [...jobs, STEP2B],
+    message: req.query.msg   ? decodeURIComponent(req.query.msg)   : null,
+    error:   req.query.error ? decodeURIComponent(req.query.error)  : null,
+  });
+}
+
+// ── POST /admin/cron-jobs/:id/save ────────────────────────────────────────────
+async function saveCronExpr(req, res) {
+  const { id } = req.params;
+  const expr = (req.body.expr || '').trim();
+  try {
+    const cronManager = require('../lib/cron-manager');
+    await cronManager.setExpr(id, expr);
+    await logAction({
+      azione: 'UPDATE', entita: 'cron_job', entitaId: null,
+      dettaglio: JSON.stringify({ jobId: id, expr }),
+      adminId: req.user.id,
+    });
+    res.redirect('/admin/cron-jobs?msg=' + encodeURIComponent(`✅ Job "${id}" rieschedulato: ${expr}`))
+  } catch (err) {
+    res.redirect('/admin/cron-jobs?error=' + encodeURIComponent(err.message));
+  }
+}
+
+// ── POST /admin/cron-jobs/:id/reset ──────────────────────────────────────────
+async function resetCronExpr(req, res) {
+  const { id } = req.params;
+  try {
+    const cronManager = require('../lib/cron-manager');
+    await cronManager.resetExpr(id);
+    await logAction({
+      azione: 'UPDATE', entita: 'cron_job', entitaId: null,
+      dettaglio: JSON.stringify({ jobId: id, action: 'reset_to_default' }),
+      adminId: req.user.id,
+    });
+    res.redirect('/admin/cron-jobs?msg=' + encodeURIComponent(`✅ Job "${id}" ripristinato al default`))
+  } catch (err) {
+    res.redirect('/admin/cron-jobs?error=' + encodeURIComponent(err.message));
+  }
+}
 
 // ── GET /admin/manual-old ─────────────────────────────────────────────────────
 async function showManualOld(req, res) {

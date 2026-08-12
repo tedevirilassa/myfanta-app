@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <%- include('../partials/head', { title: 'Cron Jobs' }) %>
+  <style>
+    .cj-grid { display: grid; gap: 14px; }
+    .cj-card {
+      background: var(--white);
+      border-radius: 12px;
+      box-shadow: 0 2px 10px rgba(92,15,15,.08);
+      border-left: 4px solid var(--gray-200);
+      padding: 18px 22px;
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 16px;
+      align-items: start;
+    }
+    .cj-card.has-custom { border-left-color: #f59e0b; }
+    .cj-card.is-disabled { border-left-color: var(--gray-200); opacity: .7; }
+    .cj-label { font-size: .95rem; font-weight: 800; color: var(--green-dark); }
+    .cj-desc  { font-size: .78rem; color: var(--gray-500); margin-top: 3px; }
+    .cj-badge-custom {
+      font-size: .62rem; font-weight: 700; text-transform: uppercase;
+      background: #fef3c7; color: #92400e; border-radius: 99px;
+      padding: 2px 7px; letter-spacing: .3px; margin-left: 6px;
+    }
+    .cj-badge-disabled {
+      font-size: .62rem; font-weight: 700; text-transform: uppercase;
+      background: #f1f5f9; color: var(--gray-400); border-radius: 99px;
+      padding: 2px 7px; letter-spacing: .3px; margin-left: 6px;
+    }
+    .cj-human {
+      font-size: .82rem; font-weight: 600; color: var(--green-dark);
+      background: #f0fdf4; border: 1px solid #bbf7d0;
+      border-radius: 6px; padding: 4px 10px; display: inline-block;
+      margin-top: 6px;
+    }
+    .cj-human.is-custom { background: #fef9c3; border-color: #fde68a; color: #92400e; }
+    .cj-form-area { min-width: 320px; }
+    .cj-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+    .cj-select, .cj-input-num, .cj-input-time {
+      padding: 5px 9px; border: 1.5px solid var(--gray-200); border-radius: 6px;
+      font-size: .82rem; background: #fafdfa; outline: none;
+    }
+    .cj-select:focus, .cj-input-num:focus, .cj-input-time:focus {
+      border-color: var(--green-mid); box-shadow: 0 0 0 2px rgba(140,26,26,.1);
+    }
+    .cj-select { min-width: 200px; }
+    .cj-input-num { width: 64px; text-align: center; }
+    .cj-input-time { width: 90px; }
+    .cj-preview {
+      font-size: .72rem; font-family: "Courier New", monospace;
+      color: var(--gray-400); background: #f8fafc;
+      border: 1px solid var(--gray-200); border-radius: 4px;
+      padding: 2px 7px; margin-top: 6px; display: inline-block;
+    }
+    .cj-actions { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+    .param-group { display: flex; gap: 8px; align-items: center; }
+    .param-label { font-size: .78rem; color: var(--gray-500); white-space: nowrap; }
+  </style>
+</head>
+<body>
+<%- include('../partials/nav') %>
+<%- include('./_tabs') %>
+
+<div class="container" style="max-width:900px;">
+
+  <div class="page-header">
+    <h1>⏱️ Cron Jobs</h1>
+    <span style="font-size:.82rem;color:var(--gray-500);">Cadenza dei job schedulati. Le modifiche hanno effetto immediato senza restart.</span>
+  </div>
+
+  <% if (typeof message !== 'undefined' && message) { %>
+  <div class="alert alert-success"><%- message %></div>
+  <% } %>
+  <% if (typeof error !== 'undefined' && error) { %>
+  <div class="alert alert-error">❌ <%= error %></div>
+  <% } %>
+
+  <div class="cj-grid">
+    <% for (const job of jobs) { %>
+    <div class="cj-card <%= job.isCustom ? 'has-custom' : '' %> <%= job.disabled ? 'is-disabled' : '' %>">
+
+      <%/* Left: info */%>
+      <div>
+        <div class="cj-label">
+          <%= job.label %>
+          <% if (job.disabled) { %><span class="cj-badge-disabled">Solo manuale</span><% } %>
+          <% if (job.isCustom) { %><span class="cj-badge-custom">Personalizzata</span><% } %>
+        </div>
+        <div class="cj-desc"><%= job.desc %></div>
+        <div class="cj-human <%= job.isCustom ? 'is-custom' : '' %>" id="human-<%= job.id %>"></div>
+      </div>
+
+      <%/* Right: form */%>
+      <div class="cj-form-area">
+        <% if (!job.disabled) { %>
+        <form action="/admin/cron-jobs/<%= job.id %>/save" method="POST" id="form-<%= job.id %>">
+          <input type="hidden" name="expr" id="expr-<%= job.id %>" value="<%= job.expr %>">
+
+          <div class="cj-row">
+            <select class="cj-select" id="type-<%= job.id %>" onchange="onTypeChange('<%= job.id %>')">
+              <option value="every-minute">Ogni minuto</option>
+              <option value="every-n-minutes">Ogni N minuti</option>
+              <option value="daily">Ogni giorno alle HH:MM</option>
+              <option value="every-n-days">Ogni N giorni alle HH:MM</option>
+              <option value="weekly">Ogni settimana (giorno + ora)</option>
+              <option value="monthly">Ogni mese (giorno + ora)</option>
+              <option value="every-n-months">Ogni N mesi (giorno + ora)</option>
+              <option value="annually">Una volta l'anno (data + ora)</option>
+            </select>
+          </div>
+
+          <%/* Param groups — shown/hidden via JS */%>
+          <div class="cj-row" id="p-n-minutes-<%= job.id %>" style="display:none">
+            <span class="param-label">Ogni</span>
+            <input type="number" class="cj-input-num" id="nmin-<%= job.id %>" min="2" max="59" value="5">
+            <span class="param-label">minuti</span>
+          </div>
+
+          <div class="cj-row" id="p-time-<%= job.id %>" style="display:none">
+            <span class="param-label">Alle</span>
+            <input type="time" class="cj-input-time" id="time-<%= job.id %>" value="03:00">
+          </div>
+
+          <div class="cj-row" id="p-n-days-<%= job.id %>" style="display:none">
+            <span class="param-label">Ogni</span>
+            <input type="number" class="cj-input-num" id="ndays-<%= job.id %>" min="2" max="31" value="2">
+            <span class="param-label">giorni</span>
+          </div>
+
+          <div class="cj-row" id="p-dow-<%= job.id %>" style="display:none">
+            <span class="param-label">Il</span>
+            <select class="cj-select" id="dow-<%= job.id %>" style="min-width:130px">
+              <option value="0">Domenica</option>
+              <option value="1">Lunedì</option>
+              <option value="2">Martedì</option>
+              <option value="3">Mercoledì</option>
+              <option value="4">Giovedì</option>
+              <option value="5">Venerdì</option>
+              <option value="6">Sabato</option>
+            </select>
+          </div>
+
+          <div class="cj-row" id="p-dom-<%= job.id %>" style="display:none">
+            <span class="param-label">Il giorno</span>
+            <input type="number" class="cj-input-num" id="dom-<%= job.id %>" min="1" max="31" value="1">
+            <span class="param-label">del mese</span>
+          </div>
+
+          <div class="cj-row" id="p-n-months-<%= job.id %>" style="display:none">
+            <span class="param-label">Ogni</span>
+            <input type="number" class="cj-input-num" id="nmonths-<%= job.id %>" min="2" max="12" value="2">
+            <span class="param-label">mesi</span>
+          </div>
+
+          <div class="cj-row" id="p-annual-<%= job.id %>" style="display:none">
+            <span class="param-label">Il</span>
+            <input type="number" class="cj-input-num" id="adom-<%= job.id %>" min="1" max="31" value="1">
+            <select class="cj-select" id="amonth-<%= job.id %>" style="min-width:120px">
+              <option value="1">Gennaio</option>
+              <option value="2">Febbraio</option>
+              <option value="3">Marzo</option>
+              <option value="4">Aprile</option>
+              <option value="5">Maggio</option>
+              <option value="6">Giugno</option>
+              <option value="7">Luglio</option>
+              <option value="8">Agosto</option>
+              <option value="9">Settembre</option>
+              <option value="10">Ottobre</option>
+              <option value="11">Novembre</option>
+              <option value="12">Dicembre</option>
+            </select>
+          </div>
+
+          <div id="p-preview-<%= job.id %>" class="cj-preview"></div>
+
+          <div class="cj-actions">
+            <button type="submit" class="btn btn-sm btn-primary">Salva</button>
+            <% if (job.isCustom) { %>
+            </form>
+            <form action="/admin/cron-jobs/<%= job.id %>/reset" method="POST" style="margin:0">
+              <button type="submit" class="btn btn-sm btn-secondary"
+                      onclick="return confirm('Ripristinare la cadenza originale?')">Ripristina default</button>
+            </form>
+            <% } else { %>
+            </form>
+            <% } %>
+          </div>
+
+        <% } else { %>
+          <span style="font-size:.8rem;color:var(--gray-400);font-style:italic">Solo esecuzione manuale — non schedulabile</span>
+        <% } %>
+      </div>
+
+    </div>
+    <% } %>
+  </div>
+
+  <div style="margin-top:20px;font-size:.75rem;color:var(--gray-400);background:#f8fafc;border-radius:8px;padding:10px 14px;">
+    Le espressioni cron vengono salvate in <code>parametri</code> e applicate immediatamente al processo in esecuzione.
+    Al prossimo riavvio del server i valori personalizzati vengono riletti dal DB.
+  </div>
+
+</div>
+
+<script>
+// ── Costanti ──────────────────────────────────────────────────────────────────
+const DAYS_IT   = ['Domenica','Lunedì','Martedì','Mercoledì','Giovedì','Venerdì','Sabato'];
+const MONTHS_IT = ['','Gennaio','Febbraio','Marzo','Aprile','Maggio','Giugno','Luglio','Agosto','Settembre','Ottobre','Novembre','Dicembre'];
+const pad = n => String(n).padStart(2,'0');
+
+// ── Parser: cron → struttura leggibile ────────────────────────────────────────
+function parseCron(expr) {
+  const p = (expr || '').trim().split(/\s+/);
+  if (p.length !== 5) return { type: 'daily', hour: 0, min: 0 };
+  const [min, hour, dom, month, dow] = p;
+  const isNum  = s => /^\d+$/.test(s);
+  const isStep = s => /^\*\/\d+$/.test(s);
+  const step   = s => parseInt(s.split('/')[1]);
+
+  if (expr === '* * * * *')                                            return { type: 'every-minute' };
+  if (isStep(min) && hour==='*' && dom==='*' && month==='*' && dow==='*') return { type: 'every-n-minutes', n: step(min) };
+  if (isNum(min)  && isNum(hour)  && dom==='*' && month==='*' && dow==='*') return { type: 'daily', hour: +hour, min: +min };
+  if (isNum(min)  && isNum(hour)  && isStep(dom) && month==='*' && dow==='*') return { type: 'every-n-days',   n: step(dom),   hour: +hour, min: +min };
+  if (isNum(min)  && isNum(hour)  && dom==='*'   && month==='*' && isNum(dow)) return { type: 'weekly',         dow: +dow,      hour: +hour, min: +min };
+  if (isNum(min)  && isNum(hour)  && isNum(dom)  && month==='*' && dow==='*')   return { type: 'monthly',        dom: +dom,      hour: +hour, min: +min };
+  if (isNum(min)  && isNum(hour)  && isNum(dom)  && isStep(month) && dow==='*') return { type: 'every-n-months', dom: +dom,  n: step(month), hour: +hour, min: +min };
+  if (isNum(min)  && isNum(hour)  && isNum(dom)  && isNum(month) && dow==='*')  return { type: 'annually',       dom: +dom, month: +month,  hour: +hour, min: +min };
+  return { type: 'daily', hour: 0, min: 0 };
+}
+
+// ── Humanizer: struttura → testo italiano ────────────────────────────────────
+function humanize(p) {
+  if (typeof p === 'string') p = parseCron(p);
+  const t = `${pad(p.hour||0)}:${pad(p.min||0)}`;
+  switch (p.type) {
+    case 'every-minute':   return 'Ogni minuto';
+    case 'every-n-minutes':return `Ogni ${p.n} minuti`;
+    case 'daily':          return `Ogni giorno alle ${t}`;
+    case 'every-n-days':   return `Ogni ${p.n} giorni alle ${t}`;
+    case 'weekly':         return `Ogni ${DAYS_IT[p.dow]} alle ${t}`;
+    case 'monthly':        return `Il ${p.dom} di ogni mese alle ${t}`;
+    case 'every-n-months': return `Il ${p.dom} ogni ${p.n} mesi alle ${t}`;
+    case 'annually':       return `${p.dom} ${MONTHS_IT[p.month]} alle ${t}`;
+    default: return '—';
+  }
+}
+
+// ── Composer: struttura → espressione cron ───────────────────────────────────
+function composeCron(p) {
+  switch (p.type) {
+    case 'every-minute':    return '* * * * *';
+    case 'every-n-minutes': return `*/${p.n} * * * *`;
+    case 'daily':           return `${p.min} ${p.hour} * * *`;
+    case 'every-n-days':    return `${p.min} ${p.hour} */${p.n} * *`;
+    case 'weekly':          return `${p.min} ${p.hour} * * ${p.dow}`;
+    case 'monthly':         return `${p.min} ${p.hour} ${p.dom} * *`;
+    case 'every-n-months':  return `${p.min} ${p.hour} ${p.dom} */${p.n} *`;
+    case 'annually':        return `${p.min} ${p.hour} ${p.dom} ${p.month} *`;
+    default: return '* * * * *';
+  }
+}
+
+// ── Leggi parametri correnti dal form ────────────────────────────────────────
+function readParams(id) {
+  const type = document.getElementById('type-' + id).value;
+  const timeEl = document.getElementById('time-' + id);
+  const [h, m] = timeEl && timeEl.value ? timeEl.value.split(':').map(Number) : [0, 0];
+  const p = { type, hour: h, min: m };
+  if (type === 'every-n-minutes') p.n = +document.getElementById('nmin-' + id).value || 5;
+  if (type === 'every-n-days')    p.n = +document.getElementById('ndays-' + id).value || 2;
+  if (type === 'weekly')          p.dow = +document.getElementById('dow-' + id).value;
+  if (type === 'monthly')         p.dom = +document.getElementById('dom-' + id).value || 1;
+  if (type === 'every-n-months') { p.dom = +document.getElementById('dom-' + id).value || 1; p.n = +document.getElementById('nmonths-' + id).value || 2; }
+  if (type === 'annually')       { p.dom = +document.getElementById('adom-' + id).value || 1; p.month = +document.getElementById('amonth-' + id).value || 1; }
+  return p;
+}
+
+// ── Aggiorna preview + hidden input ──────────────────────────────────────────
+function updatePreview(id) {
+  const p    = readParams(id);
+  const expr = composeCron(p);
+  document.getElementById('expr-' + id).value    = expr;
+  document.getElementById('p-preview-' + id).textContent = expr;
+}
+
+// ── Mostra/nascondi gruppi parametri in base al tipo ─────────────────────────
+function onTypeChange(id) {
+  const type = document.getElementById('type-' + id).value;
+  const show = (sfx, yes) => {
+    const el = document.getElementById(sfx + '-' + id);
+    if (el) el.style.display = yes ? 'flex' : 'none';
+  };
+  show('p-n-minutes',  type === 'every-n-minutes');
+  show('p-time',       !['every-minute','every-n-minutes'].includes(type));
+  show('p-n-days',     type === 'every-n-days');
+  show('p-dow',        type === 'weekly');
+  show('p-dom',        ['monthly','every-n-months'].includes(type));
+  show('p-n-months',   type === 'every-n-months');
+  show('p-annual',     type === 'annually');
+  updatePreview(id);
+}
+
+// ── Inizializza un job al caricamento della pagina ───────────────────────────
+function initJob(id, expr) {
+  const p    = parseCron(expr);
+  const type = p.type;
+
+  // Seleziona il tipo corretto
+  const sel = document.getElementById('type-' + id);
+  if (sel) sel.value = type;
+
+  // Imposta i valori
+  const setVal = (elId, val) => { const el = document.getElementById(elId); if (el) el.value = val; };
+  const h = p.hour || 0, m = p.min || 0;
+  setVal('time-'    + id, `${pad(h)}:${pad(m)}`);
+  if (p.n && type === 'every-n-minutes') setVal('nmin-'    + id, p.n);
+  if (p.n && type === 'every-n-days')    setVal('ndays-'   + id, p.n);
+  if (p.dow   != null) setVal('dow-'     + id, p.dow);
+  if (p.dom   != null) setVal('dom-'     + id, p.dom);
+  if (p.n && type === 'every-n-months') { setVal('dom-' + id, p.dom); setVal('nmonths-' + id, p.n); }
+  if (type === 'annually') { setVal('adom-' + id, p.dom); setVal('amonth-' + id, p.month); }
+
+  // Aggiunge listener a tutti gli input del form
+  const form = document.getElementById('form-' + id);
+  if (form) {
+    form.querySelectorAll('select, input[type=number], input[type=time]').forEach(el => {
+      el.addEventListener('change', () => updatePreview(id));
+      el.addEventListener('input',  () => updatePreview(id));
+    });
+  }
+
+  // Mostra gruppi corretti e aggiorna human label
+  onTypeChange(id);
+  const humanEl = document.getElementById('human-' + id);
+  if (humanEl) {
+    humanEl.textContent = humanize(p);
+    // aggiorna human label live quando cambiano i controlli
+    if (form) form.addEventListener('change', () => {
+      humanEl.textContent = humanize(readParams(id));
+    });
+  }
+}
+
+// ── Bootstrap ────────────────────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', function() {
+  const jobs = <%- JSON.stringify(jobs.filter(j => !j.disabled).map(j => ({ id: j.id, expr: j.expr }))) %>;
+  jobs.forEach(j => initJob(j.id, j.expr));
+
+  // Human label per job disabilitati (read-only)
+  const allJobs = <%- JSON.stringify(jobs.map(j => ({ id: j.id, expr: j.expr }))) %>;
+  allJobs.forEach(j => {
+    const el = document.getElementById('human-' + j.id);
+    if (el && !el.textContent) el.textContent = humanize(j.expr);
+  });
+});
+</script>
+</body>
+</html>

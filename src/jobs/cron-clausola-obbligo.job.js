@@ -61,7 +61,8 @@ async function _run() {
 }
 
 function scheduleCronClausolaObbligo() {
-  cron.schedule('0 8 * * *', _run, { timezone: 'Europe/Rome' });
+  const cronManager = require('../lib/cron-manager');
+  cronManager.schedule('clausola-obbligo', '0 8 * * *', 'Clausola Obbligo Ricompra', 'Esegue automaticamente i contratti ObbligoRicompra scaduti ogni giorno alle 08:00', _run);
   console.log('[cron-clausola-obbligo] Job registrato (ogni giorno alle 08:00, Europe/Rome)');
 }
 

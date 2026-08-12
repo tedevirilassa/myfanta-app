@@ -124,8 +124,9 @@ async function _run() {
 }
 
 function scheduleFineStagioneStep2() {
+  const cronManager = require('../lib/cron-manager');
   // 30 giugno ore 05:00
-  cron.schedule('0 5 30 6 *', _run, { timezone: 'Europe/Rome' });
+  cronManager.schedule('fine-stagione-step2', '0 5 30 6 *', 'Fine Stagione — Step 2 (Decisione Rinnovi)', 'Approva/rifiuta proposte rinnovo in base al salary cap: 30 giugno 05:00', _run);
   console.log('[fine-stagione-step2] Job registrato (30 giugno 05:00, Europe/Rome)');
 }
 
