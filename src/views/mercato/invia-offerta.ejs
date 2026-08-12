@@ -15,6 +15,13 @@
       border-radius:8px; font-size:.9rem; background:#fafdfa; outline:none;
     }
     select:focus, input[type=number]:focus { border-color:var(--green-mid); box-shadow:0 0 0 2px rgba(140,26,26,.15); }
+
+    .cedibili-wrap { overflow-x:auto; -webkit-overflow-scrolling:touch; }
+    .cedibili-wrap table { min-width:520px; }
+    @media (max-width:520px) {
+      .col-sq { display:none; }
+      .cedibili-wrap table { min-width:380px; }
+    }
   </style>
 </head>
 <body>
@@ -37,11 +44,12 @@
       <p style="font-size:.82rem;color:#6b7280;margin-bottom:12px;">
         Questi giocatori sono stati messi in vendita dai rispettivi presidenti. Clicca su <strong>Fai offerta</strong> per aprire il form.
       </p>
+      <div class="cedibili-wrap">
       <table style="width:100%;border-collapse:collapse;font-size:.84rem;">
         <thead><tr style="background:#fef3c7;">
           <th style="padding:7px 10px;text-align:left;color:#92400e;">R</th>
           <th style="padding:7px 10px;text-align:left;color:#92400e;">Giocatore</th>
-          <th style="padding:7px 10px;text-align:left;color:#92400e;">Squadra</th>
+          <th class="col-sq" style="padding:7px 10px;text-align:left;color:#92400e;">Squadra</th>
           <th style="padding:7px 10px;text-align:left;color:#92400e;">Valore TM</th>
           <th style="padding:7px 10px;text-align:left;color:#92400e;">Team</th>
           <th style="padding:7px 10px;"></th>
@@ -53,12 +61,12 @@
               <span style="display:inline-block;width:20px;height:20px;line-height:20px;text-align:center;border-radius:50%;font-weight:800;font-size:.65rem;color:#fff;background:<%= c.ruolo==='P'?'#64748b':c.ruolo==='D'?'#2563eb':c.ruolo==='C'?'#16a34a':'#dc2626' %>;"><%= c.ruolo %></span>
             </td>
             <td style="padding:7px 10px;font-weight:600;"><%= c.nome %></td>
-            <td style="padding:7px 10px;color:#6b7280;"><%= c.squadra || '—' %></td>
+            <td class="col-sq" style="padding:7px 10px;color:#6b7280;"><%= c.squadra || '—' %></td>
             <td style="padding:7px 10px;"><%= c.valore != null ? c.valore.toFixed(2) + ' M' : '—' %></td>
             <td style="padding:7px 10px;"><%= c.teamNome %> <span style="color:#9ca3af;font-size:.78rem;">(<%= c.presidente %>)</span></td>
             <td style="padding:7px 10px;text-align:right;">
               <a href="/mercato/invia-offerta?teamId=<%= c.teamId %>"
-                 style="padding:4px 12px;background:#1d6fa4;color:#fff;border-radius:6px;font-size:.78rem;font-weight:700;text-decoration:none;">
+                 style="padding:4px 12px;background:#1d6fa4;color:#fff;border-radius:6px;font-size:.78rem;font-weight:700;text-decoration:none;white-space:nowrap;">
                 Fai offerta →
               </a>
             </td>
@@ -66,6 +74,7 @@
           <% }) %>
         </tbody>
       </table>
+      </div>
     </div>
     <% } %>
 
@@ -136,6 +145,12 @@
                    step="0.01" min="0" placeholder="es. 18.00"
                    oninput="aggiornaHintClausola()">
             <div id="clausola-hint" style="font-size:.72rem;color:var(--gray-400);margin-top:3px;"></div>
+          </div>
+
+          <div id="scadenza-clausola-wrap" style="display:none;">
+            <label for="scadenzaClausola">Scadenza clausola <span style="font-weight:400;color:var(--gray-400);">(entro quando esercitarla)</span></label>
+            <input type="date" name="scadenzaClausola" id="scadenzaClausola"
+                   style="width:100%; padding:10px 12px; border:1.5px solid var(--gray-200); border-radius:8px; font-size:.9rem; background:#fafdfa;">
           </div>
 
           <label for="dataDecorrenza">Data decorrenza (MM-YYYY)</label>
@@ -225,12 +240,19 @@
     }
 
     function aggiornaHintClausola() {
-      const clausola = document.getElementById('clausola').value;
-      const wrap     = document.getElementById('clausola-wrap');
-      const hint     = document.getElementById('clausola-hint');
+      const clausola     = document.getElementById('clausola').value;
+      const wrap         = document.getElementById('clausola-wrap');
+      const hint         = document.getElementById('clausola-hint');
+      const scadenzaWrap = document.getElementById('scadenza-clausola-wrap');
 
-      if (!clausola) { wrap.style.display = 'none'; return; }
+      const RICOMPRA = ['DirittoRicompra', 'ObbligoRicompra'];
+      if (!clausola) {
+        wrap.style.display = 'none';
+        scadenzaWrap.style.display = 'none';
+        return;
+      }
       wrap.style.display = 'block';
+      scadenzaWrap.style.display = RICOMPRA.includes(clausola) ? 'block' : 'none';
 
       const RISCATTI = ['DirittoRiscatto', 'ObbligoRiscatto'];
       const base = RISCATTI.includes(clausola)

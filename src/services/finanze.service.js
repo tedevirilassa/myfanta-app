@@ -43,6 +43,8 @@ const CAUSALI = Object.freeze({
   SVINCOLO_RIMBORSO_CLAUSOLA:      "SVINCOLO_RIMBORSO_CLAUSOLA",
   SVINCOLO_RIMBORSO:               "SVINCOLO_RIMBORSO",
   RISCATTO_PRELAZIONE:             "RISCATTO_PRELAZIONE",
+  RICOMPRA_CLAUSOLA_ACQUISTO:      "RICOMPRA_CLAUSOLA_ACQUISTO",  // team che esercita la ricompra paga
+  RICOMPRA_CLAUSOLA_VENDITA:       "RICOMPRA_CLAUSOLA_VENDITA",   // team che cede il giocatore incassa
   ALTRO:                           "ALTRO",
 });
 

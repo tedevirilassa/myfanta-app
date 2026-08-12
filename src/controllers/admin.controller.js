@@ -3315,7 +3315,7 @@ async function saveEditContratto(req, res) {
   if (isNaN(id)) return res.redirect("/admin/contratti/riepilogo");
 
   const {
-    tipo, clausola, dataStipula, durataContratto,
+    tipo, clausola, importoClausola, scadenzaClausola: scadenzaClausolaRaw, dataStipula, durataContratto,
     dataFine, valoreGiocatore, importoOperazione, provenienza, destinazione,
   } = req.body;
 
@@ -3334,8 +3334,10 @@ async function saveEditContratto(req, res) {
     return res.redirect(`/admin/contratti/riepilogo?edited=${id}&error=${encodeURIComponent(errors.join(" "))}`);
   }
 
-  const valore  = valoreGiocatore  ? parseFloat(valoreGiocatore)  : null;
-  const importo = importoOperazione ? parseFloat(importoOperazione) : null;
+  const valore            = valoreGiocatore  ? parseFloat(valoreGiocatore)  : null;
+  const importo           = importoOperazione ? parseFloat(importoOperazione) : null;
+  const impClausola       = importoClausola   ? parseFloat(importoClausola)   : null;
+  const scadenzaClausolaDate = scadenzaClausolaRaw ? new Date(scadenzaClausolaRaw) : null;
 
   // Converte MM-YYYY in ISO timestamp (giÃ  ISO lo lascia invariato)
   function mmYyyyToIso(val, lastDay = false) {
@@ -3361,7 +3363,7 @@ async function saveEditContratto(req, res) {
   // Leggi stato prima della modifica
   const contrattoPre = await prisma.contratto.findUnique({
     where: { id },
-    select: { tipo: true, clausola: true, dataStipula: true, durataContratto: true,
+    select: { tipo: true, clausola: true, importoClausola: true, scadenzaClausola: true, dataStipula: true, durataContratto: true,
               dataFine: true, valoreGiocatore: true, importoOperazione: true, provenienza: true, destinazione: true },
   });
 
@@ -3370,6 +3372,8 @@ async function saveEditContratto(req, res) {
     data: {
       tipo,
       clausola:          clausola || null,
+      importoClausola:   Number.isFinite(impClausola) ? impClausola : null,
+      scadenzaClausola:  scadenzaClausolaDate && !isNaN(scadenzaClausolaDate) ? scadenzaClausolaDate : null,
       dataStipula:       dataStipulaIso,
       durataContratto:   durata,
       dataFine:          dataFineIso,

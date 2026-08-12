@@ -327,6 +327,8 @@
               data-fanta-team-id="<%= c.fantaTeamId %>"
               data-fanta-team-nome="<%= c.fantaTeam.nome %>"
               data-clausola="<%= c.clausola || '' %>"
+              data-importo-clausola="<%= c.importoClausola != null ? parseFloat(c.importoClausola).toFixed(2) : '' %>"
+              data-scadenza-clausola="<%= c.scadenzaClausola ? new Date(c.scadenzaClausola).toISOString().slice(0,10) : '' %>"
               data-data-stipula="<%= c.dataStipula %>"
               data-durata="<%= c.durataContratto %>"
               data-data-fine="<%= c.dataFine || '' %>"
@@ -412,6 +414,18 @@
 
         <div class="d-form-row">
           <div class="d-form-group">
+            <label for="d-importo-clausola">Importo clausola (M€)</label>
+            <input type="number" id="d-importo-clausola" name="importoClausola"
+                   min="0" step="0.01" placeholder="es. 18.00">
+          </div>
+          <div class="d-form-group">
+            <label for="d-scadenza-clausola">Scadenza clausola</label>
+            <input type="date" id="d-scadenza-clausola" name="scadenzaClausola">
+          </div>
+        </div>
+
+        <div class="d-form-row">
+          <div class="d-form-group">
             <label for="d-stipula">Stipula (MM-YYYY) <span class="required-mark">*</span></label>
             <input type="text" id="d-stipula" name="dataStipula"
                    pattern="\d{2}-\d{4}" placeholder="es. 07-2025" required>
@@ -478,6 +492,9 @@
       <button class="btn-delete-contract" id="btn-delete"
               onclick="confirmDelete()">
         🗑 Elimina
+      </button>
+      <button type="button" id="btn-esercita-ricompra" style="display:none;background:#6366f1;color:#fff;border:none;border-radius:6px;padding:6px 14px;font-size:.82rem;font-weight:700;cursor:pointer;align-items:center;gap:6px;">
+        ⚡ Esercita ricompra
       </button>
     </div>
   </div>
@@ -546,6 +563,8 @@
 
       setSelectVal('d-tipo',       d.tipo);
       setSelectVal('d-clausola',   d.clausola);
+      document.getElementById('d-importo-clausola').value  = d.importoClausola || '';
+      document.getElementById('d-scadenza-clausola').value = d.scadenzaClausola || '';
       setSelectVal('d-durata',     d.durata);
       document.getElementById('d-provenienza').value = d.provenienza || '';
       document.getElementById('d-destinazione').value = d.destinazione || '';
@@ -560,6 +579,19 @@
         '/admin/contratti/' + currentContrattoId + '/delete';
       document.getElementById('form-annulla-contratto').action =
         '/admin/contratti/' + currentContrattoId + '/annulla';
+
+      // Mostra/nascondi pulsante "Esercita ricompra"
+      const btnEsercita = document.getElementById('btn-esercita-ricompra');
+      if (btnEsercita) {
+        const isRicompra = ['DirittoRicompra','ObbligoRicompra'].includes(d.clausola);
+        btnEsercita.style.display = isRicompra ? 'inline-flex' : 'none';
+        if (isRicompra) {
+          btnEsercita.onclick = () => apriEsercitaRicompraAdmin(
+            d.id, d.giocatoreNome, d.fantaTeamNome,
+            d.importoClausola, d.provenienza
+          );
+        }
+      }
 
       document.getElementById('edit-drawer').classList.add('open');
       document.getElementById('drawer-overlay').classList.add('open');
@@ -681,6 +713,75 @@
     })();
 
     document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawer(); });
+
+    // ── Esercita clausola ricompra (admin) ────────────────────────────────────
+    let _adminRicompraId = null;
+    function apriEsercitaRicompraAdmin(id, giocatore, teamAttuale, importo, provenienza) {
+      _adminRicompraId = id;
+      document.getElementById('admin-ricompra-title').textContent = `⚡ Ricompra: ${giocatore}`;
+      document.getElementById('admin-ricompra-desc').textContent =
+        `Pagherai ${importo || '?'} M a ${teamAttuale} per riportare ${giocatore} in ${provenienza || '(provenienza)'}.`;
+      document.getElementById('admin-ricompra-error').style.display = 'none';
+      document.getElementById('modal-admin-ricompra').classList.add('open');
+    }
+    document.getElementById('btn-admin-conferma-ricompra').addEventListener('click', async () => {
+      const btn   = document.getElementById('btn-admin-conferma-ricompra');
+      const errEl = document.getElementById('admin-ricompra-error');
+      errEl.style.display = 'none';
+      btn.disabled = true; btn.textContent = 'Elaborazione…';
+      const body = {
+        anniContratto:     document.getElementById('admin-ricompra-anni').value,
+        categoriaProposta: document.getElementById('admin-ricompra-categoria').value,
+      };
+      try {
+        const r = await fetch(`/mercato/clausola/${_adminRicompraId}/ricompra`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        const data = await r.json();
+        if (data.ok) {
+          window.location.href = '/admin/contratti/riepilogo?success=' + encodeURIComponent('Clausola esercitata con successo!');
+        } else {
+          errEl.textContent = data.error || 'Errore sconosciuto.';
+          errEl.style.display = 'block';
+        }
+      } catch(err) {
+        errEl.textContent = 'Errore di rete: ' + err.message;
+        errEl.style.display = 'block';
+      } finally {
+        btn.disabled = false; btn.textContent = '⚡ Conferma ricompra';
+      }
+    });
+    document.getElementById('modal-admin-ricompra').addEventListener('click', e => {
+      if (e.target === e.currentTarget) e.currentTarget.classList.remove('open');
+    });
   </script>
+
+  <!-- Modal: esercita clausola ricompra (admin) -->
+  <div class="modal-overlay" id="modal-admin-ricompra" style="z-index:2000;">
+    <div class="modal-card">
+      <h3 id="admin-ricompra-title" style="margin-top:0;font-size:1rem;">⚡ Esercita clausola di ricompra</h3>
+      <p id="admin-ricompra-desc" style="font-size:.88rem;color:#6b7280;"></p>
+      <label>Durata nuovo contratto (anni)</label>
+      <select id="admin-ricompra-anni" style="width:100%;margin-bottom:12px;padding:8px 10px;border:1.5px solid #e5e7eb;border-radius:8px;">
+        <option value="1">1 anno</option>
+        <option value="2" selected>2 anni</option>
+        <option value="3">3 anni</option>
+      </select>
+      <label>Categoria in rosa</label>
+      <select id="admin-ricompra-categoria" style="width:100%;margin-bottom:12px;padding:8px 10px;border:1.5px solid #e5e7eb;border-radius:8px;">
+        <option value="InRosa">In Rosa</option>
+        <option value="FuoriRosa">Fuori Rosa</option>
+        <option value="U21">U21</option>
+      </select>
+      <div id="admin-ricompra-error" class="alert alert-error" style="display:none;margin-top:8px;"></div>
+      <div class="modal-actions">
+        <button class="btn btn-sm" style="background:#f3f4f6;color:#374151;"
+                onclick="document.getElementById('modal-admin-ricompra').classList.remove('open')">Annulla</button>
+        <button class="btn btn-sm" id="btn-admin-conferma-ricompra" style="background:#6366f1;color:#fff;">⚡ Conferma ricompra</button>
+      </div>
+    </div>
+  </div>
 </body>
 </html>

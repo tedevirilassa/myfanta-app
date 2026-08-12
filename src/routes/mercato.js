@@ -15,6 +15,9 @@ router.post  ("/offerta",                ctrl.creaOfferta);
 router.patch ("/offerta/:id/risposta",   ctrl.rispondiOfferta);
 router.post  ("/offerta/:id/finalizza",  ctrl.finalizzaTransferimento);
 
+// ── Clausola di ricompra ─────────────────────────────────────────────────────
+router.post("/clausola/:id/ricompra", ctrl.esercitaClausolaRicompra);
+
 // ── Job admin: attiva trasferimenti differiti la cui decorrenza è raggiunta ───
 router.post("/job/attiva-differiti", async (req, res) => {
   if (req.user.role !== "ADMIN") return res.status(403).json({ error: "Solo admin." });
