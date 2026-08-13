@@ -151,6 +151,12 @@
   .notif-label {
     flex: 1; min-width: 0; word-break: break-word; line-height: 1.35;
   }
+  .notif-dismiss {
+    flex-shrink: 0; background: none; border: none; cursor: pointer;
+    color: rgba(255,255,255,.35); font-size: .9rem; line-height: 1;
+    padding: 0 0 0 4px; margin-top: 1px; transition: color .12s;
+  }
+  .notif-dismiss:hover { color: rgba(255,255,255,.8); }
 
   /* User block pushed to bottom */
   .sidebar-user {
@@ -252,10 +258,15 @@
       <div class="notif-dropdown-empty">Nessuna notifica attiva 🎉</div>
       <% } else { %>
         <% _notifVisible.forEach(function(it) { %>
-        <a href="<%= it.href %>" class="notif-item" role="menuitem">
-          <span class="notif-item-badge <%= it.info ? 'info' : '' %>"><%= it.count > 99 ? '99+' : it.count %></span>
-          <span class="notif-label"><%= it.label %></span>
-        </a>
+        <div class="notif-item" role="menuitem"
+             data-key="<%= it.key %>"
+             <% if (it.bannerId) { %>data-banner-id="<%= it.bannerId %>"<% } %>>
+          <a href="<%= it.href %>" style="display:contents;color:inherit;text-decoration:none;">
+            <span class="notif-item-badge <%= it.info ? 'info' : '' %>"><%= it.count > 99 ? '99+' : it.count %></span>
+            <span class="notif-label"><%= it.label %></span>
+          </a>
+          <button class="notif-dismiss" title="Chiudi" onclick="dismissNotif(event, this)">✕</button>
+        </div>
         <% }); %>
       <% } %>
     </div>
@@ -426,4 +437,43 @@
     // Chiudi tutti cliccando fuori dalla sidebar
     document.addEventListener('click', function () { closeAll(null); });
   })();
+</script>
+
+<script>
+// ── Dismiss notifica (×) ──────────────────────────────────────────────────────
+function dismissNotif(event, btn) {
+  event.preventDefault();
+  event.stopPropagation();
+  const item     = btn.closest('[data-key]');
+  const key      = item?.dataset.key || '';
+  const bannerId = item?.dataset.bannerId || '';
+
+  fetch('/notifiche/dismiss', {
+    method:  'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body:    JSON.stringify({ key, bannerId: bannerId ? parseInt(bannerId) : null }),
+  }).catch(() => {});
+
+  // Rimuovi subito dall'UI e aggiorna il badge
+  if (item) {
+    item.remove();
+    const remaining = document.querySelectorAll('#notif-dropdown [data-key]').length;
+    const badge = document.querySelector('#notif-flyout-wrap .sidebar-notif-badge');
+    if (remaining === 0) {
+      if (badge) badge.remove();
+      const dropdown = document.getElementById('notif-dropdown');
+      if (dropdown) {
+        const header = dropdown.querySelector('.notif-dropdown-header');
+        dropdown.innerHTML = '';
+        if (header) dropdown.appendChild(header);
+        const empty = document.createElement('div');
+        empty.className = 'notif-dropdown-empty';
+        empty.textContent = 'Nessuna notifica attiva 🎉';
+        dropdown.appendChild(empty);
+      }
+    } else if (badge) {
+      badge.textContent = remaining > 99 ? '99+' : remaining;
+    }
+  }
+}
 </script>

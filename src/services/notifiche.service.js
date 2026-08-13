@@ -156,6 +156,17 @@ async function getNotifiche(user) {
     const isAstaDay = oggi.getDay() === astaGiorno;
     const oreRimaste = oraChiusura - oggi.getHours();
     if (isAstaDay && usate === 0) {
+      // Snooze per oggi: se l'utente ha già chiuso questa notifica oggi, non riaprirla
+      const snoozeParam = await prisma.parametro.findUnique({
+        where:  { chiave: `notif_nominations_${userId}` },
+        select: { valore: true },
+      }).catch(() => null);
+      if (snoozeParam?.valore) {
+        const snoozedDate = new Date(snoozeParam.valore).toISOString().slice(0, 10);
+        if (snoozedDate === oggi.toISOString().slice(0, 10)) {
+          return { key: 'nominations', label: 'Nomination', count: 0, href: '/fanta/nominations' };
+        }
+      }
       const urgenza = oreRimaste <= 2 ? '🚨' : '⏰';
       const oreLabel = oreRimaste <= 1 ? 'meno di 1 ora' : `${oreRimaste} or${oreRimaste === 1 ? 'a' : 'e'}`;
       return {
@@ -400,7 +411,7 @@ async function getNotifiche(user) {
 
       // Controlla se l'utente ha già visto/snoozato questa notifica negli ultimi 7 giorni
       const snoozeParam = await prisma.parametro.findUnique({
-        where:  { chiave: `notif_rosa_min_${userId}` },
+        where:  { chiave: `notif_rosa_sotto_min_${userId}` },
         select: { valore: true },
       }).catch(() => null);
       if (snoozeParam?.valore) {
@@ -514,6 +525,7 @@ async function getNotifiche(user) {
       label:     n.messaggio,
       count:     1,
       href:      `/notifiche/${n.id}/leggi`,
+      bannerId:  n.id,
       dismissibile: true,
     });
   }
