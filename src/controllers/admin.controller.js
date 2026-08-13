@@ -3298,6 +3298,19 @@ async function saveNuovoContratto(req, res) {
       }
     }
 
+    // Sincronizza rosa_giocatori con il nuovo contratto
+    const gidInt = parseInt(giocatoreId, 10);
+    if (isPrivato && contrattoVenditore) {
+      await tx.rosaGiocatore.deleteMany({
+        where: { fantaTeamId: contrattoVenditore.fantaTeamId, giocatoreId: gidInt },
+      });
+    }
+    await tx.rosaGiocatore.upsert({
+      where:  { fantaTeamId_giocatoreId: { fantaTeamId: fantaTeam.id, giocatoreId: gidInt } },
+      create: { fantaTeamId: fantaTeam.id, giocatoreId: gidInt, categoria: 'InRosa', stagione },
+      update: {},
+    });
+
     return { nuovoContratto: nuovo, movimentoBuyer, movimentoSeller, contrattiInvalidatiIds };
   });
 
@@ -3656,6 +3669,26 @@ async function annullaContratto(req, res) {
       }
       // Elimina il contratto annullato (audit resta in log_azioni)
       await tx.contratto.delete({ where: { id } });
+
+      // Sincronizza rosa_giocatori col rollback
+      await tx.rosaGiocatore.deleteMany({
+        where: { fantaTeamId: contratto.fantaTeamId, giocatoreId: contratto.giocatoreId },
+      });
+      if (idsToRevalidate.length > 0) {
+        const revalidated = await tx.contratto.findMany({
+          where:  { id: { in: idsToRevalidate } },
+          select: { fantaTeamId: true, giocatoreId: true, dataStipula: true },
+        });
+        for (const rc of revalidated) {
+          const [mm, yyyy] = (rc.dataStipula || '07-2026').split('-').map(Number);
+          const annoInizio = mm >= 7 ? yyyy : yyyy - 1;
+          await tx.rosaGiocatore.upsert({
+            where:  { fantaTeamId_giocatoreId: { fantaTeamId: rc.fantaTeamId, giocatoreId: rc.giocatoreId } },
+            create: { fantaTeamId: rc.fantaTeamId, giocatoreId: rc.giocatoreId, categoria: 'InRosa', stagione: `${annoInizio}-${annoInizio + 1}` },
+            update: {},
+          });
+        }
+      }
     });
 
     await logAction({
