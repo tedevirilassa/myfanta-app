@@ -149,7 +149,7 @@ async function getNotifiche(user) {
       where: { userId, auctionDate: nextAsta, status: 'PENDING' },
     });
     const rimasti = maxPerAsta - usate;
-    if (rimasti <= 0) {
+    if (rimasti <= 0 || usate > 0) {
       return { key: 'nominations', label: 'Nomination', count: 0, href: '/fanta/nominations' };
     }
     // Promemoria urgente: è il giorno dell'asta e non hai ancora nominato nessuno
