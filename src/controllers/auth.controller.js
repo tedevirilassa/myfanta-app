@@ -22,7 +22,10 @@ function showLogin(req, res) {
 
 // POST /auth/login
 async function login(req, res) {
-  const { email, password } = req.body;
+  const { email, password, rememberMe } = req.body;
+  const persistent = rememberMe === '1';
+  const tokenTTL   = persistent ? '15d' : '8h';
+  const cookieTTL  = persistent ? 15 * 24 * 60 * 60 * 1000 : 8 * 60 * 60 * 1000;
 
   try {
     const user = await authService.authenticate(email, password);
@@ -30,10 +33,10 @@ async function login(req, res) {
     const token = jwt.sign(
       { sub: user.id, role: user.role },
       process.env.JWT_SECRET,
-      { expiresIn: "8h" }
+      { expiresIn: tokenTTL }
     );
 
-    res.cookie(COOKIE_NAME, token, COOKIE_OPTS);
+    res.cookie(COOKIE_NAME, token, { ...COOKIE_OPTS, maxAge: cookieTTL });
 
     logAction({
       azione: "LOGIN",
