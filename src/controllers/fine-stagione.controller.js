@@ -368,10 +368,11 @@ async function eseguiFineStagione(req, res) {
           },
         });
 
-        // Rollover RosaGiocatore → nessun cambio stagione necessario
-        await tx.rosaGiocatore.updateMany({
-          where: { fantaTeamId: vecchio.fantaTeamId, giocatoreId: vecchio.giocatoreId },
-          data:  {},
+        // Garantisce che rosa_giocatori esista (upsert: crea se mancante, non modifica se presente)
+        await tx.rosaGiocatore.upsert({
+          where:  { fantaTeamId_giocatoreId: { fantaTeamId: vecchio.fantaTeamId, giocatoreId: vecchio.giocatoreId } },
+          create: { fantaTeamId: vecchio.fantaTeamId, giocatoreId: vecchio.giocatoreId, categoria: 'InRosa', stagione: dataStipulaNuova.replace(/^\d{2}-/, '') + '-' + (parseInt(dataStipulaNuova.replace(/^\d{2}-/, '')) + 1) },
+          update: {},
         });
 
         await tx.propostaRinnovo.update({

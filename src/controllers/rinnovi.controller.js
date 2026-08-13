@@ -568,6 +568,12 @@ async function finalizzaRinnovi(req, res) {
               motivoStato: `Rinnovato a ${ing.toFixed(2)} M (priorità ${p.ordinePriorita}, totale impegnato ${speso.toFixed(2)}/${cap.toFixed(2)}).`,
             },
           });
+          // Garantisce che rosa_giocatori esista anche se mancante per anomalie pregresse
+          await tx.rosaGiocatore.upsert({
+            where:  { fantaTeamId_giocatoreId: { fantaTeamId: team.id, giocatoreId: p.giocatoreId } },
+            create: { fantaTeamId: team.id, giocatoreId: p.giocatoreId, categoria: 'InRosa', stagione: dataStipulaNuova.slice(3) + '-' + (parseInt(dataStipulaNuova.slice(3)) + 1) },
+            update: {},
+          });
           await logAction({
             azione: "UPDATE", entita: "proposta_rinnovo", entitaId: p.id,
             dettaglio: {
@@ -589,6 +595,9 @@ async function finalizzaRinnovi(req, res) {
           await tx.contratto.update({
             where: { id: p.contrattoId },
             data:  { valido: false },
+          });
+          await tx.rosaGiocatore.deleteMany({
+            where: { fantaTeamId: team.id, giocatoreId: p.giocatoreId },
           });
           const cPrima = crediti, pPrima = patrimonio;
           crediti    = Math.round((crediti    + rimborso) * 100) / 100;
