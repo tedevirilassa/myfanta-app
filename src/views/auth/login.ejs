@@ -37,8 +37,13 @@
             placeholder="••••••••"
             required
           />
-        </div>
-        <button type="submit" class="btn btn-primary btn-block" style="margin-top:8px;">
+        </div>        <div style="display:flex;align-items:center;gap:8px;margin:12px 0 4px;">
+          <input type="checkbox" id="rememberMe" name="rememberMe" value="1"
+                 style="width:16px;height:16px;cursor:pointer;accent-color:#2d6a4f;">
+          <label for="rememberMe" style="font-size:.85rem;color:var(--gray-600);cursor:pointer;margin:0;font-weight:400;">
+            Ricordami su questo dispositivo <span style="color:var(--gray-400);font-size:.78rem;">(15 giorni)</span>
+          </label>
+        </div>        <button type="submit" class="btn btn-primary btn-block" style="margin-top:8px;">
           Accedi
         </button>
       </form>
