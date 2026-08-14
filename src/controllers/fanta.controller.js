@@ -1364,7 +1364,7 @@ async function showPlusvalenze(req, res) {
     const [sfRecord, contrattiValidi, movimentiTutti, movimentiStagioneRaw, snapshotsDesc] = await Promise.all([
       prisma.situazioneFinanziaria.findFirst({
         where: { fantaTeamId: team.id },
-        select: { id: true, crediti: true },
+        select: { id: true, crediti: true, nomePresidente: true },
       }),
       prisma.contratto.findMany({
         where: { fantaTeamId: team.id, valido: true, tipo: 'Acquisto' },
@@ -1384,7 +1384,7 @@ async function showPlusvalenze(req, res) {
         _sum: { importo: true },
         where: { fantaTeamId: team.id, createdAt: { gte: inizioStagione } },
       }),
-      snapshotSvc.listSnapshots(stagione),
+      snapshotSvc.listSnapshots(null),  // tutti gli snapshot per il trend personale (storico incluso)
     ]);
 
     // ── Valori live da contratti (deduplicazione per giocatore) ──────────────
@@ -1493,16 +1493,21 @@ async function showPlusvalenze(req, res) {
     const contoEco = { categorie, totalEntrate, totalUscite, saldo: r2(totalEntrate - totalUscite) };
 
     // ── Trend Patrimonio (snapshot + punto "Ora") ────────────────────────────
-    const snapshots = [...snapshotsDesc].reverse();
-    const sfId = sfRecord?.id;
+    const snapshots     = [...snapshotsDesc].reverse();
+    const sfId          = sfRecord?.id;
+    const nomePresidente = sfRecord?.nomePresidente || null;
     const trendPatrimonio = snapshots
       .map(s => {
-        const riga = s.righe.find(r => r.fantaTeamId === team.id || (sfId && r.sfId === sfId));
+        const riga = s.righe.find(r =>
+          r.fantaTeamId === team.id ||
+          (sfId && r.sfId === sfId) ||
+          (nomePresidente && r.nomePresidente === nomePresidente)
+        );
         if (!riga) return null;
         const d = new Date(s.createdAt);
         const dateStr = d.toLocaleDateString('it-IT', { day: '2-digit', month: 'short', year: '2-digit' });
         return {
-          label: s.label ? `${s.label} (${dateStr})` : (s.trigger !== 'manuale' ? `${s.trigger} (${dateStr})` : dateStr),
+          label: s.label ? `${s.label} (${dateStr})` : (s.trigger !== 'manuale' && s.trigger !== 'storico' ? `${s.trigger} (${dateStr})` : dateStr),
           patrimonio: r2(Number(riga.patrimonio)),
           crediti:    r2(Number(riga.crediti)),
           valoreRose: r2(Number(riga.valoreRose)),
@@ -1723,6 +1728,7 @@ async function showStatistiche(req, res) {
     // Tutte le query in parallelo (league + personal)
     const [
       snapshotsDesc,
+      allSnapshotsDesc,
       rawRecords,
       movRaw,
       sfRecord,
@@ -1731,6 +1737,7 @@ async function showStatistiche(req, res) {
       movimentiStagioneRaw,
     ] = await Promise.all([
       snapshotSvc.listSnapshots(stagione),
+      snapshotSvc.listSnapshots(null),   // tutti gli snapshot (storico + stagioni) per il grafico evoluzione
       prisma.situazioneFinanziaria.findMany({
         orderBy: { patrimonio: 'desc' },
         include: {
@@ -1754,7 +1761,7 @@ async function showStatistiche(req, res) {
       }),
       myTeam ? prisma.situazioneFinanziaria.findFirst({
         where: { fantaTeamId: myTeam.id },
-        select: { id: true, crediti: true },
+        select: { id: true, crediti: true, nomePresidente: true },
       }) : Promise.resolve(null),
       myTeam ? prisma.contratto.findMany({
         where: { fantaTeamId: myTeam.id, valido: true, tipo: 'Acquisto' },
@@ -1776,7 +1783,8 @@ async function showStatistiche(req, res) {
       }) : Promise.resolve([]),
     ]);
 
-    const snapshots = [...snapshotsDesc].reverse();
+    const snapshots      = [...snapshotsDesc].reverse();   // stagione corrente, ASC
+    const snapshotsTutti = [...allSnapshotsDesc].reverse(); // tutti, ASC — per grafico evoluzione
 
     // ── League stats ──────────────────────────────────────────────────────────
     const classifica = rawRecords.map((p) => {
@@ -1924,12 +1932,17 @@ async function showStatistiche(req, res) {
 
       // trendPatrimonio
       const sfId = sfRecord?.id;
-      pvTrendPatrimonio = snapshots.map(s => {
-        const riga = s.righe.find(r => r.fantaTeamId === myTeam.id || (sfId && r.sfId === sfId));
+      const mioNome = sfRecord?.nomePresidente || null;
+      pvTrendPatrimonio = snapshotsTutti.map(s => {
+        const riga = s.righe.find(r =>
+          r.fantaTeamId === myTeam.id ||
+          (sfId && r.sfId === sfId) ||
+          (mioNome && r.nomePresidente === mioNome)
+        );
         if (!riga) return null;
         const d = new Date(s.createdAt);
         const ds = d.toLocaleDateString('it-IT', { day: '2-digit', month: 'short', year: '2-digit' });
-        return { label: s.label ? `${s.label} (${ds})` : (s.trigger !== 'manuale' ? `${s.trigger} (${ds})` : ds), patrimonio: r2(Number(riga.patrimonio)), crediti: r2(Number(riga.crediti)), valoreRose: r2(Number(riga.valoreRose)) };
+        return { label: s.label ? `${s.label} (${ds})` : (s.trigger !== 'manuale' && s.trigger !== 'storico' ? `${s.trigger} (${ds})` : ds), patrimonio: r2(Number(riga.patrimonio)), crediti: r2(Number(riga.crediti)), valoreRose: r2(Number(riga.valoreRose)) };
       }).filter(Boolean);
       pvTrendPatrimonio.push({ label: 'Ora', patrimonio: pvSf.patrimonio, crediti: pvSf.crediti, valoreRose: pvSf.valoreRose });
 
@@ -2008,28 +2021,25 @@ async function showStatistiche(req, res) {
     }
 
     // ── Chart JSON (dati lega + cruscotto unificati) ──────────────────────────
-    const allNomi = [...new Set(snapshots.flatMap(s => s.righe.map(r => r.nomePresidente)))];
+    const allNomi = [...new Set(snapshotsTutti.flatMap(s => s.righe.map(r => r.nomePresidente)))];
+    const _snapLabel = s => {
+      const d = new Date(s.createdAt);
+      const ds = d.toLocaleDateString('it-IT', { day: '2-digit', month: 'short', year: '2-digit' });
+      return s.label ? `${s.label} (${ds})` : (s.trigger !== 'manuale' && s.trigger !== 'storico' ? `${s.trigger} (${ds})` : ds);
+    };
     const chartDataObj = {
       evoluzione: {
-        labels: snapshots.map(s => {
-          const d = new Date(s.createdAt);
-          const dateStr = d.toLocaleDateString('it-IT', { day: '2-digit', month: 'short', year: '2-digit' });
-          return s.label ? `${s.label} (${dateStr})` : (s.trigger !== 'manuale' ? `${s.trigger} (${dateStr})` : dateStr);
-        }),
+        labels: snapshotsTutti.map(_snapLabel),
         datasets: allNomi.map(nome => ({
           label: nome,
-          data: snapshots.map(snap => { const riga = snap.righe.find(row => row.nomePresidente === nome); return riga ? r2(Number(riga.patrimonio)) : null; }),
+          data: snapshotsTutti.map(snap => { const riga = snap.righe.find(row => row.nomePresidente === nome); return riga ? r2(Number(riga.patrimonio)) : null; }),
         })),
       },
       evoluzioneRose: {
-        labels: snapshots.map(s => {
-          const d = new Date(s.createdAt);
-          const dateStr = d.toLocaleDateString('it-IT', { day: '2-digit', month: 'short', year: '2-digit' });
-          return s.label ? `${s.label} (${dateStr})` : (s.trigger !== 'manuale' ? `${s.trigger} (${dateStr})` : dateStr);
-        }),
+        labels: snapshotsTutti.map(_snapLabel),
         datasets: allNomi.map(nome => ({
           label: nome,
-          data: snapshots.map(snap => { const riga = snap.righe.find(row => row.nomePresidente === nome); return riga ? r2(Number(riga.valoreRose)) : null; }),
+          data: snapshotsTutti.map(snap => { const riga = snap.righe.find(row => row.nomePresidente === nome); return riga ? r2(Number(riga.valoreRose)) : null; }),
         })),
       },
       classifica: {
@@ -2049,16 +2059,11 @@ async function showStatistiche(req, res) {
     const chartJson = JSON.stringify(chartDataObj).replace(/<\//g, '<\\/');
 
     // dati rose passati separatamente per isolarli da potenziali problemi con chartJson
-    const _roseNomi = [...new Set(snapshots.flatMap(s => s.righe.map(r => r.nomePresidente)))];
     const _roseData = {
-      labels: snapshots.map(s => {
-        const d = new Date(s.createdAt);
-        const ds = d.toLocaleDateString('it-IT', { day: '2-digit', month: 'short', year: '2-digit' });
-        return s.label ? `${s.label} (${ds})` : (s.trigger !== 'manuale' ? `${s.trigger} (${ds})` : ds);
-      }),
-      datasets: _roseNomi.map(nome => ({
+      labels:   snapshotsTutti.map(_snapLabel),
+      datasets: allNomi.map(nome => ({
         label: nome,
-        data: snapshots.map(snap => {
+        data: snapshotsTutti.map(snap => {
           const riga = snap.righe.find(r => r.nomePresidente === nome);
           return riga ? r2(Number(riga.valoreRose)) : null;
         }),
@@ -2070,7 +2075,7 @@ async function showStatistiche(req, res) {
       title: 'Statistiche',
       currentUser: req.user,
       stagione,
-      numSnapshot: snapshots.length,
+      numSnapshot: snapshotsTutti.length,
       totPatrimonio, totStipendi, avgCrediti, deltaSnapshot,
       pvTeam, pvSf, pvFairValue, pvFairValueTotale,
       pvSalaryEff, pvAvgCoefficienti, pvContoEco, pvTrendPatrimonio,
