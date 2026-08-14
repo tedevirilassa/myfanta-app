@@ -3,6 +3,8 @@
 <head>
   <%- include('../partials/head', { title: 'Statistiche' }) %>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/hammerjs@2.0.8/hammer.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"></script>
   <style>
     .stats-grid-2col {
       display: grid;
@@ -134,11 +136,19 @@
   </div>
   <% } else { %>
   <div class="chart-card" style="margin-bottom:24px;">
-    <h2>Evoluzione Patrimonio nel Tempo</h2>
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+      <h2 style="margin:0;">Evoluzione Patrimonio nel Tempo</h2>
+      <button id="resetZoomPatrimonio" style="font-size:.75rem;padding:4px 12px;border:1.5px solid var(--green-mid);border-radius:6px;background:transparent;color:var(--green-dark);cursor:pointer;font-weight:700;">&#8634; Reset zoom</button>
+    </div>
+    <p style="font-size:.72rem;color:var(--gray-400);margin:-8px 0 10px;">Scorri per zoomare · trascina per selezionare l'area · doppio click per resettare</p>
     <canvas id="chartEvoluzione"></canvas>
   </div>
   <div class="chart-card" style="margin-bottom:24px;">
-    <h2>Evoluzione Valore Rose nel Tempo</h2>
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+      <h2 style="margin:0;">Evoluzione Valore Rose nel Tempo</h2>
+      <button id="resetZoomRose" style="font-size:.75rem;padding:4px 12px;border:1.5px solid var(--green-mid);border-radius:6px;background:transparent;color:var(--green-dark);cursor:pointer;font-weight:700;">&#8634; Reset zoom</button>
+    </div>
+    <p style="font-size:.72rem;color:var(--gray-400);margin:-8px 0 10px;">Scorri per zoomare · trascina per selezionare l'area · doppio click per resettare</p>
     <canvas id="chartEvoluzioneRose"></canvas>
   </div>
   <% } %>
@@ -528,11 +538,11 @@
       return {
         label: ds.label, data: ds.data,
         borderColor: COLORS[i % COLORS.length],
-        backgroundColor: COLORS[i % COLORS.length] + '22',
+        backgroundColor: COLORS[i % COLORS.length],
         borderDash: EV_DASH[i % EV_DASH.length],
         pointStyle: EV_POINTS[i % EV_POINTS.length],
-        tension: 0, fill: false, spanGaps: true,
-        pointRadius: 5, pointHoverRadius: 8, borderWidth: 2.5,
+        tension: 0.35, fill: false, spanGaps: true,
+        pointRadius: 0, pointHoverRadius: 5, borderWidth: 2.5,
       };
     });
   }
@@ -545,11 +555,31 @@
       plugins: {
         legend: {
           position: 'right',
-          labels: { font: { family: 'Rajdhani', size: 11 }, padding: 10, usePointStyle: true, boxWidth: 10 },
+          labels: {
+            font: { family: 'Rajdhani', size: 11 }, padding: 14,
+            usePointStyle: true,
+            generateLabels: function (chart) {
+              return Chart.defaults.plugins.legend.labels.generateLabels(chart).map(function (item, i) {
+                const ds = chart.data.datasets[item.datasetIndex];
+                item.pointStyle = 'line';
+                item.lineDash   = ds?.borderDash || [];
+                return item;
+              });
+            },
+          },
         },
         tooltip: {
           callbacks: { label: function (ctx) { return ctx.dataset.label + ': ' + ctx.parsed.y.toLocaleString('it-IT') + ' cr'; } },
           itemSort: function (a, b) { return b.parsed.y - a.parsed.y; },
+        },
+        zoom: {
+          zoom: {
+            drag: { enabled: true, backgroundColor: 'rgba(140,26,26,.10)', borderColor: 'rgba(140,26,26,.4)', borderWidth: 1, threshold: 5 },
+            wheel: { enabled: true, speed: 0.15 },
+            pinch: { enabled: true },
+            mode: 'x',
+          },
+          pan: { enabled: true, mode: 'x' },
         },
       },
       scales: {
@@ -564,7 +594,9 @@
     const ctx = document.getElementById('chartEvoluzione');
     if (!ctx || !_cd.evoluzione || _cd.evoluzione.labels.length < 2) return;
     try {
-      new Chart(ctx, { type: 'line', data: { labels: _cd.evoluzione.labels, datasets: buildEvDatasets(_cd.evoluzione.datasets) }, options: buildEvOptions() });
+      const chart = new Chart(ctx, { type: 'line', data: { labels: _cd.evoluzione.labels, datasets: buildEvDatasets(_cd.evoluzione.datasets) }, options: buildEvOptions() });
+      document.getElementById('resetZoomPatrimonio')?.addEventListener('click', function () { chart.resetZoom(); });
+      ctx.addEventListener('dblclick', function () { chart.resetZoom(); });
     } catch (e) { ctx.parentElement.innerHTML = '<p style="color:red;font-size:.8rem;">Errore grafico patrimonio: ' + e.message + '</p>'; }
   })();
 
@@ -574,7 +606,9 @@
     const ctx = document.getElementById('chartEvoluzioneRose');
     if (!ctx || !evRose || evRose.labels.length < 2) return;
     try {
-      new Chart(ctx, { type: 'line', data: { labels: evRose.labels, datasets: buildEvDatasets(evRose.datasets) }, options: buildEvOptions() });
+      const chart = new Chart(ctx, { type: 'line', data: { labels: evRose.labels, datasets: buildEvDatasets(evRose.datasets) }, options: buildEvOptions() });
+      document.getElementById('resetZoomRose')?.addEventListener('click', function () { chart.resetZoom(); });
+      ctx.addEventListener('dblclick', function () { chart.resetZoom(); });
     } catch (e) { ctx.parentElement.innerHTML = '<p style="color:red;font-size:.8rem;">Errore: ' + e.message + '</p>'; }
   })();
 
