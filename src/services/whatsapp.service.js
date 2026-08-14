@@ -35,6 +35,11 @@ function _startWatchdog() {
       if (Date.now() - _initializingStartedAt < WATCHDOG_INITIALIZING_MAX_MS) return;
       console.warn('[whatsapp] watchdog: bloccato in INITIALIZING da >5 min — reinit automatico');
       _initializingStartedAt = null;
+    } else if (_state.status === 'QR_PENDING') {
+      // In attesa di scansione QR: non reinizializzare, la sessione LocalAuth è già sul disco.
+      // L'utente deve semplicemente scansionare il QR su /admin/whatsapp.
+      _initializingStartedAt = null;
+      return;
     } else {
       _initializingStartedAt = null;
       console.warn(`[whatsapp] watchdog: stato ${_state.status} — avvio riconnessione automatica`);
@@ -55,7 +60,7 @@ const _queue = [];           // [{message, tipo, enqueuedAt}]
 const _history = [];         // [{message, tipo, sentAt}]
 const HISTORY_MAX = 15;
 const QUEUE_MAX   = 20;
-const QUEUE_TTL_MS = 30 * 60 * 1000; // 30 minuti
+const QUEUE_TTL_MS = 0; // nessun TTL — messaggi in coda fino alla riconnessione
 
 const WA_HISTORY_KEY = 'whatsapp_history';
 const WA_QUEUE_KEY   = 'whatsapp_queue';
@@ -98,14 +103,11 @@ async function _loadFromDB() {
       console.log(`[whatsapp] storico caricato dal DB (${_history.length} messaggi)`);
     }
     if (qRow?.valore) {
-      const now = Date.now();
       const loaded = JSON.parse(qRow.valore);
-      const fresh = loaded.filter(m => now - m.enqueuedAt <= QUEUE_TTL_MS).slice(0, QUEUE_MAX);
       _queue.length = 0; // evita duplicati in caso di reinit
-      _queue.push(...fresh);
-      if (fresh.length) {
-        console.log(`[whatsapp] coda ripristinata dal DB (${fresh.length} messaggi in attesa)`);
-        _persistQueue(); // aggiorna DB rimuovendo gli scaduti
+      _queue.push(...loaded.slice(0, QUEUE_MAX));
+      if (loaded.length) {
+        console.log(`[whatsapp] coda ripristinata dal DB (${loaded.length} messaggi in attesa)`);
       }
     }
   } catch (err) {
@@ -143,13 +145,9 @@ function _enqueue(message, tipo) {
 }
 
 async function _flushQueue() {
-  const now = Date.now();
-  const stale = _queue.filter(m => now - m.enqueuedAt > QUEUE_TTL_MS);
-  if (stale.length) console.warn(`[whatsapp] scarto ${stale.length} messaggi scaduti dalla coda`);
-
-  const fresh = _queue.splice(0, _queue.length).filter(m => now - m.enqueuedAt <= QUEUE_TTL_MS);
+  const fresh = _queue.splice(0, _queue.length);
   if (!fresh.length) {
-    _persistQueue(); // aggiorna DB anche se vuota
+    _persistQueue();
     return;
   }
 

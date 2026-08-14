@@ -716,6 +716,15 @@
               <span class="lbl">Offerte totali</span>
               <span class="val"><%= offerte.length %></span>
             </div>
+            <hr style="border:none;border-top:1px solid var(--gray-200);margin:10px 0 8px;">
+            <div class="info-row">
+              <span class="lbl" style="font-weight:700;color:var(--green-dark);">Totale bozza</span>
+              <span class="val" id="sidebar-totale-bozza" style="font-weight:800;color:#92400e;">— M</span>
+            </div>
+            <div class="info-row">
+              <span class="lbl">Crediti residui</span>
+              <span class="val" id="sidebar-crediti-residui" style="font-weight:700;">— M</span>
+            </div>
           <% } else { %>
             <%
               const _nextAll = nominations.filter(function(n) {
@@ -802,6 +811,35 @@
       tc.appendChild(t);
       setTimeout(function() { t.remove(); }, 4000);
     }
+
+    // ── Totale bozza offerte live ─────────────────────────────────────────
+    function _aggiornaTotateBozza() {
+      var tot = 0;
+      document.querySelectorAll('#offer-sortable-list .offer-list-row input[type=number]').forEach(function(inp) {
+        var v = parseFloat(inp.value);
+        if (!isNaN(v) && v > 0) tot += v;
+      });
+      var elTot  = document.getElementById('sidebar-totale-bozza');
+      var elRes  = document.getElementById('sidebar-crediti-residui');
+      if (!elTot) return;
+      if (tot === 0) {
+        elTot.textContent = '— M';
+        elTot.style.color = '#92400e';
+        if (elRes) { elRes.textContent = '— M'; elRes.style.color = ''; }
+      } else {
+        elTot.textContent = tot.toLocaleString('it-IT', {minimumFractionDigits:1, maximumFractionDigits:1}) + ' M';
+        elTot.style.color = '#92400e';
+        if (elRes && _myCrediti !== Infinity) {
+          var res = Math.round((_myCrediti - tot) * 100) / 100;
+          elRes.textContent = res.toLocaleString('it-IT', {minimumFractionDigits:2, maximumFractionDigits:2}) + ' M';
+          elRes.style.color = res < 0 ? '#b91c1c' : '#166534';
+        }
+      }
+    }
+    document.querySelectorAll('#offer-sortable-list .offer-list-row input[type=number]').forEach(function(inp) {
+      inp.addEventListener('input', _aggiornaTotateBozza);
+    });
+    _aggiornaTotateBozza();
 
     // ── SortableJS: ordinamento priorità offerte ──────────────────────────────
     function _updateOfferRanks() {

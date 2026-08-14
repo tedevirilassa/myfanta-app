@@ -30,7 +30,7 @@ async function saveOpzioni(req, res) {
   const prefsMap = {};
   for (const tipo of CATALOG.map(c => c.key)) {
     const canale = req.body[`notif_${tipo}`];
-    if (canale && ['banner', 'email', 'niente'].includes(canale)) {
+    if (canale && ['banner', 'email', 'entrambi', 'niente'].includes(canale)) {
       prefsMap[tipo] = canale;
     }
   }

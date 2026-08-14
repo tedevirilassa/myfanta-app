@@ -90,8 +90,23 @@
       border-left: none !important; border-right: none !important; border-top: none !important;
       border-bottom: 1px solid rgba(255,255,255,.1) !important;
     }
+    /* Fix sfondo e testo: su iOS con transform+overflow il background del dropdown
+       non viene sempre renderizzato — forziamo esplicitamente */
+    .notif-dropdown {
+      background: #1a2e22 !important;
+      max-height: none !important;   /* niente scroll annidato dentro sidebar scrollabile */
+      overflow-y: visible !important;
+    }
+    .notif-item {
+      color: #fff !important;
+      padding-left: 20px;
+    }
+    .notif-label {
+      color: #fff !important;
+      font-size: .85rem;
+    }
+    .notif-dismiss { color: rgba(255,255,255,.5) !important; }
     .sidebar-flyout-menu .sidebar-link { white-space: normal; padding-left: 32px; }
-    .notif-item { padding-left: 32px; }
   }
 
   /* Section separators */

@@ -350,11 +350,32 @@ async function getNotifiche(user) {
         distinct: ['fantaTeamId'],
       });
       if (offerenti.length === 0) return { key: 'offerte_asta_altri', label: '', count: 0, href: '/fanta/nominations' };
+
+      // Snooze: nasconde la notifica se l'utente ha cliccato X durante la finestra corrente,
+      // a meno che il numero di presidenti che hanno inviato non sia aumentato.
+      const snoozeParam = await prisma.parametro.findUnique({
+        where:  { chiave: `notif_offerte_asta_altri_${userId}` },
+        select: { valore: true },
+      }).catch(() => null);
+      if (snoozeParam?.valore) {
+        const snoozedN = parseInt(snoozeParam.valore, 10);
+        if (!isNaN(snoozedN) && offerenti.length <= snoozedN) {
+          return { key: 'offerte_asta_altri', label: '', count: 0, href: '/fanta/nominations' };
+        }
+        // Anche se il valore è una data ISO (dismiss da X), hide per l'intera finestra offerte
+        if (isNaN(snoozedN)) {
+          const snoozedAt = new Date(snoozeParam.valore);
+          if (!isNaN(snoozedAt.getTime()) && (oggi - snoozedAt) < 36 * 60 * 60 * 1000) {
+            return { key: 'offerte_asta_altri', label: '', count: 0, href: '/fanta/nominations' };
+          }
+        }
+      }
+
       return {
         key:   'offerte_asta_altri',
         label: `📬 ${offerenti.length} president${offerenti.length === 1 ? 'e ha' : 'i hanno'} già inviato le offerte`,
         count: offerenti.length,
-        href:  '/fanta/nominations',
+        href:  `/notifiche/snooze/offerte_asta_altri?to=${encodeURIComponent('/fanta/nominations')}&n=${offerenti.length}`,
         info:  true,
       };
     })());
