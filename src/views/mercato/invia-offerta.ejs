@@ -22,6 +22,15 @@
       .col-sq { display:none; }
       .cedibili-wrap table { min-width:380px; }
     }
+    .role-filters { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px; }
+    .role-btn { padding:4px 13px; border:1.5px solid var(--gray-200); border-radius:20px; background:#f3f4f6; font-size:.78rem; font-weight:700; cursor:pointer; color:var(--gray-600); }
+    .role-btn.active { background:var(--green-mid,#15803d); color:#fff; border-color:transparent; }
+    .combo-wrap { position:relative; }
+    .combo-search { width:100%; padding:10px 12px; border:1.5px solid var(--gray-200); border-radius:8px; font-size:16px; background:#fafdfa; outline:none; box-sizing:border-box; }
+    .combo-search:focus { border-color:var(--green-mid); box-shadow:0 0 0 2px rgba(140,26,26,.15); }
+    .combo-dropdown { display:none; position:absolute; z-index:200; width:100%; max-height:280px; overflow-y:auto; background:#fff; border:1.5px solid var(--gray-200); border-radius:8px; box-shadow:0 4px 16px rgba(0,0,0,.13); top:calc(100% + 4px); left:0; }
+    .combo-option { padding:9px 13px; cursor:pointer; font-size:.86rem; display:flex; align-items:center; gap:8px; }
+    .combo-option:hover { background:#f0fdf4; }
   </style>
 </head>
 <body>
@@ -96,15 +105,24 @@
         <form id="form-offerta">
           <input type="hidden" name="fantaTeamRiceventeId" value="<%= preselTeamId %>">
 
-          <label for="giocatoreId">Giocatore</label>
-          <select name="giocatoreId" id="giocatoreId" onchange="aggiornaPrezzi()">
+          <label>Giocatore</label>
+          <div class="role-filters">
+            <button type="button" class="role-btn active" data-role="" onclick="setRoleFilter(this)">Tutti</button>
+            <button type="button" class="role-btn" data-role="P" data-color="#64748b" onclick="setRoleFilter(this)">P</button>
+            <button type="button" class="role-btn" data-role="D" data-color="#2563eb" onclick="setRoleFilter(this)">D</button>
+            <button type="button" class="role-btn" data-role="C" data-color="#16a34a" onclick="setRoleFilter(this)">C</button>
+            <button type="button" class="role-btn" data-role="A" data-color="#dc2626" onclick="setRoleFilter(this)">A</button>
+          </div>
+          <div class="combo-wrap" id="gioc-combo-wrap">
+            <input type="text" class="combo-search" id="gioc-search"
+                   placeholder="— Seleziona o cerca —" autocomplete="off">
+            <div class="combo-dropdown" id="gioc-dropdown"></div>
+          </div>
+          <select name="giocatoreId" id="giocatoreId" style="display:none">
             <option value="">— Seleziona —</option>
             <% giocatoriTeamSelezionato.forEach(g => { %>
-              <option value="<%= g.giocatoreId %>"
-                      data-valore="<%= g.valore != null ? g.valore : '' %>">
+              <option value="<%= g.giocatoreId %>" data-valore="<%= g.valore != null ? g.valore : '' %>">
                 [<%= g.ruolo %>] <%= g.nome %>
-                <% if (g.squadra) { %> — <%= g.squadra %><% } %>
-                <% if (g.valore != null) { %> (<%=  g.valore.toFixed(2) %> M)<% } else { %> (valore n/d)<% } %>
               </option>
             <% }) %>
           </select>
@@ -194,6 +212,71 @@
   </div>
 
   <script>
+    const GIOCATORI = <% if (typeof giocatoriTeamSelezionato !== 'undefined' && giocatoriTeamSelezionato) { %><%- JSON.stringify(giocatoriTeamSelezionato.map(g=>({id:g.giocatoreId,ruolo:g.ruolo,nome:g.nome,squadra:g.squadra||'',valore:g.valore!=null?g.valore:null}))) %><% } else { %>[]<% } %>;
+
+    let _activeRole = '';
+
+    function _getRoleColor(r){ return r==='P'?'#64748b':r==='D'?'#2563eb':r==='C'?'#16a34a':'#dc2626'; }
+
+    function _getFiltered(){
+      const q=(document.getElementById('gioc-search')?.value||'').toLowerCase().trim();
+      return GIOCATORI.filter(g=>{
+        const rm=!_activeRole||g.ruolo===_activeRole;
+        const tm=!q||g.nome.toLowerCase().includes(q)||g.squadra.toLowerCase().includes(q);
+        return rm&&tm;
+      });
+    }
+
+    function _renderDropdown(){
+      const dd=document.getElementById('gioc-dropdown');
+      if(!dd)return;
+      const pl=_getFiltered();
+      if(!pl.length){
+        dd.innerHTML='<div style="padding:12px 14px;color:var(--gray-400);font-size:.85rem;">Nessun giocatore trovato</div>';
+      } else {
+        dd.innerHTML=pl.map(g=>`<div class="combo-option" onclick="selectGiocatore(${g.id})">
+          <span style="display:inline-block;width:22px;height:22px;line-height:22px;text-align:center;border-radius:50%;font-weight:800;font-size:.65rem;color:#fff;background:${_getRoleColor(g.ruolo)};flex-shrink:0">${g.ruolo}</span>
+          <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${g.nome}${g.squadra?' <span style="color:#9ca3af;font-size:.8rem;">— '+g.squadra+'</span>':''}</span>
+          ${g.valore!=null?'<span style="color:#6b7280;font-size:.78rem;white-space:nowrap">'+g.valore.toFixed(2)+' M</span>':''}</div>`).join('');
+      }
+      dd.style.display='block';
+    }
+
+    function selectGiocatore(id){
+      const g=GIOCATORI.find(p=>p.id===id);
+      if(!g)return;
+      document.getElementById('gioc-search').value='['+g.ruolo+'] '+g.nome+(g.squadra?' — '+g.squadra:'')+(g.valore!=null?' ('+g.valore.toFixed(2)+' M)':'');
+      document.getElementById('giocatoreId').value=id;
+      document.getElementById('gioc-dropdown').style.display='none';
+      aggiornaPrezzi();
+    }
+
+    function setRoleFilter(btn){
+      document.querySelectorAll('.role-btn').forEach(b=>{
+        b.classList.remove('active');
+        b.style.background='';b.style.borderColor='';b.style.color='';
+      });
+      btn.classList.add('active');
+      if(btn.dataset.color){btn.style.background=btn.dataset.color;btn.style.borderColor='transparent';btn.style.color='#fff';}
+      _activeRole=btn.dataset.role;
+      const dd=document.getElementById('gioc-dropdown');
+      if(dd&&dd.style.display!=='none')_renderDropdown();
+    }
+
+    document.addEventListener('DOMContentLoaded',function(){
+      const inp=document.getElementById('gioc-search');
+      const wrap=document.getElementById('gioc-combo-wrap');
+      if(!inp)return;
+      inp.addEventListener('focus',_renderDropdown);
+      inp.addEventListener('input',_renderDropdown);
+      document.addEventListener('click',function(e){
+        if(wrap&&!wrap.contains(e.target)){
+          const dd=document.getElementById('gioc-dropdown');
+          if(dd)dd.style.display='none';
+        }
+      });
+    });
+
     const MIN_PCT  = parseFloat('<%= minPct %>');
     const MAX_PCT  = parseFloat('<%= maxPct %>');
 

@@ -596,8 +596,15 @@ function _mvTipoOp(det, src) {
   if (det.tipo === "annullo-proposta-asta")          return "STORNO";
   if (det.tipo === "reset-manuale-admin")            return "AGGIUSTAMENTO";
   if (det.tipo === "movimento-finanziario") {
-    if ((det.causale || "").startsWith("STORNO")) return "STORNO";
-    if (det.causale === "SVINCOLO_RIMBORSO" || det.causale === "SVINCOLO_RIMBORSO_CLAUSOLA") return "SVINCOLO";
+    const causale = det.causale || "";
+    if (causale === "TRASFERIMENTO_P2P_ACQUISTO") return "ACQUISTO";
+    if (causale === "TRASFERIMENTO_P2P_VENDITA")  return "VENDITA";
+    if (causale === "ATTIVAZIONE_DIFFERITO") {
+      const ctx = det.contesto || {};
+      return ctx.ruolo === "venditore" ? "VENDITA" : "ACQUISTO";
+    }
+    if ((causale || "").startsWith("STORNO")) return "STORNO";
+    if (causale === "SVINCOLO_RIMBORSO" || causale === "SVINCOLO_RIMBORSO_CLAUSOLA") return "SVINCOLO";
     return "STIPENDIO";
   }
   return "ALTRO";
@@ -689,6 +696,22 @@ function _mvDescrizione(det, contratto, src, giocatoreMap = new Map()) {
     const ctx    = det.contesto || {};
     const nome   = ctx.giocatoreNome || "?";
     const causale = det.causale || "";
+    if (causale === "TRASFERIMENTO_P2P_ACQUISTO") {
+      const controp = ctx.contropartiteTeam || "?";
+      const cartellino = ctx.importoCartellino != null ? Number(ctx.importoCartellino).toFixed(2) + " M" : "?";
+      return `Acquisto P2P: ${nome} da ${controp} \u2014 cartellino ${cartellino}`;
+    }
+    if (causale === "TRASFERIMENTO_P2P_VENDITA") {
+      const controp = ctx.contropartiteTeam || "?";
+      const cartellino = ctx.importoCartellino != null ? Number(ctx.importoCartellino).toFixed(2) + " M" : "?";
+      return `Vendita P2P: ${nome} a ${controp} \u2014 cartellino ${cartellino}`;
+    }
+    if (causale === "ATTIVAZIONE_DIFFERITO") {
+      const controp = ctx.contropartiteTeam || "?";
+      const cartellino = ctx.importoCartellino != null ? Number(ctx.importoCartellino).toFixed(2) + " M" : "?";
+      const ruolo = ctx.ruolo === "venditore" ? `Vendita differita: ${nome} a ${controp}` : `Acquisto differito: ${nome} da ${controp}`;
+      return `${ruolo} \u2014 cartellino ${cartellino}`;
+    }
     if (causale === "STORNO_STIPENDIO_INATTIVO")
       return `Rimborso stipendio (non pi\u00f9 in Serie A): ${nome}`;
     if (causale === "STORNO_STIPENDIO_P2P")
@@ -859,13 +882,13 @@ async function showMovimenti(req, res) {
   }
 
   // ── Unisci e ordina ASC (createdAt ASC, id ASC — determinismo assoluto)
+  // logsTrattative e logsDifferiti esclusi: già coperti da movimentiFinanziari
+  // con creditiPre/creditiPost esatti (scritti da modificaCreditiTeam).
   const allEntries = [
     ...logsSf.map((l)  => ({ id: l.id, createdAt: l.createdAt, rollbacked: l.rollbacked, _src: "sf",            _log: l,        _det: null })),
     ...logsAstaProposta.map((l) => ({ id: l.id, createdAt: l.createdAt, rollbacked: l.rollbacked, _src: "sf", _log: l, _det: null })),
     ...logsPremi.map((x) => ({ id: x._raw.id, createdAt: x._raw.createdAt, rollbacked: x._raw.rollbacked, _src: "premi",  _log: x._raw,   _det: x._mv })),
     ...logsRinnovi.map((x) => ({ id: x._raw.id, createdAt: x._raw.createdAt, rollbacked: x._raw.rollbacked, _src: "rinnovo", _log: x._raw, _det: x._det })),
-    ...logsTrattative.map((x) => ({ id: x._raw.id, createdAt: x._raw.createdAt, rollbacked: x._raw.rollbacked, _src: "trattativa_p2p", _log: x._raw, _det: { movimento: x._mv, _fullDet: x._fullDet } })),
-    ...logsDifferiti.map((x)  => ({ id: x._raw.id, createdAt: x._raw.createdAt, rollbacked: x._raw.rollbacked, _src: "differita",      _log: x._raw, _det: { movimento: x._mv, _fullDet: x._fullDet } })),
     ...movimentiFinanziari.map((mf) => {
       let ctx = {};
       try { ctx = mf.contesto ? JSON.parse(mf.contesto) : {}; } catch {}
@@ -975,6 +998,20 @@ async function showMovimenti(req, res) {
       runCrediti = det.creditiPost;
     }
 
+    // Saldi puntuali reali (quando disponibili dalla fonte primaria)
+    let creditiPreEff = null;
+    let creditiPostEff = null;
+    if (entry._src === "movimento_finanziario") {
+      creditiPreEff  = det.creditiPre  != null ? det.creditiPre  : null;
+      creditiPostEff = det.creditiPost != null ? det.creditiPost : null;
+    } else if (det.sfPre && det.sfPost) {
+      creditiPreEff  = Number(det.sfPre.crediti);
+      creditiPostEff = Number(det.sfPost.crediti);
+    } else if (entry._src === "premi" && det.prima && det.dopo) {
+      creditiPreEff  = Number(det.prima.crediti);
+      creditiPostEff = Number(det.dopo.crediti);
+    }
+
     return {
       logId:          entry.id,
       createdAt:      entry.createdAt,
@@ -986,6 +1023,8 @@ async function showMovimenti(req, res) {
       saldoCrediti:   runCrediti,
       saldoStipendi:  runStipendi,
       saldoValoreRosa: runValoreRosa,
+      creditiPreEff,
+      creditiPostEff,
       rollbacked:     entry.rollbacked || false,
     };
   });

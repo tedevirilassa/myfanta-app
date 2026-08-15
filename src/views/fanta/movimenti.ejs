@@ -176,15 +176,18 @@
             </td>
             <td class="hide-sm" style="text-align:right;">
               <%
-                const _pre = Math.round((r.saldoCrediti - r.deltaCrediti) * 100) / 100;
+                const _preEff = r.creditiPreEff != null ? r.creditiPreEff : Math.round((r.saldoCrediti - r.deltaCrediti) * 100) / 100;
               %>
-              <span class="saldo-cell <%= _pre < 0 ? 'saldo-neg' : '' %>" style="font-weight:400;color:var(--gray-500);">
-                <%= _pre.toFixed(2) %> M
+              <span class="saldo-cell <%= _preEff < 0 ? 'saldo-neg' : '' %>" style="font-weight:400;color:var(--gray-500);">
+                <%= _preEff.toFixed(2) %> M
               </span>
             </td>
             <td style="text-align:right;">
-              <span class="saldo-cell <%= r.saldoCrediti < 0 ? 'saldo-neg' : '' %>">
-                <%= r.saldoCrediti.toFixed(2) %> M
+              <%
+                const _postEff = r.creditiPostEff != null ? r.creditiPostEff : r.saldoCrediti;
+              %>
+              <span class="saldo-cell <%= _postEff < 0 ? 'saldo-neg' : '' %>">
+                <%= _postEff.toFixed(2) %> M
               </span>
             </td>
           </tr>
