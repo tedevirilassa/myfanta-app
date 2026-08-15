@@ -3,6 +3,7 @@ const jwt = require("jsonwebtoken");
 const prisma = require("../lib/prisma");
 const { runWithContext } = require("../services/log.service");
 const { getNotifiche } = require("../services/notifiche.service");
+const parametriService = require("../services/parametri.service");
 
 const COOKIE_NAME = "myfanta_token";
 
@@ -86,6 +87,26 @@ async function proceedAfterAuth(req, res, next, user) {
   } catch {
     res.locals.notifCount = 0;
     res.locals.notifItems = [];
+  }
+
+  // Periodo modifica rosa + lock per presidenti (sidebar)
+  try {
+    const params = await parametriService.getAll();
+    const inizio = params.rosa_mod_inizio || "";
+    const fine   = params.rosa_mod_fine   || "";
+    let attivo = false;
+    if (inizio && fine) {
+      const now    = new Date();
+      const dtFine = new Date(fine);
+      dtFine.setHours(23, 59, 59, 999);
+      attivo = now >= new Date(inizio) && now <= dtFine;
+    }
+    res.locals.rosaModPeriodoAttivo = attivo;
+    const teamId = user.fantaTeam?.id;
+    res.locals.rosaModBloccata = attivo && !!teamId && params[`rosa_mod_salvata_${teamId}`] === "1";
+  } catch {
+    res.locals.rosaModPeriodoAttivo = false;
+    res.locals.rosaModBloccata      = false;
   }
 
   next();

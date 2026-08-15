@@ -310,6 +310,13 @@
   <a href="/fanta/storico-aste"   class="sidebar-link">🏆 Storico Aste</a>
   <a href="/fanta/archivio-mercato" class="sidebar-link">🔄 Archivio Mercato</a>
   <a href="/mercato/inbox"        class="sidebar-link">🛒 Mercato</a>
+  <% if (typeof rosaModPeriodoAttivo !== 'undefined' && rosaModPeriodoAttivo && currentUser.role !== 'ADMIN') { %>
+  <% if (typeof rosaModBloccata !== 'undefined' && rosaModBloccata) { %>
+  <span class="sidebar-link" style="opacity:.45; cursor:not-allowed;" title="Hai già salvato la rosa per questo periodo">🔀 Modifica Rosa ✓</span>
+  <% } else { %>
+  <a href="/fanta/modifica-rosa"  class="sidebar-link">🔀 Modifica Rosa</a>
+  <% } %>
+  <% } %>
   <a href="/fanta/regolamento"    class="sidebar-link">📖 Regolamento</a>
 
   <% if (currentUser.role === 'ADMIN') { %>
@@ -334,6 +341,7 @@
       <a href="/admin/users"                 class="sidebar-link">👥 Utenti</a>
       <a href="/admin/log"                   class="sidebar-link">📜 Log</a>
       <a href="/admin/whatsapp"              class="sidebar-link">💬 WhatsApp</a>
+      <a href="/fanta/modifica-rosa"         class="sidebar-link">🔀 Modifica Rose</a>
     </div>
   </div>
   <% } %>

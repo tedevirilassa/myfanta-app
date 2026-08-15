@@ -4343,6 +4343,9 @@ async function saveParametroRoseMod(req, res) {
       create: { chiave: e.chiave, valore: e.valore, descrizione: e.descrizione },
     });
   }
+  // Resetta i lock dei singoli team (nuovo periodo = nuova possibilità di modifica)
+  await prisma.parametro.deleteMany({ where: { chiave: { startsWith: "rosa_mod_salvata_" } } });
+
   parametriService.invalidateCache();
   await logAction({
     azione: "UPDATE", entita: "parametro", entitaId: null,

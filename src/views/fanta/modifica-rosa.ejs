@@ -18,7 +18,7 @@ function playerItem(g) {
 <!DOCTYPE html>
 <html lang="it">
 <head>
-  <%- include('../partials/head', { title: 'Modifica Rosa' }) %>
+  <%- include('../partials/head', { title: isAdmin ? 'Modifica Rose (Admin)' : 'Modifica Rosa' }) %>
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.3/Sortable.min.js"></script>
   <style>
     .rmod-grid {
@@ -153,10 +153,12 @@ function playerItem(g) {
 
   <div class="container">
     <div class="page-header" style="display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:20px;">
-      <h1>🔀 Modifica Rosa</h1>
+      <h1>🔀 <%= isAdmin ? 'Modifica Rose' : 'Modifica Rosa' %></h1>
+      <% if (fantaTeam) { %>
       <span class="team-badge" style="font-size:.95rem; font-weight:700; background:var(--gray-100); padding:6px 14px; border-radius:999px;">
         🏆 <%= fantaTeam.nome %>
       </span>
+      <% } %>
       <span style="margin-left:auto; font-size:.78rem; color:var(--gray-400);">
         Periodo: <%= rosaModInizio %> → <%= rosaModFine %>
       </span>
@@ -166,14 +168,40 @@ function playerItem(g) {
     <div class="alert alert-success" style="margin-bottom:16px;"><%= message %></div>
     <% } %>
 
+    <% if (isAdmin && allTeams && allTeams.length) { %>
+    <!-- Selettore squadra (admin) -->
+    <div style="background:#f8fafc; border:1.5px solid var(--gray-200); border-radius:10px; padding:16px 20px; margin-bottom:20px;">
+      <form method="GET" action="/fanta/modifica-rosa" style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+        <label style="font-size:.85rem; font-weight:700; color:var(--gray-600);">Squadra:</label>
+        <select name="teamId" style="padding:8px 12px; border:1.5px solid var(--gray-200); border-radius:8px; font-size:.9rem; flex:1; min-width:180px;">
+          <option value="">— Seleziona una squadra —</option>
+          <% allTeams.forEach(function(t) { %>
+          <option value="<%= t.id %>" <%= (fantaTeam && fantaTeam.id === t.id) ? 'selected' : '' %>>
+            <%= t.nome %><% if (t.user) { %> (<%= t.user.nickname || '' %>)<% } %>
+          </option>
+          <% }); %>
+        </select>
+        <button type="submit" style="padding:8px 18px; background:var(--green-dark); color:#fff; border:none; border-radius:8px; font-weight:700; cursor:pointer; font-size:.9rem;">Apri Rosa</button>
+      </form>
+    </div>
+    <% } %>
+
+    <% if (rosa) { %>
     <!-- Toolbar -->
     <div class="rmod-toolbar">
       <button class="btn-save" id="btn-save">💾 Salva Modifiche</button>
+      <% if (isAdmin) { %>
+      <a href="/fanta/modifica-rosa" class="btn-cancel">↩ Cambia squadra</a>
+      <% } else { %>
       <a href="/" class="btn-cancel">↩ Torna alla Home</a>
+      <% } %>
       <span style="font-size:.78rem; color:var(--gray-400);">
         Trascina i giocatori tra le liste. Un giocatore va solo nella sezione del suo ruolo.
       </span>
     </div>
+    <% } %>
+
+    <% if (rosa) { %>
 
     <!-- Legenda -->
     <div class="rmod-legenda">
@@ -274,11 +302,16 @@ function playerItem(g) {
 
     </div><!-- /rmod-grid -->
 
+    <% } /* fine if (rosa) */ %>
+
   </div><!-- /container -->
 
   <div id="rmod-toast"></div>
 
+  <% if (rosa) { %>
   <script>
+    const IS_ADMIN      = <%- JSON.stringify(isAdmin) %>;
+    const FANTA_TEAM_ID = <%- fantaTeam ? fantaTeam.id : 'null' %>;
     const MAX_BY_RUOLO  = { P: <%- params.maxPortieri %>, D: <%- params.maxDifensori %>, C: <%- params.maxCentrocampisti %>, A: <%- params.maxAttaccanti %> };
     const MAX_FUORIROSA = <%- params.maxFuoriRosa %>;
     const MAX_U21       = <%- params.maxU21 %>;
@@ -289,7 +322,14 @@ function playerItem(g) {
       t.textContent = msg;
       t.style.display = 'block';
       clearTimeout(t._timer);
-      t._timer = setTimeout(() => { t.style.display = 'none'; }, 3500);
+      t._timer = setTimeout(() => { t.style.display = 'none'; }, 4000);
+    }
+
+    function lockUI() {
+      document.querySelectorAll('.player-item').forEach(el => { el.style.cursor = 'default'; el.style.pointerEvents = 'none'; });
+      sortableInstances.forEach(s => { try { s.option('disabled', true); } catch(e) {} });
+      const btn = document.getElementById('btn-save');
+      if (btn) { btn.disabled = true; btn.textContent = '✅ Rosa salvata'; btn.style.background = '#6b7280'; }
     }
 
     function removeEmptyHints(list) {
@@ -307,7 +347,6 @@ function playerItem(g) {
     function updateCounters() {
       const inrosaTotal = document.querySelectorAll('.inrosa-list .player-item').length;
       document.getElementById('counter-inrosa').textContent = inrosaTotal + ' / 25';
-
       const lists = { P: 'list-portieri', D: 'list-difensori', C: 'list-centrocampisti', A: 'list-attaccanti' };
       for (const [r, id] of Object.entries(lists)) {
         const n = document.getElementById(id).querySelectorAll('.player-item').length;
@@ -318,20 +357,17 @@ function playerItem(g) {
           if (header) header.classList.toggle('overflow', n > MAX_BY_RUOLO[r]);
         }
       }
-
-      const nFR = document.getElementById('fuorirosa-list').querySelectorAll('.player-item').length;
-      document.getElementById('counter-fuorirosa').textContent = nFR + ' / ' + MAX_FUORIROSA;
-
-      const nU21 = document.getElementById('u21-list').querySelectorAll('.player-item').length;
-      document.getElementById('counter-u21').textContent = nU21 + ' / ' + MAX_U21;
+      document.getElementById('counter-fuorirosa').textContent =
+        document.getElementById('fuorirosa-list').querySelectorAll('.player-item').length + ' / ' + MAX_FUORIROSA;
+      document.getElementById('counter-u21').textContent =
+        document.getElementById('u21-list').querySelectorAll('.player-item').length + ' / ' + MAX_U21;
     }
 
+    const sortableInstances = [];
     const GROUP = { name: 'rosa', pull: true, put: true };
     const COMMON_OPTS = {
-      group: GROUP,
-      animation: 150,
-      ghostClass: 'sortable-ghost',
-      chosenClass: 'sortable-chosen',
+      group: GROUP, animation: 150,
+      ghostClass: 'sortable-ghost', chosenClass: 'sortable-chosen',
       onMove: function(evt) {
         const playerRuolo = evt.dragged.dataset.ruolo;
         const destType    = evt.to.dataset.listType;
@@ -339,10 +375,7 @@ function playerItem(g) {
         if (destType === 'inrosa' && playerRuolo !== destRuolo) return false;
         if (destType === 'u21') {
           const eta = parseInt(evt.dragged.dataset.eta, 10);
-          if (eta > 21) {
-            showToast('⚠️ Solo giocatori ≤ 21 anni in U21 (età: ' + eta + ')', 'error');
-            return false;
-          }
+          if (eta > 21) { showToast('⚠️ Solo giocatori ≤ 21 anni in U21 (età: ' + eta + ')', 'error'); return false; }
         }
         return true;
       },
@@ -357,30 +390,27 @@ function playerItem(g) {
         removeEmptyHints(fuorirosaList);
         fuorirosaList.appendChild(kicked);
         updateCounters();
-        const kickedName = kicked.querySelector('.player-name') ? kicked.querySelector('.player-name').textContent : 'giocatore';
-        showToast('↩ ' + kickedName + ' spostato in Fuori Rosa (limite raggiunto)', 'error');
+        showToast('↩ ' + (kicked.querySelector('.player-name')?.textContent || 'giocatore') + ' spostato in Fuori Rosa (limite raggiunto)', 'error');
       }
     }
 
     document.querySelectorAll('.inrosa-list').forEach(function(el) {
-      Sortable.create(el, Object.assign({}, COMMON_OPTS, {
+      sortableInstances.push(Sortable.create(el, Object.assign({}, COMMON_OPTS, {
         onAdd:    function(evt) { removeEmptyHints(evt.to); kickOutLastIfOverflow(evt.to); updateCounters(); },
         onRemove: function(evt) { maybeAddEmptyHint(evt.from, ''); updateCounters(); },
         onUpdate: function() { updateCounters(); },
-      }));
+      })));
     });
-
-    Sortable.create(document.getElementById('fuorirosa-list'), Object.assign({}, COMMON_OPTS, {
+    sortableInstances.push(Sortable.create(document.getElementById('fuorirosa-list'), Object.assign({}, COMMON_OPTS, {
       onAdd:    function(evt) { removeEmptyHints(evt.to); kickOutLastIfOverflow(evt.to); updateCounters(); },
       onRemove: function(evt) { maybeAddEmptyHint(evt.from, 'Nessun giocatore fuori rosa'); updateCounters(); },
       onUpdate: function() { updateCounters(); },
-    }));
-
-    Sortable.create(document.getElementById('u21-list'), Object.assign({}, COMMON_OPTS, {
+    })));
+    sortableInstances.push(Sortable.create(document.getElementById('u21-list'), Object.assign({}, COMMON_OPTS, {
       onAdd:    function(evt) { removeEmptyHints(evt.to); kickOutLastIfOverflow(evt.to); updateCounters(); },
       onRemove: function(evt) { maybeAddEmptyHint(evt.from, 'Nessun giocatore U21'); updateCounters(); },
       onUpdate: function() { updateCounters(); },
-    }));
+    })));
 
     function collectState() {
       const assignments = [];
@@ -402,24 +432,34 @@ function playerItem(g) {
       btn.textContent = '⏳ Salvataggio...';
       try {
         const assignments = collectState();
-        const res = await fetch('/fanta/modifica-rosa/save', {
+        const body = { assignments };
+        if (IS_ADMIN && FANTA_TEAM_ID) body.fantaTeamId = FANTA_TEAM_ID;
+        const response = await fetch('/fanta/modifica-rosa/save', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ assignments: assignments }),
+          body: JSON.stringify(body),
         });
-        const data = await res.json();
+        const data = await response.json();
         if (data.ok) {
           const n = data.movimenti;
-          showToast('✅ Salvato! ' + n + ' moviment' + (n === 1 ? 'o' : 'i') + '.', 'success');
+          showToast('✅ Salvato! ' + n + ' moviment' + (n === 1 ? 'o' : 'i') + '. Email inviata agli admin.', 'success');
+          if (data.bloccato) {
+            setTimeout(lockUI, 1500);
+          } else {
+            setTimeout(() => { btn.disabled = false; btn.textContent = '💾 Salva Modifiche'; }, 1500);
+          }
         } else {
           showToast('❌ ' + (data.error || 'Errore sconosciuto'), 'error');
+          btn.disabled = false;
+          btn.textContent = '💾 Salva Modifiche';
         }
       } catch (e) {
         showToast('❌ Errore di rete: ' + e.message, 'error');
+        btn.disabled = false;
+        btn.textContent = '💾 Salva Modifiche';
       }
-      btn.disabled = false;
-      btn.textContent = '💾 Salva Modifiche';
     });
   </script>
+  <% } %>
 </body>
 </html>
