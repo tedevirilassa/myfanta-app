@@ -123,3 +123,29 @@ Tramite script SSH2 in `scripts/`. DB su Render (PostgreSQL Frankfurt).
 | Prelazione            | prelazioni                 |
 | RosaGiocatore         | rosa_giocatori             |
 | MovimentoFinanziario  | movimenti_finanziari       |
+
+### rosa_giocatori — sincronizzazione obbligatoria con contratti
+- La tabella `rosa_giocatori` deve sempre restare allineata con i contratti `valido=true`.
+  Un contratto Acquisto valido senza riga in `rosa_giocatori` fa apparire il giocatore nella rosa
+  col ruolo corretto ma non viene contato nei limiti di slot per ruolo (portieri max 3, ecc.).
+- **Bug corretto (2026-08-13)**: `saveNuovoContratto` (admin), `finalizeRinnovi` (rinnovi),
+  `fine-stagione rinnovi APPROVED` e `annullaContratto` non gestivano `rosa_giocatori`.
+  Fix: ogni operazione su contratti ora fa upsert/delete su `rosa_giocatori` nella stessa tx.
+- Script di diagnosi in `scripts/_archivio/check-tutte-rose.js` e fix in `fix-tutte-rose.js`.
+- Per verificare disallineamenti: contratti `valido=true` senza riga rosa = `MISSING_ROSA`;
+  righe rosa senza contratto valido = `ORPHAN_ROSA`.
+
+### SnapshotFinanziario — dati storici
+- 30 snapshot storici (2017-2024) importati con `trigger='storico'` da foglio Google Sheets.
+  Script: `scripts/_archivio/import-storico-patrimoni.js`.
+- Il grafico "Evoluzione Patrimonio" usa `snapshotsTutti` (tutti gli snapshot, ASC) caricato
+  con `listSnapshots(null)`; KPI e delta usano solo la stagione corrente.
+- Le righe storiche hanno `fantaTeamId=null` e `sfId=null`: il match nel trend personale
+  avviene per `nomePresidente` (aggiunto in `sfRecord.select`).
+
+### WhatsApp — coda e sessione
+- Coda messaggi senza TTL: i messaggi restano finché il client non torna READY (persistiti su DB).
+- Il watchdog NON reinizializza Chrome se il client è in `QR_PENDING` (evita loop inutile).
+  Reinit automatico solo per `INITIALIZING` (stuck >5 min) e `DISCONNECTED`.
+- La sessione è gestita da `LocalAuth` in `./whatsapp-session/session-default/`: dopo la prima
+  scansione QR non serve ri-autenticarsi ai riavvii successivi del server.
