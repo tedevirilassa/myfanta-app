@@ -483,13 +483,19 @@ async function applyAssegna(req, res) {
       }
     }
 
-    // Nomination non assegnate → FAILED
+    // Nomination non assegnate → FAILED + availability reset a 'available'
     for (const nom of nominationsWithUser) {
       if (!assignments.has(nom.giocatoreId)) {
-        await prisma.nomination.updateMany({
-          where: { giocatoreId: nom.giocatoreId, auctionDate, status: 'PENDING' },
-          data:  { status: 'FAILED' },
-        }).catch(() => {});
+        await prisma.$transaction([
+          prisma.nomination.updateMany({
+            where: { giocatoreId: nom.giocatoreId, auctionDate, status: 'PENDING' },
+            data:  { status: 'FAILED' },
+          }),
+          prisma.giocatore.update({
+            where: { id: nom.giocatoreId },
+            data:  { availability: 'available' },
+          }),
+        ]).catch(() => {});
       }
     }
 

@@ -1247,11 +1247,11 @@ async function showStoricoAste(req, res) {
         });
       }
 
-      // Proposte confermate o auto-scadute = giocatore acquistato in questa asta
+      // Proposte confermate, auto-scadute o in attesa = giocatore assegnato in questa asta
       const proposteVinte = await prisma.propostaContrattoAsta.findMany({
         where: {
           auctionDate,
-          status: { in: ['ACCEPTED', 'EXPIRED_AUTO'] },
+          status: { in: ['ACCEPTED', 'EXPIRED_AUTO', 'PENDING'] },
         },
         select: {
           giocatoreId: true,
@@ -1266,6 +1266,7 @@ async function showStoricoAste(req, res) {
           team:       p.fantaTeam?.nome || '?',
           presidente: p.user?.nickname || p.user?.email?.split('@')[0] || '?',
           importo:    p.stipendio ? Number(p.stipendio) : null,
+          pending:    p.status === 'PENDING',
         };
       }
 
