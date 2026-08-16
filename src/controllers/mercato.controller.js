@@ -8,6 +8,7 @@ const { sendEmailToUser, sendNotifEmail, sendNotifEmailToMany } = require("../se
 const parametriService = require("../services/parametri.service");
 const { modificaCreditiTeam, CAUSALI } = require("../services/finanze.service");
 const { withMovimentoNotifiche } = require("../services/notifiche-movimento.service");
+const { createNotificaBanner } = require("../services/notifiche.service");
 const { getRemainingContractYears } = require("../utils/contractUtils");
 
 // ── Costanti rimosse: i valori sono ora in tabella Parametro ─────────────────────
@@ -139,6 +140,24 @@ async function showInviaOfferta(req, res) {
     return { contrattoId: c.id, nome: c.giocatore.nome, ruolo: c.giocatore.ruolo, penale };
   });
 
+  // Contratti in scadenza a fine stagione (per opzione non-rinnovo su trasferimenti differiti)
+  const _endYear = (new Date().getMonth() >= 6 ? new Date().getFullYear() : new Date().getFullYear() - 1) + 1;
+  const _fineStag = `06-${_endYear}`;
+  const mieRosaPerNonRinnovo = myContratti
+    .filter(c => c.dataFine === _fineStag)
+    .map(c => ({ contrattoId: c.id, nome: c.giocatore.nome, ruolo: c.giocatore.ruolo }));
+
+  // Mia rosa InRosa (per il selettore "sposta in FuoriRosa" — Caso 1)
+  const miaRosaInRosaRaw = await prisma.rosaGiocatore.findMany({
+    where:   { fantaTeamId: myTeam.id, categoria: 'InRosa' },
+    include: { giocatore: { select: { id: true, nome: true, ruolo: true } } },
+  });
+  const miaRosaInRosa = miaRosaInRosaRaw.map(r => ({
+    giocatoreId: r.giocatoreId,
+    nome:        r.giocatore.nome,
+    ruolo:       r.giocatore.ruolo,
+  }));
+
   // Cedibili di tutti gli altri team (per la sezione in cima alla pagina)
   const cedibiliRaw = await prisma.rosaGiocatore.findMany({
     where: { cedibile: true, fantaTeamId: { not: myTeam.id } },
@@ -168,6 +187,8 @@ async function showInviaOfferta(req, res) {
     maxPct,
     params: _params,
     mieRosaPerTaglio,
+    mieRosaPerNonRinnovo,
+    miaRosaInRosa,
     cedibili,
     error: req.query.error ? decodeURIComponent(req.query.error) : null,
     success: req.query.success === "1",
@@ -367,28 +388,82 @@ async function creaOfferta(req, res) {
           rosaColma: true,
         });
       }
+      const _tipiValidi = ['IMMEDIATO', 'FINE_STAGIONE', 'NON_RINNOVO'];
+      const taglioTipo  = _tipiValidi.includes(req.body.taglioTipo) ? req.body.taglioTipo : 'IMMEDIATO';
+
       // Valida contratto dichiarato
       const _cTaglio = await prisma.contratto.findFirst({
         where: { id: taglioContrattoId, fantaTeamId: myTeam.id, tipo: 'Acquisto', valido: true },
         include: { giocatore: { select: { id: true } } },
       });
       if (!_cTaglio) {
-        return res.status(400).json({ error: 'Contratto dichiarato da tagliare non trovato o non valido.', rosaColma: true });
+        return res.status(400).json({ error: 'Contratto dichiarato non trovato o non valido.', rosaColma: true });
       }
-      req._taglioContrattoId         = taglioContrattoId;
-      req._taglioGiocatoreId         = _cTaglio.giocatoreId;
+
+      // NON_RINNOVO: il contratto deve scadere questa stagione
+      if (taglioTipo === 'NON_RINNOVO') {
+        const _endYearNR = (new Date().getMonth() >= 6 ? new Date().getFullYear() : new Date().getFullYear() - 1) + 1;
+        if (_cTaglio.dataFine !== `06-${_endYearNR}`) {
+          return res.status(400).json({
+            error: `Il non-rinnovo è applicabile solo a contratti in scadenza il 30 giugno ${_endYearNR}.`,
+            rosaColma: true,
+          });
+        }
+        // Blocca se esiste già una PropostaRinnovo PENDING per questo contratto
+        const _rinnovoEsistente = await prisma.propostaRinnovo.findUnique({
+          where: { contrattoId: taglioContrattoId },
+        });
+        if (_rinnovoEsistente && _rinnovoEsistente.status === 'PENDING') {
+          return res.status(400).json({
+            error: `Hai già una proposta di rinnovo attiva per ${_cTaglio.giocatore?.nome || 'questo giocatore'}. Rimuovila prima di dichiarare il non-rinnovo.`,
+            rosaColma: true,
+          });
+        }
+      }
+
+      req._taglioContrattoId = taglioContrattoId;
+      req._taglioGiocatoreId = _cTaglio.giocatoreId;
+      req._taglioTipo        = taglioTipo;
     }
     if (roleFull) {
-      // Ruolo pieno ma rosa non al completo: fallback automatico FuoriRosa poi U21
-      if (fuoriRosaCount < maxFuoriRosa) {
-        categoriaProposta = "FuoriRosa";
-      } else if (u21Count < maxU21 && eta != null && eta <= 21) {
-        categoriaProposta = "U21";
-      } else {
-        return res.status(400).json({
-          error:     `Slot per il ruolo esauriti e nessun posto disponibile in FuoriRosa o U21.`,
-          rosaColma: true,
+      const spostamentoFuoriRosaId = req.body.spostamentoFuoriRosaId
+        ? parseInt(req.body.spostamentoFuoriRosaId, 10) : null;
+
+      if (spostamentoFuoriRosaId) {
+        // Presidente dichiara quale InRosa spostare in FuoriRosa per liberare lo slot
+        if (fuoriRosaCount >= maxFuoriRosa) {
+          return res.status(400).json({ error: "FuoriRosa al completo: impossibile spostare un giocatore per fare spazio." });
+        }
+        const playerDaSpostare = rosaAcquirente.find(r =>
+          r.categoria === "InRosa" && r.giocatore?.ruolo === targetGiocatore?.ruolo
+          // verifica via query separata sotto
+        );
+        // Verifica ownership + categoria InRosa + stesso ruolo via DB
+        const rosaCheck = await prisma.rosaGiocatore.findUnique({
+          where:   { fantaTeamId_giocatoreId: { fantaTeamId: myTeam.id, giocatoreId: spostamentoFuoriRosaId } },
+          include: { giocatore: { select: { ruolo: true } } },
         });
+        if (!rosaCheck || rosaCheck.categoria !== "InRosa") {
+          return res.status(400).json({ error: "Giocatore da spostare non trovato o non in Rosa." });
+        }
+        if (rosaCheck.giocatore.ruolo !== targetGiocatore?.ruolo) {
+          return res.status(400).json({ error: "Il giocatore da spostare deve avere lo stesso ruolo del nuovo acquisto." });
+        }
+        req._spostamentoFuoriRosaId = spostamentoFuoriRosaId;
+        // categoriaProposta rimane InRosa
+      } else {
+        // Nessuno spostamento dichiarato: fallback automatico FuoriRosa → U21 → errore con hint
+        if (fuoriRosaCount < maxFuoriRosa) {
+          categoriaProposta = "FuoriRosa";
+        } else if (u21Count < maxU21 && eta != null && eta <= 21) {
+          categoriaProposta = "U21";
+        } else {
+          return res.status(400).json({
+            error:    `Slot ${ROLE_LABEL[targetGiocatore?.ruolo] || ''} InRosa esauriti. Seleziona un giocatore da spostare in FuoriRosa per liberare lo slot.`,
+            roleFull: true,
+            ruolo:    targetGiocatore?.ruolo,
+          });
+        }
       }
     }
   } else if (categoriaProposta === "FuoriRosa") {
@@ -455,7 +530,8 @@ async function creaOfferta(req, res) {
       anniContrattoProposti,
       categoriaProposta,
       scadenzaAt,
-      taglioContrattoId:    req._taglioContrattoId || null,
+      taglioContrattoId:      req._taglioContrattoId      || null,
+      spostamentoFuoriRosaId: req._spostamentoFuoriRosaId || null,
     },
     include: {
       giocatore:         { select: { nome: true } },
@@ -463,17 +539,45 @@ async function creaOfferta(req, res) {
     },
   });
 
-  // Se dichiarato un taglio condizionale, crea la RichiestaTaglio in stato CONDIZIONALE
+  // Se dichiarato un taglio, crea la RichiestaTaglio in stato PENDING (richiede approvazione admin)
   if (req._taglioContrattoId) {
+    const _taglioGiocatore = await prisma.giocatore.findUnique({
+      where:  { id: req._taglioGiocatoreId },
+      select: { nome: true },
+    }).catch(() => null);
+
     await prisma.richiestaTaglio.create({
       data: {
         contrattoId:  req._taglioContrattoId,
         fantaTeamId:  myTeam.id,
         giocatoreId:  req._taglioGiocatoreId,
-        stato:        'CONDIZIONALE',
+        stato:        'PENDING',
         trattativaId: trattativa.id,
+        tipo:         req._taglioTipo || 'IMMEDIATO',
       },
     }).catch(() => {});
+
+    // Notifica agli admin: email + banner
+    const _linkTagli = `${process.env.FRONTEND_BASE_URL || `http://localhost:${process.env.PORT || 3000}`}/admin/richieste-taglio`;
+    const _nomeTaglio = _taglioGiocatore?.nome || `#${req._taglioGiocatoreId}`;
+    const _tipoLabelMap = { IMMEDIATO: 'taglio immediato', FINE_STAGIONE: 'taglio a fine stagione (30/06)', NON_RINNOVO: 'non-rinnovo vincolante' };
+    const _tipoDescr = _tipoLabelMap[req._taglioTipo] || 'taglio';
+    const _admins = await prisma.user.findMany({ where: { role: 'ADMIN', isActive: true }, select: { id: true } });
+    for (const adm of _admins) {
+      sendNotifEmail(
+        adm.id,
+        `[FantaLega] ✂ Richiesta ${_tipoDescr} collegata a offerta — ${myTeam.nome}`,
+        `<p><strong>${myTeam.nome}</strong> ha inviato un'offerta per <strong>${trattativa.giocatore.nome}</strong> e ha dichiarato un <strong>${_tipoDescr}</strong> per <strong>${_nomeTaglio}</strong> per liberare lo slot.</p>
+         <p>La richiesta richiede la tua approvazione prima che il venditore possa rispondere.</p>
+         <p><a href="${_linkTagli}">Vai alle richieste di taglio</a></p>`,
+        'taglio_mercato_admin'
+      ).catch(() => {});
+      createNotificaBanner(
+        adm.id,
+        `✂ ${myTeam.nome}: ${_tipoDescr} di ${_nomeTaglio} per offerta su ${trattativa.giocatore.nome}. Approva per sbloccare il venditore.`,
+        '/admin/richieste-taglio'
+      ).catch(() => {});
+    }
   }
 
   // Notifica email al presidente ricevente (rispetta preferenza notifEmail)
@@ -740,6 +844,14 @@ async function _eseguiTransferimento(trattativa, anniContratto, categoria, userI
         update: { categoria },
       });
 
+      // ── E2. Caso 1: sposta il giocatore dichiarato da InRosa a FuoriRosa ─────
+      if (categoria === "InRosa" && trattativa.spostamentoFuoriRosaId) {
+        await tx.rosaGiocatore.update({
+          where: { fantaTeamId_giocatoreId: { fantaTeamId: trattativa.fantaTeamMittenteId, giocatoreId: trattativa.spostamentoFuoriRosaId } },
+          data:  { categoria: "FuoriRosa" },
+        });
+      }
+
       // ── F. Marca COMPLETED ────────────────────────────────────────────────────
       await tx.trattativaMercato.update({
         where: { id },
@@ -909,6 +1021,17 @@ async function rispondiOfferta(req, res) {
 
   // ── ACCETTAZIONE: verifica che il venditore non abbia già ceduto il giocatore altrove ─
   if (azione === "ACCEPT") {
+    // Guard: taglio collegato ancora in attesa di approvazione admin
+    const taglioBloccante = await prisma.richiestaTaglio.findFirst({
+      where: { trattativaId: id, stato: 'PENDING' },
+    });
+    if (taglioBloccante) {
+      return res.status(400).json({
+        error: "L'acquirente ha una richiesta di taglio in attesa di approvazione admin. Non è possibile accettare l'offerta fino all'approvazione.",
+        taglioBloccante: true,
+      });
+    }
+
     const altreVenditeAttive = await prisma.trattativaMercato.findFirst({
       where: {
         id:                  { not: id },
@@ -930,9 +1053,9 @@ async function rispondiOfferta(req, res) {
       where: { id },
       data:  { stato: "REJECTED", motivoRifiuto },
     });
-    // Annulla il taglio condizionale collegato
+    // Annulla il taglio collegato (PENDING o CONDIZIONALE)
     await prisma.richiestaTaglio.updateMany({
-      where: { trattativaId: id, stato: 'CONDIZIONALE' },
+      where: { trattativaId: id, stato: { in: ['PENDING', 'CONDIZIONALE'] } },
       data:  { stato: 'REJECTED', nota: 'Offerta rifiutata' },
     });
     if (trattativa.fantaTeamMittente.user?.id) {
@@ -1534,8 +1657,6 @@ async function adminAnnullaDifferito(req, res) {
 // ═══════════════════════════════════════════════════════════════════════════════
 // RICOMPRA: logica interna + endpoint
 // ═══════════════════════════════════════════════════════════════════════════════
-
-const { createNotificaBanner } = require('../services/notifiche.service');
 
 async function _eseguiRicompra(contrattoId, { anniContratto, categoriaProposta }, adminId) {
   const anni = parseInt(anniContratto, 10);

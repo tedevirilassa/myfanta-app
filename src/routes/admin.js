@@ -44,6 +44,12 @@ router.get ("/richieste-taglio",              richiestaTaglioCtrl.listAdmin);
 router.post("/richieste-taglio/:id/approva",  express.urlencoded({ extended: false }), richiestaTaglioCtrl.approvaRichiesta);
 router.post("/richieste-taglio/:id/rifiuta",  express.urlencoded({ extended: false }), richiestaTaglioCtrl.rifiutaRichiesta);
 
+// ── Movimenti rosa (infortuni — approva / rifiuta) ───────
+const movimentoRosaCtrl = require("../controllers/movimentoRosa.controller");
+router.get ("/movimenti-rosa",              movimentoRosaCtrl.showMovimentiRosaAdmin);
+router.post("/movimenti-rosa/:id/approva",  express.urlencoded({ extended: false }), movimentoRosaCtrl.approvaMovimento);
+router.post("/movimenti-rosa/:id/rifiuta",  express.urlencoded({ extended: false }), movimentoRosaCtrl.rifiutaMovimento);
+
 // ── Svincoli giocatori inattivi ─────────────────────────
 router.get("/svincoli-inattivi",          ctrl.listSvincoliInattivi);
 router.post("/svincoli-inattivi/applica", ctrl.approveSvincoliInattivi);
@@ -171,6 +177,15 @@ router.post("/whatsapp/reset",            ctrl.resetWhatsappSession);
 router.post("/whatsapp/send-test",        ctrl.sendWhatsappTest);
 router.post("/whatsapp/refresh-groups",   ctrl.refreshWhatsappGroups);
 router.post("/whatsapp/resend",           ctrl.resendWhatsapp);
+router.post("/whatsapp/rosa-mod-alert",   async (req, res) => {
+  try {
+    const { triggerRosaModAlert } = require('../jobs/rosa-mod-alert.job');
+    await triggerRosaModAlert();
+    res.json({ ok: true, message: 'Messaggio WA apertura modifica rose inviato' });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
 
 // ── Regolamento ────────────────────────────────────────────────────────────────
 router.get ("/regolamento",         ctrl.showRegolamentoAdmin);

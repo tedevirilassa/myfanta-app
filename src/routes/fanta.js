@@ -10,6 +10,7 @@ const proposteAstaCtrl     = require("../controllers/proposte-asta.controller");
 const proposteRiscattoCtrl = require("../controllers/proposte-riscatto.controller");
 const opzioniCtrl = require("../controllers/opzioni.controller");
 const richiestaTaglioCtrl = require("../controllers/richiesta-taglio.controller");
+const movimentoRosaCtrl   = require("../controllers/movimentoRosa.controller");
 
 router.use(requireAuth);
 
@@ -66,6 +67,10 @@ router.post("/opzioni", express.urlencoded({ extended: false }), opzioniCtrl.sav
 // ── Modifica rose (drag & drop, solo durante il periodo parametrizzato) ───────
 router.get("/modifica-rosa",       ctrl.showModificaRosa);
 router.post("/modifica-rosa/save", express.json(), ctrl.saveModificaRosa);
+
+// ── Movimenti rosa (infortuni + mercato real-time) ────────────────────────────
+router.get("/movimenti-rosa",      movimentoRosaCtrl.showMovimentiRosa);
+router.post("/movimenti-rosa",     express.urlencoded({ extended: false }), movimentoRosaCtrl.creaMovimento);
 
 // redirect di default
 router.get("/", (req, res) => res.redirect("/fanta/classifica"));

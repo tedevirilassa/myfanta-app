@@ -164,14 +164,23 @@ async function showMieProposte(req, res) {
 
   // Contratti senza proposta ancora creata
   const idPropostiSet = new Set(propostePendenti.map((p) => p.contrattoId));
-  const contrattiDisponibili = contrattiInScadenza.filter((c) => !idPropostiSet.has(c.id));
+  const contrattiDisponibiliBase = contrattiInScadenza.filter((c) => !idPropostiSet.has(c.id));
+
+  // Contratti vincolati da non-rinnovo (esclusione dai disponibili)
+  const _nonRinnovoRaw = await prisma.richiestaTaglio.findMany({
+    where: { fantaTeamId: team.id, tipo: 'NON_RINNOVO', stato: { in: ['PENDING', 'APPROVED'] } },
+    select: { contrattoId: true, stato: true },
+  });
+  const _nonRinnovoSet = new Set(_nonRinnovoRaw.map((r) => r.contrattoId));
+  const contrattiVincolati  = contrattiDisponibiliBase.filter((c) => _nonRinnovoSet.has(c.id));
+  const contrattiDisponibili = contrattiDisponibiliBase.filter((c) => !_nonRinnovoSet.has(c.id));
 
   const propostaSim = simulateBudget(propostePendenti, salaryCap);
 
   res.render("fanta/rinnovi-mie", {
     currentUser: req.user,
     team, sCorrente, sTarget, salaryCap, params,
-    contrattiInScadenza, contrattiDisponibili,
+    contrattiInScadenza, contrattiDisponibili, contrattiVincolati,
     proposte: propostaSim,
     rinnoviFrozen,
     error: req.query.error ? decodeURIComponent(req.query.error) : null,
@@ -196,6 +205,7 @@ async function createProposta(req, res) {
 
   if (!team) return res.redirect("/fanta/rinnovi?error=" + encodeURIComponent("Nessun team collegato."));
 
+  const { contrattoId, nuovaDurata } = req.body;
   const cId = parseInt(contrattoId, 10);
   const durata = parseInt(nuovaDurata, 10);
 
@@ -231,6 +241,13 @@ async function createProposta(req, res) {
         where: { contrattoId: cId },
       });
       if (dupExist) errors.push("Esiste già una proposta per questo contratto.");
+    }
+
+    if (errors.length === 0) {
+      const nonRinnovoVinc = await prisma.richiestaTaglio.findFirst({
+        where: { contrattoId: cId, tipo: 'NON_RINNOVO', stato: { in: ['PENDING', 'APPROVED'] } },
+      });
+      if (nonRinnovoVinc) errors.push("Questo giocatore è soggetto a un vincolo di non-rinnovo dichiarato per un trasferimento differito. Non è possibile aggiungere una proposta di rinnovo.");
     }
 
     if (errors.length === 0) {

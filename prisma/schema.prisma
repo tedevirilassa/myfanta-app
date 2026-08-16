@@ -31,6 +31,7 @@ model User {
   proposteRiscatto         PropostaRiscatto[]
   notificheBanner          NotificaBanner[]
   notificaPreferenze       NotificaPreferenza[]
+  richiesteMovimentoRosaAdmin RichiestaMovimentoRosa[] @relation("AdminRMR")
 
   @@map("fantapresidenti")
 }
@@ -52,6 +53,7 @@ model FantaTeam {
   proposteContrattoAsta    PropostaContrattoAsta[]
   proposteRiscatto         PropostaRiscatto[]
   richiesteTaglio          RichiestaTaglio[]
+  richiesteMovimentoRosa   RichiestaMovimentoRosa[]
 
   @@map("fanta_teams")
 }
@@ -102,6 +104,9 @@ model Giocatore {
   proposteContrattoAsta    PropostaContrattoAsta[]
   proposteRiscatto         PropostaRiscatto[]
   richiesteTaglio          RichiestaTaglio[]
+  richiesteMovimentoEntra  RichiestaMovimentoRosa[] @relation("RMREntra")
+  richiesteMovimentoEsce   RichiestaMovimentoRosa[] @relation("RMREsce")
+  trattativeSpostamento    TrattativaMercato[]      @relation("TmSpostamento")
 
   @@map("giocatori")
 }
@@ -300,7 +305,9 @@ model TrattativaMercato {
   giocatore            Giocatore        @relation(fields: [giocatoreId], references: [id])
   fantaTeamMittente    FantaTeam        @relation("TrattativeMittente",  fields: [fantaTeamMittenteId],  references: [id])
   fantaTeamRicevente   FantaTeam        @relation("TrattativeRicevente", fields: [fantaTeamRiceventeId], references: [id])
-  richiesteTaglio      RichiestaTaglio[]
+  richiesteTaglio         RichiestaTaglio[]
+  spostamentoFuoriRosaId  Int?
+  spostamentoFuoriRosa    Giocatore?  @relation("TmSpostamento", fields: [spostamentoFuoriRosaId], references: [id])
 
   @@map("trattative_mercato")
 }
@@ -321,6 +328,7 @@ model RichiestaTaglio {
   nota              String?
   trattativaId      Int?                  // FK → TrattativaMercato (solo se CONDIZIONALE)
   esuberoScadenzaAt DateTime?             // deadline (createdAt + 7gg per esuberi diretti)
+  tipo              String                @default("IMMEDIATO")  // IMMEDIATO | FINE_STAGIONE | NON_RINNOVO
   createdAt         DateTime              @default(now())
   updatedAt         DateTime              @updatedAt
   contratto         Contratto             @relation(fields: [contrattoId], references: [id])
@@ -564,4 +572,31 @@ model NotificaPreferenza {
 
   @@unique([userId, tipo])
   @@map("notifica_preferenze")
+}
+
+// ─── Movimenti Rosa ───────────────────────────────────────────────────────────
+// Caso 2: infortuni (INFORTUNIO, richiede approvazione admin)
+// Caso 3: mercato real-time (MERCATO_RT, auto-approvato, tracciato per blocco re-swap)
+// tipo: INFORTUNIO | MERCATO_RT
+// stato: PENDING | APPROVATO | RIFIUTATO
+
+model RichiestaMovimentoRosa {
+  id               Int       @id @default(autoincrement())
+  fantaTeamId      Int
+  tipo             String
+  stato            String    @default("PENDING")
+  giocatoreEntraId Int
+  giocatoreEsceId  Int
+  note             String?
+  adminNote        String?
+  adminId          Int?
+  createdAt        DateTime  @default(now())
+  processedAt      DateTime?
+
+  fantaTeam      FantaTeam @relation(fields: [fantaTeamId], references: [id])
+  giocatoreEntra Giocatore @relation("RMREntra", fields: [giocatoreEntraId], references: [id])
+  giocatoreEsce  Giocatore @relation("RMREsce",  fields: [giocatoreEsceId],  references: [id])
+  admin          User?     @relation("AdminRMR", fields: [adminId],           references: [id])
+
+  @@map("richieste_movimento_rosa")
 }

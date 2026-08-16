@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <%- include('../partials/head', { title: 'Movimenti Rosa' }) %>
+  <style>
+    .card-mov { background:#fff; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,.08); padding:24px 28px; max-width:860px; margin:0 auto 24px; }
+    .badge-ruolo { display:inline-block; width:22px; height:22px; border-radius:50%; font-size:.72rem; font-weight:800; text-align:center; line-height:22px; color:#fff; }
+    .badge-P { background:#1d6fa4; } .badge-D { background:#166534; } .badge-C { background:#7c3aed; } .badge-A { background:#dc2626; }
+    .badge-cat { display:inline-block; padding:2px 9px; border-radius:12px; font-size:.72rem; font-weight:700; }
+    .cat-inrosa { background:#dcfce7; color:#166534; }
+    .cat-fuori  { background:#fef3c7; color:#92400e; }
+    .cat-u21    { background:#ede9fe; color:#5b21b6; }
+    .player-list { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:8px; margin-top:12px; }
+    .player-item { background:#f9fafb; border:1px solid #e5e7eb; border-radius:8px; padding:8px 12px; display:flex; align-items:center; gap:8px; font-size:.88rem; }
+    .player-item.gia-spostato { opacity:.45; }
+    .section-title { font-size:1.05rem; font-weight:700; margin:0 0 6px; color:#1e293b; }
+    .form-group { margin-bottom:16px; }
+    .form-group label { display:block; font-size:.85rem; font-weight:600; margin-bottom:5px; color:#374151; }
+    .form-group select, .form-group textarea { width:100%; padding:9px 12px; border:1.5px solid #d1d5db; border-radius:8px; font-size:.9rem; background:#fff; }
+    .form-group textarea { min-height:80px; resize:vertical; }
+    .badge-stato { display:inline-block; padding:2px 10px; border-radius:12px; font-size:.73rem; font-weight:700; }
+    .stato-PENDING   { background:#fef3c7; color:#92400e; }
+    .stato-APPROVATO { background:#dcfce7; color:#166534; }
+    .stato-RIFIUTATO { background:#fee2e2; color:#991b1b; }
+    @media (max-width:600px) { .card-mov { padding:16px; } .player-list { grid-template-columns:1fr 1fr; } }
+  </style>
+</head>
+<body>
+  <%- include('../partials/nav') %>
+
+  <div class="container" style="padding-top:24px; padding-bottom:40px;">
+    <h1 style="font-size:1.4rem; font-weight:800; color:#1e293b; margin-bottom:20px;">🔁 Movimenti Rosa — <%= myTeam.nome %></h1>
+
+    <% if (error) { %><div class="alert alert-error" style="max-width:860px; margin:0 auto 16px;">❌ <%= error %></div><% } %>
+    <% if (success) { %><div class="alert alert-success" style="max-width:860px; margin:0 auto 16px;"><%= success %></div><% } %>
+
+    <%# ── Stato attuale della rosa ────────────────────────────────────────── %>
+    <div class="card-mov">
+      <div class="section-title">📋 Rosa attuale</div>
+      <p style="font-size:.83rem; color:#6b7280; margin:4px 0 14px;">
+        In Rosa: <%= inRosa.length %>/25 &nbsp;|&nbsp; Fuori Rosa: <%= fuoriRosa.length %>/5 &nbsp;|&nbsp; U21: <%= u21.length %>/2
+      </p>
+
+      <div style="margin-bottom:12px;">
+        <strong style="font-size:.85rem; color:#374151;">In Rosa</strong>
+        <div class="player-list">
+          <% inRosa.forEach(function(r) { %>
+          <div class="player-item<%= giaSpostati.includes(r.giocatoreId) ? ' gia-spostato' : '' %>">
+            <span class="badge-ruolo badge-<%= r.giocatore.ruolo %>"><%= r.giocatore.ruolo %></span>
+            <span style="flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"><%= r.giocatore.nome %></span>
+            <% if (giaSpostati.includes(r.giocatoreId)) { %><span title="Già spostato nel periodo">🔒</span><% } %>
+          </div>
+          <% }) %>
+        </div>
+      </div>
+
+      <div style="margin-bottom:8px;">
+        <strong style="font-size:.85rem; color:#374151;">Fuori Rosa</strong>
+        <div class="player-list">
+          <% fuoriRosa.forEach(function(r) { %>
+          <div class="player-item<%= giaSpostati.includes(r.giocatoreId) ? ' gia-spostato' : '' %>">
+            <span class="badge-ruolo badge-<%= r.giocatore.ruolo %>"><%= r.giocatore.ruolo %></span>
+            <span style="flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"><%= r.giocatore.nome %></span>
+            <% if (giaSpostati.includes(r.giocatoreId)) { %><span title="Già spostato nel periodo">🔒</span><% } %>
+          </div>
+          <% }) %>
+          <% if (!fuoriRosa.length) { %><div style="font-size:.83rem; color:#9ca3af; padding:6px 0;">Nessuno</div><% } %>
+        </div>
+      </div>
+
+      <% if (u21.length > 0) { %>
+      <div>
+        <strong style="font-size:.85rem; color:#374151;">U21</strong>
+        <div class="player-list">
+          <% u21.forEach(function(r) { %>
+          <div class="player-item<%= giaSpostati.includes(r.giocatoreId) ? ' gia-spostato' : '' %>">
+            <span class="badge-ruolo badge-<%= r.giocatore.ruolo %>"><%= r.giocatore.ruolo %></span>
+            <span style="flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"><%= r.giocatore.nome %></span>
+            <% if (giaSpostati.includes(r.giocatoreId)) { %><span title="Già spostato nel periodo">🔒</span><% } %>
+          </div>
+          <% }) %>
+        </div>
+      </div>
+      <% } %>
+    </div>
+
+    <%# ── Caso 3: Mercato Real-Time ───────────────────────────────────────── %>
+    <% if (periodoRT) { %>
+    <div class="card-mov" style="border:2px solid #10b981;">
+      <div class="section-title" style="color:#065f46;">🔄 Scambio Mercato Real-Time</div>
+      <p style="font-size:.85rem; color:#374151; margin:6px 0 16px;">
+        Durante questo periodo puoi spostare liberamente un giocatore da Fuori Rosa (o U21) a In Rosa e viceversa.
+        Ogni giocatore può essere spostato <strong>una sola volta</strong> per periodo (indicati con 🔒).
+        I ruoli devono coincidere.
+      </p>
+      <form method="POST" action="/fanta/movimenti-rosa" id="form-rt">
+        <input type="hidden" name="tipo" value="MERCATO_RT">
+
+        <div class="form-group">
+          <label>Chi entra In Rosa (da Fuori Rosa / U21)</label>
+          <select name="giocatoreEntraId" required id="sel-entra-rt">
+            <option value="">— Seleziona —</option>
+            <% [...fuoriRosa, ...u21].forEach(function(r) {
+               const bloccato = giaSpostati.includes(r.giocatoreId); %>
+            <option value="<%= r.giocatoreId %>" <%= bloccato ? 'disabled' : '' %>>
+              [<%= r.giocatore.ruolo %>] <%= r.giocatore.nome %>
+              <%= r.categoria === 'U21' ? '(U21)' : '' %>
+              <%= bloccato ? '🔒' : '' %>
+            </option>
+            <% }) %>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label>Chi esce a Fuori Rosa (da In Rosa)</label>
+          <select name="giocatoreEsceId" required id="sel-esce-rt">
+            <option value="">— Seleziona stesso ruolo —</option>
+            <% inRosa.forEach(function(r) {
+               const bloccato = giaSpostati.includes(r.giocatoreId); %>
+            <option value="<%= r.giocatoreId %>" data-ruolo="<%= r.giocatore.ruolo %>" <%= bloccato ? 'disabled' : '' %>>
+              [<%= r.giocatore.ruolo %>] <%= r.giocatore.nome %> <%= bloccato ? '🔒' : '' %>
+            </option>
+            <% }) %>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label>Note (opzionale)</label>
+          <textarea name="note" placeholder="Motivazione dello scambio…" rows="2"></textarea>
+        </div>
+
+        <button type="submit" class="btn btn-success">🔄 Esegui scambio</button>
+      </form>
+    </div>
+    <% } %>
+
+    <%# ── Caso 2: Infortunio ──────────────────────────────────────────────── %>
+    <div class="card-mov" style="border:2px solid #f59e0b;">
+      <div class="section-title" style="color:#92400e;">🏥 Sostituzione per Infortunio</div>
+      <p style="font-size:.85rem; color:#374151; margin:6px 0 16px;">
+        Se un giocatore della tua Rosa si infortuna per <strong>3 mesi o più</strong>, puoi richiedere la sostituzione.
+        La richiesta sarà valutata dall'admin che verificherà i tempi di recupero ufficiali.
+        I ruoli devono coincidere.
+      </p>
+      <form method="POST" action="/fanta/movimenti-rosa" id="form-infortunio">
+        <input type="hidden" name="tipo" value="INFORTUNIO">
+
+        <div class="form-group">
+          <label>Chi entra In Rosa (da Fuori Rosa / U21)</label>
+          <select name="giocatoreEntraId" required>
+            <option value="">— Seleziona —</option>
+            <% [...fuoriRosa, ...u21].forEach(function(r) { %>
+            <option value="<%= r.giocatoreId %>">
+              [<%= r.giocatore.ruolo %>] <%= r.giocatore.nome %>
+              <%= r.categoria === 'U21' ? '(U21)' : '' %>
+            </option>
+            <% }) %>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label>Chi esce a Fuori Rosa (giocatore infortunato, da In Rosa)</label>
+          <select name="giocatoreEsceId" required>
+            <option value="">— Seleziona stesso ruolo —</option>
+            <% inRosa.forEach(function(r) { %>
+            <option value="<%= r.giocatoreId %>" data-ruolo="<%= r.giocatore.ruolo %>">
+              [<%= r.giocatore.ruolo %>] <%= r.giocatore.nome %>
+            </option>
+            <% }) %>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label>Nota infortunio <span style="color:#dc2626;">*</span></label>
+          <textarea name="note" required placeholder="Descrivi l'infortunio e i tempi di recupero stimati (fonte: Fantacalcio.it, Fantagazzetta, ecc.)…" rows="3"></textarea>
+        </div>
+
+        <button type="submit" class="btn" style="background:#f59e0b;color:#fff;">🏥 Invia richiesta</button>
+      </form>
+    </div>
+
+    <%# ── Storico richieste infortunio ───────────────────────────────────── %>
+    <% if (richiesteRecenti && richiesteRecenti.length > 0) { %>
+    <div class="card-mov">
+      <div class="section-title">📄 Richieste infortunio recenti</div>
+      <table style="width:100%; border-collapse:collapse; margin-top:12px; font-size:.87rem;">
+        <thead>
+          <tr>
+            <th style="text-align:left; padding:8px 10px; background:#f3f4f6; border-bottom:2px solid #e5e7eb;">Data</th>
+            <th style="text-align:left; padding:8px 10px; background:#f3f4f6; border-bottom:2px solid #e5e7eb;">Entra</th>
+            <th style="text-align:left; padding:8px 10px; background:#f3f4f6; border-bottom:2px solid #e5e7eb;">Esce</th>
+            <th style="text-align:left; padding:8px 10px; background:#f3f4f6; border-bottom:2px solid #e5e7eb;">Stato</th>
+            <th style="text-align:left; padding:8px 10px; background:#f3f4f6; border-bottom:2px solid #e5e7eb;">Nota admin</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% richiesteRecenti.forEach(function(r) { %>
+          <tr style="border-bottom:1px solid #f3f4f6;">
+            <td style="padding:8px 10px; color:#6b7280; white-space:nowrap;"><%= new Date(r.createdAt).toLocaleDateString('it-IT') %></td>
+            <td style="padding:8px 10px;"><span class="badge-ruolo badge-<%= r.giocatoreEntra.ruolo %>"><%= r.giocatoreEntra.ruolo %></span> <%= r.giocatoreEntra.nome %></td>
+            <td style="padding:8px 10px;"><span class="badge-ruolo badge-<%= r.giocatoreEsce.ruolo %>"><%= r.giocatoreEsce.ruolo %></span> <%= r.giocatoreEsce.nome %></td>
+            <td style="padding:8px 10px;"><span class="badge-stato stato-<%= r.stato %>"><%= r.stato %></span></td>
+            <td style="padding:8px 10px; color:#6b7280; font-size:.83rem;"><%= r.adminNote || '—' %></td>
+          </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+    <% } %>
+
+  </div>
+
+  <script>
+    // Filtra "chi esce" in base al ruolo di "chi entra" (form RT)
+    document.getElementById('sel-entra-rt')?.addEventListener('change', function() {
+      const selEntra = this;
+      const selEsce  = document.getElementById('sel-esce-rt');
+      const opt = selEntra.options[selEntra.selectedIndex];
+      if (!opt || !opt.value) return;
+      const ruolo = opt.text.match(/\[([A-Z])\]/)?.[1];
+      Array.from(selEsce.options).forEach(o => {
+        if (!o.value) return;
+        const r = o.dataset.ruolo;
+        o.style.display = (!ruolo || r === ruolo) ? '' : 'none';
+      });
+      selEsce.value = '';
+    });
+  </script>
+</body>
+</html>

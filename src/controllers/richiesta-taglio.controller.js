@@ -4,6 +4,7 @@
 const prisma = require('../lib/prisma');
 const { _eseguiTaglioCore } = require('./contratti.controller');
 const { sendNotifEmail } = require('../services/email.service');
+const { createNotificaBanner } = require('../services/notifiche.service');
 const { getRemainingContractYears } = require('../utils/contractUtils');
 const parametriService = require('../services/parametri.service');
 
@@ -177,14 +178,20 @@ async function creaRichiesta(req, res) {
   });
 
   const admins = await prisma.user.findMany({ where: { role: 'ADMIN', isActive: true } });
+  const _linkTagli = `${process.env.FRONTEND_BASE_URL || 'http://localhost:3000'}/admin/richieste-taglio`;
   for (const admin of admins) {
     sendNotifEmail(
       admin.id,
-      `[FantaLega] âœ‚ Richiesta di taglio da ${req.user.nickname || req.user.email}`,
+      `[FantaLega] ✂ Richiesta di taglio da ${req.user.nickname || req.user.email}`,
       `<p>Il presidente <strong>${req.user.nickname || req.user.email}</strong> (team <strong>${myTeam.nome}</strong>)
        ha richiesto il taglio di <strong>${contratto.giocatore.nome}</strong>
-       [${contratto.giocatore.ruolo}] perchÃ© la rosa Ã¨ al limite massimo.</p>
-       <p><a href="${process.env.FRONTEND_BASE_URL || 'http://localhost:3000'}/admin/richieste-taglio">Vai alle richieste di taglio</a></p>`
+       [${contratto.giocatore.ruolo}] perché la rosa è al limite massimo.</p>
+       <p><a href="${_linkTagli}">Vai alle richieste di taglio</a></p>`
+    ).catch(() => {});
+    createNotificaBanner(
+      admin.id,
+      `✂ ${myTeam.nome} ha richiesto il taglio di ${contratto.giocatore.nome} [${contratto.giocatore.ruolo}].`,
+      '/admin/richieste-taglio'
     ).catch(() => {});
   }
 
@@ -217,47 +224,130 @@ async function listAdmin(req, res) {
   });
 }
 
-// â”€â”€ POST /admin/richieste-taglio/:id/approva â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── POST /admin/richieste-taglio/:id/approva ────────────────────────────────────
 async function approvaRichiesta(req, res) {
   const richiestaId = parseInt(req.params.id, 10);
   const redir = (q) => res.redirect(`/admin/richieste-taglio?${q}`);
 
   const richiesta = await prisma.richiestaTaglio.findUnique({
     where:   { id: richiestaId },
-    include: { fantaTeam: { include: { user: { select: { id: true, nickname: true } } } }, giocatore: { select: { nome: true } } },
+    include: {
+      fantaTeam: { include: { user: { select: { id: true, nickname: true } } } },
+      giocatore: { select: { nome: true } },
+      trattativa: {
+        include: {
+          giocatore:          { select: { nome: true } },
+          fantaTeamRicevente: { include: { user: { select: { id: true, nickname: true } } } },
+        },
+      },
+    },
   });
 
   if (!richiesta) return redir('error=' + encodeURIComponent('Richiesta non trovata.'));
-  if (richiesta.stato !== 'PENDING') return redir('error=' + encodeURIComponent('La richiesta non Ã¨ piÃ¹ in attesa.'));
+  if (richiesta.stato !== 'PENDING') return redir('error=' + encodeURIComponent('La richiesta non è più in attesa.'));
+
+  const tipo = richiesta.tipo || 'IMMEDIATO';
 
   try {
-    const { giocatoreNome, costo } = await _eseguiTaglioCore(richiesta.contrattoId, req.user.id);
+    let giocatoreNome = richiesta.giocatore.nome;
+    let costo = 0;
+
+    if (tipo === 'IMMEDIATO') {
+      const result = await _eseguiTaglioCore(richiesta.contrattoId, req.user.id);
+      giocatoreNome = result.giocatoreNome;
+      costo         = result.costo;
+    } else if (tipo === 'NON_RINNOVO') {
+      // Cancella eventuali PropostaRinnovo PENDING per questo contratto
+      await prisma.propostaRinnovo.deleteMany({
+        where: { contrattoId: richiesta.contrattoId, status: 'PENDING' },
+      }).catch(() => {});
+    }
+    // FINE_STAGIONE: nessuna esecuzione immediata, solo approvazione
 
     await prisma.richiestaTaglio.update({
       where: { id: richiestaId },
       data:  { stato: 'APPROVED' },
     });
 
-    // Notifica al presidente
     const presidente = richiesta.fantaTeam.user;
+    const baseUrl    = process.env.FRONTEND_BASE_URL || `http://localhost:${process.env.PORT || 3000}`;
+
+    // Messaggio contestuale per il presidente in base al tipo
+    const _msgTipoPresidente = tipo === 'FINE_STAGIONE'
+      ? `Il taglio di <strong>${giocatoreNome}</strong> è programmato per il 30 giugno. Lo slot sarà libero dall'inizio della prossima stagione.`
+      : tipo === 'NON_RINNOVO'
+      ? `Il non-rinnovo per <strong>${giocatoreNome}</strong> è confermato. Il giocatore uscirà dalla rosa a fine contratto e non potrà essere rinnovato.`
+      : `${costo > 0 ? `Penale applicata: <strong>${costo.toFixed(2)} M</strong>` : 'Nessuna penale applicata.'}`;
+
+    const _bannerTipoPresidente = tipo === 'FINE_STAGIONE'
+      ? `📅 Taglio di ${giocatoreNome} al 30/06 approvato. Slot libero da luglio.`
+      : tipo === 'NON_RINNOVO'
+      ? `🚫 Non-rinnovo di ${giocatoreNome} approvato. Il rinnovo è bloccato.`
+      : `✅ Taglio di ${giocatoreNome} approvato${costo > 0 ? ` (penale: ${costo.toFixed(2)} M)` : ''}.`;
+
+    // Email + banner al presidente (acquirente)
     if (presidente?.id) {
+      const linkMercato = `${baseUrl}/mercato/invia-offerta`;
       sendNotifEmail(
         presidente.id,
-        `[FantaLega] âœ… Richiesta di taglio approvata`,
-        `<p>La tua richiesta di taglio per <strong>${giocatoreNome}</strong> Ã¨ stata <strong>approvata</strong>.</p>
-         ${costo > 0 ? `<p>Penale applicata: <strong>${costo.toFixed(2)} M</strong></p>` : '<p>Nessuna penale applicata.</p>'}
-         <p>Ora hai uno slot libero in rosa.</p>`
+        `[FantaLega] ✅ ${tipo === 'NON_RINNOVO' ? 'Non-rinnovo' : 'Taglio'} di ${giocatoreNome} approvato`,
+        `<p>${_msgTipoPresidente}</p>
+         ${richiesta.trattativa
+           ? `<p>Il venditore può ora rispondere alla tua offerta per <strong>${richiesta.trattativa.giocatore.nome}</strong>.</p>
+              <p><a href=”${baseUrl}/mercato/inbox”>Vai al tuo Inbox mercato</a></p>`
+           : `<p><a href=”${linkMercato}”>Vai al mercato</a></p>`
+         }`,
+        'taglio_approvato'
+      ).catch(() => {});
+
+      createNotificaBanner(
+        presidente.id,
+        `${_bannerTipoPresidente}${richiesta.trattativa ? ' Il venditore può ora rispondere alla tua offerta.' : ''}`,
+        richiesta.trattativa ? '/mercato/inbox' : '/mercato/invia-offerta'
       ).catch(() => {});
     }
 
-    return redir('success=' + encodeURIComponent(`Taglio di ${giocatoreNome} approvato ed eseguito.${costo > 0 ? ` Penale: ${costo.toFixed(2)} M.` : ''}`));
+    // Se collegato a una trattativa, notifica il venditore che può rispondere
+    if (richiesta.trattativa) {
+      const venditoreUser = richiesta.trattativa.fantaTeamRicevente?.user;
+      if (venditoreUser?.id) {
+        const linkTrattativa = `${baseUrl}/mercato/inbox?trattativaId=${richiesta.trattativaId}`;
+        sendNotifEmail(
+          venditoreUser.id,
+          `[FantaLega] 📬 Puoi rispondere all'offerta per ${richiesta.trattativa.giocatore.nome}`,
+          `<p>L'acquirente ha ottenuto l'approvazione. Ora puoi rispondere alla sua offerta per <strong>${richiesta.trattativa.giocatore.nome}</strong>.</p>
+           <p><a href=”${linkTrattativa}”>Vai all'offerta nell'Inbox mercato</a></p>`,
+          'taglio_venditore_sblocco'
+        ).catch(() => {});
+        createNotificaBanner(
+          venditoreUser.id,
+          `📬 Puoi ora rispondere all'offerta per ${richiesta.trattativa.giocatore.nome}.`,
+          `/mercato/inbox?trattativaId=${richiesta.trattativaId}`
+        ).catch(() => {});
+      }
+    }
+
+    // WhatsApp gruppo
+    const _waMsg = tipo === 'FINE_STAGIONE'
+      ? `📅 Un taglio a fine stagione è stato approvato dall'admin. Slot libero da luglio! 🛒`
+      : tipo === 'NON_RINNOVO'
+      ? `🚫 Un non-rinnovo è stato approvato dall'admin. Il giocatore lascerà la rosa a fine stagione. 🛒`
+      : `🔪 Un taglio è stato approvato dall'admin! Uno slot si è liberato... il mercato può proseguire! 🛒`;
+    require('../services/whatsapp.service').sendToGroup(_waMsg, 'offerta_mercato').catch(() => {});
+
+    const _successMsg = tipo === 'IMMEDIATO'
+      ? `Taglio di ${giocatoreNome} approvato ed eseguito.${costo > 0 ? ` Penale: ${costo.toFixed(2)} M.` : ''}`
+      : tipo === 'FINE_STAGIONE'
+      ? `Taglio di ${giocatoreNome} al 30 giugno approvato.`
+      : `Non-rinnovo di ${giocatoreNome} approvato.`;
+    return redir('success=' + encodeURIComponent(_successMsg));
   } catch (err) {
     console.error('approvaRichiestaTaglio error:', err.message);
-    return redir('error=' + encodeURIComponent('Errore durante il taglio: ' + err.message));
+    return redir('error=' + encodeURIComponent('Errore durante l\'approvazione: ' + err.message));
   }
 }
 
-// â”€â”€ POST /admin/richieste-taglio/:id/rifiuta â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// -- POST /admin/richieste-taglio/:id/rifiuta --
 async function rifiutaRichiesta(req, res) {
   const richiestaId = parseInt(req.params.id, 10);
   const nota        = (req.body.nota || '').trim() || null;
@@ -265,28 +355,68 @@ async function rifiutaRichiesta(req, res) {
 
   const richiesta = await prisma.richiestaTaglio.findUnique({
     where:   { id: richiestaId },
-    include: { fantaTeam: { include: { user: { select: { id: true } } } }, giocatore: { select: { nome: true } } },
+    include: {
+      fantaTeam: { include: { user: { select: { id: true } } } },
+      giocatore: { select: { nome: true } },
+      trattativa: {
+        include: {
+          giocatore:          { select: { nome: true } },
+          fantaTeamRicevente: { include: { user: { select: { id: true, nickname: true } } } },
+        },
+      },
+    },
   });
 
   if (!richiesta) return redir('error=' + encodeURIComponent('Richiesta non trovata.'));
-  if (richiesta.stato !== 'PENDING') return redir('error=' + encodeURIComponent('La richiesta non Ã¨ piÃ¹ in attesa.'));
+  if (richiesta.stato !== 'PENDING') return redir('error=' + encodeURIComponent('La richiesta non è più in attesa.'));
 
   await prisma.richiestaTaglio.update({
     where: { id: richiestaId },
     data:  { stato: 'REJECTED', nota },
   });
 
+  // Se collegato a una trattativa, annullala
+  if (richiesta.trattativaId) {
+    await prisma.trattativaMercato.update({
+      where: { id: richiesta.trattativaId },
+      data:  { stato: 'REJECTED', motivoRifiuto: `Taglio rifiutato dall'admin${nota ? ': ' + nota : ''}` },
+    }).catch(() => {});
+  }
+
   const presidente = richiesta.fantaTeam.user;
+  const baseUrl    = process.env.FRONTEND_BASE_URL || `http://localhost:${process.env.PORT || 3000}`;
+
+  // Email + banner al presidente (acquirente)
   if (presidente?.id) {
     sendNotifEmail(
       presidente.id,
-      `[FantaLega] âŒ Richiesta di taglio rifiutata`,
-      `<p>La tua richiesta di taglio per <strong>${richiesta.giocatore.nome}</strong> Ã¨ stata <strong>rifiutata</strong> dall'admin.</p>
-       ${nota ? `<p>Motivazione: ${nota}</p>` : ''}`
+      `[FantaLega] ❌ Richiesta di taglio rifiutata`,
+      `<p>La tua richiesta di taglio per <strong>${richiesta.giocatore.nome}</strong> è stata <strong>rifiutata</strong> dall'admin.</p>
+       ${nota ? `<p>Motivazione: ${nota}</p>` : ''}
+       ${richiesta.trattativa ? `<p>Di conseguenza, l'offerta per <strong>${richiesta.trattativa.giocatore.nome}</strong> è stata annullata.</p>` : ''}`,
+      'taglio_rifiutato'
     ).catch(() => {});
+
+    createNotificaBanner(
+      presidente.id,
+      `Taglio di ${richiesta.giocatore.nome} rifiutato.${richiesta.trattativa ? ` L'offerta per ${richiesta.trattativa.giocatore.nome} e annullata.` : ''}${nota ? ` Motivo: ${nota}` : ''}`,
+      '/fanta/esuberi'
+    ).catch(() => {});
+  }
+
+  // Se c'era una trattativa, notifica anche il venditore che l'offerta e annullata
+  if (richiesta.trattativa) {
+    const venditoreUser = richiesta.trattativa.fantaTeamRicevente?.user;
+    if (venditoreUser?.id) {
+      sendNotifEmail(
+        venditoreUser.id,
+        `[FantaLega] Offerta per ${richiesta.trattativa.giocatore.nome} annullata`,
+        `<p>L'offerta per <strong>${richiesta.trattativa.giocatore.nome}</strong> è stata annullata perché il taglio dichiarato dall'acquirente è stato rifiutato dall'admin.</p>`,
+        'taglio_trattativa_annullata'
+      ).catch(() => {});
+    }
   }
 
   return redir('success=' + encodeURIComponent(`Richiesta di taglio per ${richiesta.giocatore.nome} rifiutata.`));
 }
-
 module.exports = { showEsuberi, creaEsuberoRichieste, creaRichiesta, listAdmin, approvaRichiesta, rifiutaRichiesta };
