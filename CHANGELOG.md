@@ -2,6 +2,38 @@
 
 ---
 
+## [2026-08-16] `task/deepseek`
+
+### Fix lock modifica-rosa
+
+- **Bug**: dopo aver salvato la modifica rosa, un presidente poteva riaprire `/fanta/modifica-rosa`, modificare e risalvare (il lock `rosa_mod_salvata_<teamId>` non veniva mai rilevato).
+- **Root cause**: `parametriService.getAll()` converte `"1"` → numero `1`, ma i guard usavano l'uguaglianza stretta `=== "1"` (stringa), che non matcherebbe mai.
+- **Fix** in `src/controllers/fanta.controller.js`: `showModificaRosa` e `saveModificaRosa` ora leggono il lock **direttamente dal DB** (`prisma.parametro.findUnique`) e confrontano con `Number(...) === 1` → pagina bloccata (redirect `/?rosa_mod_bloccata=1`) e secondo salvataggio rifiutato (403).
+- `src/middleware/auth.middleware.js`: `rosaModBloccata` con `Number(...) === 1` → link sidebar "Modifica Rosa" disabilitato dopo il salvataggio.
+- `src/views/dashboard.ejs` + `showDashboard`: quando il presidente ha già salvato, il banner mostra "✅ Rosa già salvata" (pulsante disabilitato) al posto del pulsante attivo.
+
+---
+
+## [2026-08-16] `task/movimenti_rosa`
+
+### Nuovo modulo Movimenti Rosa
+
+- **Nuovo modello Prisma `RichiestaMovimentoRosa`** (tabella `richieste_movimento_rosa`) per gli scambi dentro/fuori rosa: tipi `INFORTUNIO` (richiede approvazione admin) e `MERCATO_RT` (auto-approvato, tracciato per il blocco re-swap), stati `PENDING | APPROVATO | RIFIUTATO`, con relazione admin (`AdminRMR`) e relazioni giocatore (`RMREntra`/`RMREsce`).
+- **Nuovo controller `src/controllers/movimentoRosa.controller.js`** — flusso completo di richiesta/approvazione/rifiuto movimenti rosa.
+- **Nuovo job `src/jobs/rosa-mod-alert.job.js`** — alert sulle modifiche rosa.
+- **Nuove viste**: `admin/movimenti-rosa.ejs` e `fanta/movimenti-rosa.ejs`, link aggiunto nel nav (`src/views/partials/nav.ejs`).
+- **Route**: aggiunte in `src/routes/admin.js` e `src/routes/fanta.js`; mount in `src/server.js`.
+
+### Modifiche correlate
+
+- `src/controllers/mercato.controller.js` — supporto `spostamentoFuoriRosa` nelle trattative (relazione `TrattativaMercato.spostamentoFuoriRosaId` → Giocatore, `TmSpostamento`).
+- `src/controllers/richiesta-taglio.controller.js` — nuovo campo `tipo` (`IMMEDIATO | FINE_STAGIONE | NON_RINNOVO`) nelle richieste di taglio; gestione esubero condizionale.
+- `src/controllers/rinnovi.controller.js` — adeguamento alle nuove logiche.
+- `src/views/admin/richieste-taglio.ejs` e `src/views/fanta/rinnovi-mie.ejs` — aggiornate per il nuovo campo `tipo`.
+- **Migration**: nuove migration per `richieste_movimento_rosa` e campo `tipo` su `richieste_taglio`.
+
+---
+
 ## [2026-08-02] `task/improvement_2ago2026` *(branch corrente)*
 
 ### Automazione cron job
