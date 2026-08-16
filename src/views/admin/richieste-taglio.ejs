@@ -9,6 +9,10 @@
     .badge-approved     { background:#eafaf1; color:#145a32; border:1px solid #58d68d; }
     .badge-rejected     { background:#fdecea; color:#7b1f1f; border:1px solid #f1807c; }
     .badge-scaduta      { background:#fef2f2; color:#991b1b; border:1px solid #fca5a5; }
+    .badge-tipo         { display:inline-block; padding:1px 7px; border-radius:10px; font-size:.72rem; font-weight:700; }
+    .tipo-IMMEDIATO     { background:#f3f4f6; color:#374151; }
+    .tipo-FINE_STAGIONE { background:#fef9c3; color:#854d0e; }
+    .tipo-NON_RINNOVO   { background:#fce7f3; color:#831843; }
     .penale-zero { color:var(--gray-400); }
     .table-richieste th { background:var(--green-dark); color:#f0aaaa; font-size:.78rem; }
     .table-richieste td { padding:9px 12px; font-size:.85rem; vertical-align:middle; }
@@ -69,19 +73,30 @@
           <thead>
             <tr>
               <th>#</th><th>Team</th><th>Presidente</th><th>Giocatore</th>
-              <th>R.</th><th>Penale stimata</th><th>Scadenza</th><th>Azioni</th>
+              <th>R.</th><th>Tipo</th><th>Penale stimata</th><th>Scadenza</th><th>Azioni</th>
             </tr>
           </thead>
           <tbody>
             <% pending.forEach(r => { %>
+              <%
+                const tipoLabel = r.tipo === 'FINE_STAGIONE' ? '📅 Fine stag.' : r.tipo === 'NON_RINNOVO' ? '🚫 Non-rinnovo' : '✂ Immediato';
+                const confirmMsg = r.tipo === 'FINE_STAGIONE'
+                  ? `Approvare il taglio al 30 giugno di ${r.giocatore.nome}? Il taglio non verrà eseguito ora, ma a fine stagione.`
+                  : r.tipo === 'NON_RINNOVO'
+                  ? `Approvare il non-rinnovo di ${r.giocatore.nome}? Non verrà eseguito alcun taglio, ma il giocatore non potrà essere rinnovato.`
+                  : `Approvare il taglio di ${r.giocatore.nome}?${r.penale > 0 ? ' Penale: ' + r.penale.toFixed(2) + ' M.' : ''}`;
+              %>
               <tr style="<%= r.scaduta ? 'background:#fef2f2;' : '' %>">
                 <td><%= r.id %></td>
                 <td><strong><%= r.fantaTeam.nome %></strong></td>
                 <td><%= r.fantaTeam.user?.nickname || r.fantaTeam.user?.email || '—' %></td>
                 <td><strong><%= r.giocatore.nome %></strong></td>
                 <td><%= r.giocatore.ruolo %></td>
+                <td><span class="badge-tipo tipo-<%= r.tipo || 'IMMEDIATO' %>"><%= tipoLabel %></span></td>
                 <td>
-                  <% if (r.penale > 0) { %>
+                  <% if (r.tipo === 'NON_RINNOVO') { %>
+                    <span class="penale-zero">n/a</span>
+                  <% } else if (r.penale > 0) { %>
                     <span style="color:var(--red-dark); font-weight:700;"><%= r.penale.toFixed(2) %> M</span>
                   <% } else { %>
                     <span class="penale-zero">nessuna</span>
@@ -101,12 +116,12 @@
                 <td>
                   <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:flex-start;">
                     <form method="POST" action="/admin/richieste-taglio/<%= r.id %>/approva"
-                          onsubmit="return confirm('Approvare il taglio di <%= r.giocatore.nome %>?<%- r.penale > 0 ? ` Penale: ${r.penale.toFixed(2)} M.` : '' %>');">
+                          onsubmit="return confirm('<%- confirmMsg %>');">
                       <button type="submit" class="btn btn-sm btn-success">✅ Approva</button>
                     </form>
                     <form method="POST" action="/admin/richieste-taglio/<%= r.id %>/rifiuta"
                           style="display:flex; gap:4px; flex-wrap:wrap;"
-                          onsubmit="return confirm('Rifiutare la richiesta di taglio di <%= r.giocatore.nome %>?');">
+                          onsubmit="return confirm('Rifiutare la richiesta per <%= r.giocatore.nome %>?');">
                       <input type="text" name="nota" class="form-nota" placeholder="Motivazione (opzionale)" style="width:min(160px,100%)">
                       <button type="submit" class="btn btn-sm btn-danger">❌ Rifiuta</button>
                     </form>
@@ -128,6 +143,7 @@
               <th>#</th>
               <th>Team</th>
               <th>Giocatore</th>
+              <th>Tipo</th>
               <th>Penale</th>
               <th>Stato</th>
               <th>Nota</th>
@@ -136,12 +152,16 @@
           </thead>
           <tbody>
             <% archivio.forEach(r => { %>
+              <% const tipoLabelArch = r.tipo === 'FINE_STAGIONE' ? '📅 Fine stag.' : r.tipo === 'NON_RINNOVO' ? '🚫 Non-rinnovo' : '✂ Immediato'; %>
               <tr>
                 <td><%= r.id %></td>
                 <td><%= r.fantaTeam.nome %></td>
                 <td><%= r.giocatore.nome %></td>
+                <td><span class="badge-tipo tipo-<%= r.tipo || 'IMMEDIATO' %>"><%= tipoLabelArch %></span></td>
                 <td>
-                  <% if (r.penale > 0) { %>
+                  <% if (r.tipo === 'NON_RINNOVO') { %>
+                    <span class="penale-zero">n/a</span>
+                  <% } else if (r.penale > 0) { %>
                     <%= r.penale.toFixed(2) %> M
                   <% } else { %>
                     <span class="penale-zero">—</span>
@@ -149,7 +169,9 @@
                 </td>
                 <td>
                   <span class="badge-stato badge-<%= r.stato.toLowerCase() %>">
-                    <%= r.stato === 'APPROVED' ? 'Approvato' : 'Rifiutato' %>
+                    <% if (r.stato === 'APPROVED' && r.tipo === 'FINE_STAGIONE') { %>Approvato (fine stag.)
+                    <% } else if (r.stato === 'APPROVED' && r.tipo === 'NON_RINNOVO') { %>Approvato (non-rinnovo)
+                    <% } else { %><%= r.stato === 'APPROVED' ? 'Approvato' : 'Rifiutato' %><% } %>
                   </span>
                 </td>
                 <td style="font-size:.8rem; color:var(--gray-500);"><%= r.nota || '—' %></td>

@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <%- include('../partials/head', { title: 'Admin — Movimenti Rosa' }) %>
+  <style>
+    .card-admin { background:#fff; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,.08); padding:24px 28px; max-width:1000px; margin:0 auto 24px; }
+    .badge-ruolo { display:inline-block; width:22px; height:22px; border-radius:50%; font-size:.72rem; font-weight:800; text-align:center; line-height:22px; color:#fff; }
+    .badge-P { background:#1d6fa4; } .badge-D { background:#166534; } .badge-C { background:#7c3aed; } .badge-A { background:#dc2626; }
+    .badge-stato { display:inline-block; padding:2px 10px; border-radius:12px; font-size:.73rem; font-weight:700; }
+    .stato-PENDING   { background:#fef3c7; color:#92400e; }
+    .stato-APPROVATO { background:#dcfce7; color:#166534; }
+    .stato-RIFIUTATO { background:#fee2e2; color:#991b1b; }
+    .action-form { display:flex; gap:8px; align-items:flex-start; flex-wrap:wrap; margin-top:6px; }
+    .action-form input[type=text] { flex:1; min-width:160px; padding:7px 10px; border:1.5px solid #d1d5db; border-radius:7px; font-size:.84rem; }
+    table { width:100%; border-collapse:collapse; font-size:.87rem; }
+    th { background:#1e3a5f; color:#fff; padding:9px 12px; text-align:left; font-size:.8rem; }
+    td { padding:9px 12px; border-bottom:1px solid #f3f4f6; vertical-align:top; }
+    tr:hover td { background:#f9fafb; }
+    @media (max-width:700px) { .card-admin { padding:16px; } td, th { padding:7px 8px; font-size:.8rem; } }
+  </style>
+</head>
+<body>
+  <%- include('../partials/nav') %>
+
+  <div class="container" style="padding-top:24px; padding-bottom:40px;">
+    <h1 style="font-size:1.4rem; font-weight:800; color:#1e293b; margin-bottom:20px;">🏥 Admin — Movimenti Rosa</h1>
+
+    <% if (error) { %><div class="alert alert-error" style="max-width:1000px; margin:0 auto 16px;">❌ <%= error %></div><% } %>
+    <% if (success) { %><div class="alert alert-success" style="max-width:1000px; margin:0 auto 16px;">✅ <%= success %></div><% } %>
+
+    <%# ── Richieste infortunio pendenti ────────────────────────────────── %>
+    <div class="card-admin">
+      <h2 style="margin-top:0; font-size:1.05rem; color:#92400e;">⏳ Richieste infortunio in attesa (<%= pending.length %>)</h2>
+      <% if (!pending.length) { %>
+        <p style="color:#9ca3af; font-size:.88rem;">Nessuna richiesta pendente.</p>
+      <% } else { %>
+      <table>
+        <thead>
+          <tr>
+            <th>Data</th>
+            <th>Team</th>
+            <th>Entra In Rosa</th>
+            <th>Esce a Fuori Rosa</th>
+            <th>Nota presidente</th>
+            <th>Azione</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% pending.forEach(function(r) { %>
+          <tr>
+            <td style="white-space:nowrap; color:#6b7280;"><%= new Date(r.createdAt).toLocaleDateString('it-IT') %></td>
+            <td><strong><%= r.fantaTeam.nome %></strong><br><span style="color:#6b7280; font-size:.8rem;"><%= r.fantaTeam.user?.nickname || '' %></span></td>
+            <td><span class="badge-ruolo badge-<%= r.giocatoreEntra.ruolo %>"><%= r.giocatoreEntra.ruolo %></span> <strong><%= r.giocatoreEntra.nome %></strong></td>
+            <td><span class="badge-ruolo badge-<%= r.giocatoreEsce.ruolo %>"><%= r.giocatoreEsce.ruolo %></span> <strong><%= r.giocatoreEsce.nome %></strong></td>
+            <td style="font-size:.82rem; color:#374151; max-width:220px;"><%= r.note || '—' %></td>
+            <td>
+              <form method="POST" action="/admin/movimenti-rosa/<%= r.id %>/approva" style="margin-bottom:8px;">
+                <div class="action-form">
+                  <input type="text" name="adminNote" placeholder="Nota (opz.)">
+                  <button type="submit" class="btn btn-success" style="padding:6px 14px; font-size:.83rem;">✅ Approva</button>
+                </div>
+              </form>
+              <form method="POST" action="/admin/movimenti-rosa/<%= r.id %>/rifiuta">
+                <div class="action-form">
+                  <input type="text" name="adminNote" placeholder="Motivazione rifiuto">
+                  <button type="submit" class="btn btn-danger" style="padding:6px 14px; font-size:.83rem;">❌ Rifiuta</button>
+                </div>
+              </form>
+            </td>
+          </tr>
+          <% }) %>
+        </tbody>
+      </table>
+      <% } %>
+    </div>
+
+    <%# ── Storico movimenti (approvati, rifiutati, RT) ──────────────────── %>
+    <div class="card-admin">
+      <h2 style="margin-top:0; font-size:1.05rem; color:#374151;">📄 Storico movimenti recenti</h2>
+      <% if (!recenti.length) { %>
+        <p style="color:#9ca3af; font-size:.88rem;">Nessun movimento processato.</p>
+      <% } else { %>
+      <table>
+        <thead>
+          <tr>
+            <th>Data</th>
+            <th>Team</th>
+            <th>Tipo</th>
+            <th>Entra</th>
+            <th>Esce</th>
+            <th>Stato</th>
+            <th>Admin</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% recenti.forEach(function(r) { %>
+          <tr>
+            <td style="white-space:nowrap; color:#6b7280;"><%= new Date(r.createdAt).toLocaleDateString('it-IT') %></td>
+            <td><%= r.fantaTeam.nome %></td>
+            <td>
+              <% if (r.tipo === 'INFORTUNIO') { %><span style="font-size:.75rem; background:#fef3c7; color:#92400e; padding:2px 7px; border-radius:10px; font-weight:700;">🏥 Infortunio</span>
+              <% } else { %><span style="font-size:.75rem; background:#ede9fe; color:#5b21b6; padding:2px 7px; border-radius:10px; font-weight:700;">🔄 Mercato RT</span><% } %>
+            </td>
+            <td><span class="badge-ruolo badge-<%= r.giocatoreEntra.ruolo %>"><%= r.giocatoreEntra.ruolo %></span> <%= r.giocatoreEntra.nome %></td>
+            <td><span class="badge-ruolo badge-<%= r.giocatoreEsce.ruolo %>"><%= r.giocatoreEsce.ruolo %></span> <%= r.giocatoreEsce.nome %></td>
+            <td><span class="badge-stato stato-<%= r.stato %>"><%= r.stato %></span></td>
+            <td style="font-size:.8rem; color:#6b7280;"><%= r.admin?.nickname || '—' %></td>
+          </tr>
+          <% }) %>
+        </tbody>
+      </table>
+      <% } %>
+    </div>
+
+  </div>
+</body>
+</html>

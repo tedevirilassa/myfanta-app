@@ -83,6 +83,12 @@ const server = app.listen(PORT, async () => {
   const { scheduleCronClausolaObbligo } = require('./jobs/cron-clausola-obbligo.job');
   scheduleCronClausolaObbligo();
 
+  // Alert apertura periodo modifica rose: WA al gruppo P2P il giorno di rosa_mod_inizio.
+  const { scheduleRosaModAlert, triggerRosaModAlert } = require('./jobs/rosa-mod-alert.job');
+  scheduleRosaModAlert();
+  // Controlla subito all'avvio: se oggi è il giorno di apertura e non è già stato inviato, invia.
+  triggerRosaModAlert().catch(() => {});
+
   // WhatsApp Web client: inizializza in background (QR code su /admin/whatsapp).
   const whatsappService = require('./services/whatsapp.service');
   whatsappService.initWhatsApp();

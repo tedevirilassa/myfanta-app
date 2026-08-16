@@ -213,6 +213,7 @@
 
   <script>
     const GIOCATORI = <% if (typeof giocatoriTeamSelezionato !== 'undefined' && giocatoriTeamSelezionato) { %><%- JSON.stringify(giocatoriTeamSelezionato.map(g=>({id:g.giocatoreId,ruolo:g.ruolo,nome:g.nome,squadra:g.squadra||'',valore:g.valore!=null?g.valore:null}))) %><% } else { %>[]<% } %>;
+    const MIA_ROSA_INROSA = <%- JSON.stringify(typeof miaRosaInRosa !== 'undefined' ? miaRosaInRosa : []) %>;
 
     let _activeRole = '';
 
@@ -356,6 +357,263 @@
       document.getElementById('importoClausola').max = maxC;
     }
 
+    // Submit handler definito in fondo alla pagina (gestisce anche rosaColma differita)
+
+    // ── Caso 1: sposta in FuoriRosa ──────────────────────────────────────────
+    const RUOLO_LABEL = { P: 'Portieri', D: 'Difensori', C: 'Centrocampisti', A: 'Attaccanti' };
+
+    function mostraSezioneSposta(ruolo) {
+      const sec  = document.getElementById('sposta-section');
+      const sel  = document.getElementById('sposta-giocatore');
+      const titl = document.getElementById('sposta-ruolo-label');
+      if (!sec || !sel) return;
+      titl.textContent = RUOLO_LABEL[ruolo] || ruolo;
+      sel.innerHTML = '<option value="">— Seleziona —</option>';
+      const stessaRuolo = MIA_ROSA_INROSA.filter(g => g.ruolo === ruolo);
+      stessaRuolo.forEach(g => {
+        const o = document.createElement('option');
+        o.value = g.giocatoreId;
+        o.textContent = `[${g.ruolo}] ${g.nome}`;
+        sel.appendChild(o);
+      });
+      if (!stessaRuolo.length) {
+        sel.innerHTML = '<option value="" disabled>Nessun giocatore di questo ruolo in Rosa</option>';
+      }
+      sec.style.display = 'block';
+      sec.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
+    document.getElementById('btn-conferma-sposta')?.addEventListener('click', async function() {
+      const sel = document.getElementById('sposta-giocatore');
+      const spostamentoId = sel?.value;
+      if (!spostamentoId) { alert('Seleziona il giocatore da spostare.'); return; }
+
+      const btn = document.getElementById('btn-offerta');
+      const spinner = document.getElementById('offerta-spinner');
+      const errEl  = document.getElementById('offerta-error');
+      errEl.style.display = 'none';
+      btn.disabled = true; spinner.style.display = 'inline';
+
+      const fd = new FormData(document.getElementById('form-offerta'));
+      const body = Object.fromEntries(fd.entries());
+      body.spostamentoFuoriRosaId = spostamentoId;
+
+      try {
+        const r = await fetch('/mercato/offerta', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        const data = await r.json();
+        if (data.ok) {
+          window.location.href = '/mercato/invia-offerta?success=1';
+        } else {
+          errEl.textContent = data.error || 'Errore sconosciuto.';
+          errEl.style.display = 'block';
+        }
+      } catch(err) {
+        errEl.textContent = 'Errore di rete: ' + err.message;
+        errEl.style.display = 'block';
+      } finally {
+        btn.disabled = false; spinner.style.display = 'none';
+      }
+    });
+  </script>
+
+  <%# ── Sezione sfoltimento rosa (visibile solo quando rosaColma=true) ────────── %>
+  <div id="taglio-section" class="form-card" style="display:none; margin-top:20px; border:2px solid var(--red-light);">
+    <h3 style="margin-top:0; color:var(--red-dark);">✂ Rosa al completo — Dichiarazione richiesta</h3>
+
+    <%# ── Caso immediato (dataDecorrenza = mese corrente) ──────────────────── %>
+    <div id="taglio-immediato-wrap">
+      <p style="font-size:.88rem; color:var(--gray-600);">
+        La tua rosa è al limite massimo. Seleziona un giocatore da tagliare: l'offerta verrà inviata
+        insieme alla richiesta di taglio. Il venditore potrà rispondere solo dopo che l'admin avrà
+        approvato il taglio. Riceverai una notifica via email e banner appena l'admin deciderà.
+      </p>
+
+      <% if (mieRosaPerTaglio && mieRosaPerTaglio.length > 0) { %>
+        <label for="taglio-giocatore-imm">Giocatore da tagliare</label>
+        <select id="taglio-giocatore-imm" style="width:100%; padding:10px 12px; border:1.5px solid var(--gray-200); border-radius:8px; font-size:.9rem; background:#fafdfa;">
+          <option value="">— Seleziona —</option>
+          <% mieRosaPerTaglio.forEach(g => { %>
+            <option value="<%= g.contrattoId %>">
+              [<%= g.ruolo %>] <%= g.nome %>
+              <% if (g.penale > 0) { %> — penale: <%= g.penale.toFixed(2) %> M<% } else { %> — nessuna penale<% } %>
+            </option>
+          <% }) %>
+        </select>
+        <div style="margin-top:16px; display:flex; gap:10px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-danger" id="btn-richiedi-taglio-imm" onclick="inviaTaglioImmediato()">
+            ✂ Invia offerta con richiesta di taglio
+          </button>
+          <button type="button" class="btn btn-sm" style="background:var(--gray-200);color:var(--gray-700);"
+                  onclick="document.getElementById('taglio-section').style.display='none'">Annulla</button>
+        </div>
+      <% } else { %>
+        <p style="color:var(--gray-400); font-size:.88rem;">Nessun giocatore disponibile per il taglio.</p>
+      <% } %>
+    </div>
+
+    <%# ── Caso differito (dataDecorrenza futura — luglio+) ──────────────────── %>
+    <div id="taglio-differito-wrap" style="display:none;">
+      <p style="font-size:.88rem; color:var(--gray-600);">
+        Stai inviando un'offerta con decorrenza estiva. Per liberare lo slot entro luglio, scegli una delle due opzioni:
+      </p>
+
+      <div style="display:flex; gap:10px; margin-bottom:18px; flex-wrap:wrap;">
+        <label style="flex:1; min-width:200px; display:flex; align-items:flex-start; gap:8px; padding:10px 14px; border:2px solid var(--gray-200); border-radius:8px; cursor:pointer; background:#f9fafb;" id="lbl-radio-fs">
+          <input type="radio" name="taglio-tipo-radio" value="FINE_STAGIONE" checked onchange="aggiornaTipoTaglio()" style="margin-top:3px; flex-shrink:0;">
+          <span>
+            <strong style="font-size:.88rem;">✂ Taglio al 30 giugno</strong><br>
+            <span style="font-size:.79rem; color:var(--gray-500);">Il giocatore verrà tagliato a fine stagione. Si applica la penale contrattuale.</span>
+          </span>
+        </label>
+        <label style="flex:1; min-width:200px; display:flex; align-items:flex-start; gap:8px; padding:10px 14px; border:2px solid var(--gray-200); border-radius:8px; cursor:pointer; background:#f9fafb;" id="lbl-radio-nr">
+          <input type="radio" name="taglio-tipo-radio" value="NON_RINNOVO" onchange="aggiornaTipoTaglio()" style="margin-top:3px; flex-shrink:0;">
+          <span>
+            <strong style="font-size:.88rem;">🚫 Non-rinnovo (contratti in scadenza)</strong><br>
+            <span style="font-size:.79rem; color:var(--gray-500);">Dichiari di non rinnovare un giocatore in scadenza. Nessuna penale. Il giocatore esce dalla rosa a fine stagione.</span>
+          </span>
+        </label>
+      </div>
+
+      <%# ── Lista FINE_STAGIONE (qualunque contratto) ──────────────────────── %>
+      <div id="taglio-fs-list">
+        <% if (mieRosaPerTaglio && mieRosaPerTaglio.length > 0) { %>
+          <label for="taglio-giocatore-fs">Giocatore da tagliare il 30 giugno</label>
+          <select id="taglio-giocatore-fs" style="width:100%; padding:10px 12px; border:1.5px solid var(--gray-200); border-radius:8px; font-size:.9rem; background:#fafdfa;">
+            <option value="">— Seleziona —</option>
+            <% mieRosaPerTaglio.forEach(g => { %>
+              <option value="<%= g.contrattoId %>">
+                [<%= g.ruolo %>] <%= g.nome %>
+                <% if (g.penale > 0) { %> — penale: <%= g.penale.toFixed(2) %> M<% } else { %> — nessuna penale<% } %>
+              </option>
+            <% }) %>
+          </select>
+        <% } else { %>
+          <p style="color:var(--gray-400); font-size:.88rem;">Nessun giocatore disponibile.</p>
+        <% } %>
+      </div>
+
+      <%# ── Lista NON_RINNOVO (solo contratti in scadenza) ────────────────── %>
+      <div id="taglio-nr-list" style="display:none;">
+        <% const _nrList = typeof mieRosaPerNonRinnovo !== 'undefined' ? mieRosaPerNonRinnovo : []; %>
+        <% if (_nrList.length > 0) { %>
+          <label for="taglio-giocatore-nr">Giocatore in scadenza a cui non rinnoverai</label>
+          <select id="taglio-giocatore-nr" style="width:100%; padding:10px 12px; border:1.5px solid var(--gray-200); border-radius:8px; font-size:.9rem; background:#fafdfa;">
+            <option value="">— Seleziona —</option>
+            <% _nrList.forEach(g => { %>
+              <option value="<%= g.contrattoId %>">[<%= g.ruolo %>] <%= g.nome %> — scadenza giugno</option>
+            <% }) %>
+          </select>
+          <p style="font-size:.78rem; color:var(--gray-500); margin-top:6px;">
+            ⚠ Una volta approvato dall'admin, non potrai più rinnovare questo giocatore.
+          </p>
+        <% } else { %>
+          <p style="color:var(--gray-400); font-size:.88rem;">Nessun giocatore con contratto in scadenza questa stagione.</p>
+        <% } %>
+      </div>
+
+      <div style="margin-top:16px; display:flex; gap:10px; flex-wrap:wrap;">
+        <button type="button" class="btn btn-danger" id="btn-richiedi-taglio-diff" onclick="inviaTaglioDifferito()">
+          ✂ Invia offerta con dichiarazione
+        </button>
+        <button type="button" class="btn btn-sm" style="background:var(--gray-200);color:var(--gray-700);"
+                onclick="document.getElementById('taglio-section').style.display='none'">Annulla</button>
+      </div>
+    </div>
+
+    <div id="taglio-spinner" style="display:none; font-size:.85rem; color:var(--gray-500); margin-top:8px;">Invio in corso…</div>
+    <div id="taglio-error"   class="alert alert-error"   style="display:none; margin-top:10px;"></div>
+    <div id="taglio-success" class="alert alert-success" style="display:none; margin-top:10px;"></div>
+  </div>
+
+  <script>
+    function isOfferDifferita() {
+      const val = document.getElementById('dataDecorrenza')?.value || '';
+      const parts = val.split('-');
+      if (parts.length !== 2) return false;
+      const mm = parseInt(parts[0], 10);
+      const yyyy = parseInt(parts[1], 10);
+      if (!mm || !yyyy) return false;
+      const oggi = new Date();
+      return yyyy > oggi.getFullYear() || (yyyy === oggi.getFullYear() && mm > oggi.getMonth() + 1);
+    }
+
+    function aggiornaTipoTaglio() {
+      const tipo = document.querySelector('input[name="taglio-tipo-radio"]:checked')?.value || 'FINE_STAGIONE';
+      document.getElementById('taglio-fs-list').style.display = tipo === 'FINE_STAGIONE' ? 'block' : 'none';
+      document.getElementById('taglio-nr-list').style.display = tipo === 'NON_RINNOVO'   ? 'block' : 'none';
+    }
+
+    async function _inviaOffertaConTaglio(taglioContrattoId, taglioTipo) {
+      const errEl   = document.getElementById('taglio-error');
+      const succEl  = document.getElementById('taglio-success');
+      const spinner = document.getElementById('taglio-spinner');
+
+      errEl.style.display = 'none';
+      succEl.style.display = 'none';
+      spinner.style.display = 'block';
+
+      const form = document.getElementById('form-offerta');
+      const fd   = new FormData(form);
+      const body = Object.fromEntries(fd.entries());
+      body.taglioContrattoId = parseInt(taglioContrattoId, 10);
+      if (taglioTipo) body.taglioTipo = taglioTipo;
+
+      try {
+        const r = await fetch('/mercato/offerta', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        const data = await r.json();
+        if (data.ok) {
+          const labels = { FINE_STAGIONE: 'taglio al 30 giugno', NON_RINNOVO: 'non-rinnovo', IMMEDIATO: 'taglio' };
+          succEl.innerHTML = `✅ Offerta inviata con ${labels[taglioTipo] || 'taglio'} all'approvazione dell'admin. Il venditore potrà rispondere solo dopo l'approvazione. Riceverai una notifica.`;
+          succEl.style.display = 'block';
+          document.getElementById('taglio-section').querySelectorAll('select').forEach(s => s.disabled = true);
+          document.getElementById('taglio-section').querySelectorAll('button[id^="btn-richiedi"]').forEach(b => b.style.display = 'none');
+        } else {
+          errEl.textContent = data.error || 'Errore sconosciuto.';
+          errEl.style.display = 'block';
+        }
+      } catch (err) {
+        errEl.textContent = 'Errore di rete: ' + err.message;
+        errEl.style.display = 'block';
+      } finally {
+        spinner.style.display = 'none';
+      }
+    }
+
+    async function inviaTaglioImmediato() {
+      const sel = document.getElementById('taglio-giocatore-imm');
+      const cid = sel?.value;
+      if (!cid) {
+        document.getElementById('taglio-error').textContent = 'Seleziona un giocatore da tagliare.';
+        document.getElementById('taglio-error').style.display = 'block';
+        return;
+      }
+      document.getElementById('btn-richiedi-taglio-imm').disabled = true;
+      await _inviaOffertaConTaglio(cid, 'IMMEDIATO');
+      document.getElementById('btn-richiedi-taglio-imm').disabled = false;
+    }
+
+    async function inviaTaglioDifferito() {
+      const tipo = document.querySelector('input[name="taglio-tipo-radio"]:checked')?.value || 'FINE_STAGIONE';
+      const selId = tipo === 'NON_RINNOVO' ? 'taglio-giocatore-nr' : 'taglio-giocatore-fs';
+      const cid = document.getElementById(selId)?.value;
+      if (!cid) {
+        document.getElementById('taglio-error').textContent = 'Seleziona un giocatore.';
+        document.getElementById('taglio-error').style.display = 'block';
+        return;
+      }
+      document.getElementById('btn-richiedi-taglio-diff').disabled = true;
+      await _inviaOffertaConTaglio(cid, tipo);
+      document.getElementById('btn-richiedi-taglio-diff').disabled = false;
+    }
+
+    // Override del listener submit originale per mostrare la sezione giusta
     document.getElementById('form-offerta')?.addEventListener('submit', async function(e) {
       e.preventDefault();
       const btn = document.getElementById('btn-offerta');
@@ -380,8 +638,15 @@
             : '/mercato/invia-offerta?success=1';
           window.location.href = successUrl;
         } else if (data.rosaColma) {
-          document.getElementById('taglio-section').style.display = 'block';
-          document.getElementById('taglio-section').scrollIntoView({ behavior: 'smooth', block: 'center' });
+          const differita = isOfferDifferita();
+          const sec = document.getElementById('taglio-section');
+          document.getElementById('taglio-immediato-wrap').style.display = differita ? 'none' : 'block';
+          document.getElementById('taglio-differito-wrap').style.display = differita ? 'block' : 'none';
+          sec.style.display = 'block';
+          sec.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          errEl.style.display = 'none';
+        } else if (data.roleFull) {
+          mostraSezioneSposta(data.ruolo);
           errEl.style.display = 'none';
         } else {
           errEl.textContent = data.error || 'Errore sconosciuto.';
@@ -396,89 +661,26 @@
     });
   </script>
 
-  <%# ── Sezione richiesta taglio (visibile solo quando rosaColma=true) ──────── %>
-  <div id="taglio-section" class="form-card" style="display:none; margin-top:20px; border:2px solid var(--red-light);">
-    <h3 style="margin-top:0; color:var(--red-dark);">✂ Rosa al completo — Richiedi taglio all'admin</h3>
+  <%# ── Sezione sposta in FuoriRosa (Caso 1 — slot ruolo pieno) ───────────── %>
+  <div id="sposta-section" class="form-card" style="display:none; margin-top:20px; border:2px solid #f59e0b;">
+    <h3 style="margin-top:0; color:#92400e;">🔀 Slot <span id="sposta-ruolo-label"></span> esauriti — Sposta un giocatore in Fuori Rosa</h3>
     <p style="font-size:.88rem; color:var(--gray-600);">
-      La tua rosa ha raggiunto il limite massimo (32/32 slot). Per procedere con l'offerta,
-      seleziona un giocatore da tagliare e invia la richiesta all'admin. L'offerta potrà essere
-      re-inviata una volta che l'admin avrà approvato il taglio e liberato lo slot.
+      Tutti gli slot InRosa per questo ruolo sono occupati. Seleziona uno dei tuoi giocatori dello stesso ruolo
+      da spostare in Fuori Rosa per liberare lo slot. Il giocatore da te acquistato prenderà il suo posto in Rosa.
     </p>
-
-    <% if (mieRosaPerTaglio && mieRosaPerTaglio.length > 0) { %>
-      <label for="taglio-giocatore">Giocatore da tagliare</label>
-      <select id="taglio-giocatore" style="width:100%; padding:10px 12px; border:1.5px solid var(--gray-200); border-radius:8px; font-size:.9rem; background:#fafdfa;">
-        <option value="">— Seleziona —</option>
-        <% mieRosaPerTaglio.forEach(g => { %>
-          <option value="<%= g.contrattoId %>">
-            [<%= g.ruolo %>] <%= g.nome %>
-            <% if (g.penale > 0) { %> — penale: <%= g.penale.toFixed(2) %> M<% } else { %> — nessuna penale<% } %>
-          </option>
-        <% }) %>
-      </select>
-
-      <div style="margin-top:16px; display:flex; gap:10px; flex-wrap:wrap;">
-        <button type="button" class="btn btn-danger" id="btn-richiedi-taglio" onclick="inviaRichiestaTaglio()">
-          ✂ Invia richiesta di taglio
-        </button>
-        <button type="button" class="btn btn-sm" style="background:var(--gray-200);color:var(--gray-700);"
-                onclick="document.getElementById('taglio-section').style.display='none'">
-          Annulla
-        </button>
-      </div>
-      <div id="taglio-spinner" style="display:none; font-size:.85rem; color:var(--gray-500); margin-top:8px;">Invio in corso…</div>
-      <div id="taglio-error"   class="alert alert-error"   style="display:none; margin-top:10px;"></div>
-      <div id="taglio-success" class="alert alert-success" style="display:none; margin-top:10px;"></div>
-    <% } else { %>
-      <p style="color:var(--gray-400); font-size:.88rem;">Nessun giocatore con contratto Acquisto disponibile per il taglio.</p>
-    <% } %>
+    <label for="sposta-giocatore">Giocatore da spostare in Fuori Rosa</label>
+    <select id="sposta-giocatore" style="width:100%; padding:10px 12px; border:1.5px solid var(--gray-200); border-radius:8px; font-size:.9rem; background:#fafdfa;">
+      <option value="">— Seleziona —</option>
+    </select>
+    <div style="margin-top:16px; display:flex; gap:10px; flex-wrap:wrap;">
+      <button type="button" class="btn" id="btn-conferma-sposta" style="background:#f59e0b;color:#fff;">
+        🔀 Conferma spostamento e invia offerta
+      </button>
+      <button type="button" class="btn btn-sm" style="background:var(--gray-200);color:var(--gray-700);"
+              onclick="document.getElementById('sposta-section').style.display='none'">
+        Annulla
+      </button>
+    </div>
   </div>
-
-  <script>
-    async function inviaRichiestaTaglio() {
-      const sel     = document.getElementById('taglio-giocatore');
-      const errEl   = document.getElementById('taglio-error');
-      const succEl  = document.getElementById('taglio-success');
-      const spinner = document.getElementById('taglio-spinner');
-      const btn     = document.getElementById('btn-richiedi-taglio');
-
-      errEl.style.display  = 'none';
-      succEl.style.display = 'none';
-
-      const contrattoId = sel.value;
-      if (!contrattoId) {
-        errEl.textContent = 'Seleziona un giocatore da tagliare.';
-        errEl.style.display = 'block';
-        return;
-      }
-
-      btn.disabled = true; spinner.style.display = 'block';
-
-      try {
-        const r = await fetch('/fanta/richiesta-taglio', {
-          method:  'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body:    JSON.stringify({ contrattoId: parseInt(contrattoId, 10) }),
-        });
-        const data = await r.json();
-        if (data.ok) {
-          succEl.textContent = `Richiesta di taglio per ${data.giocatoreNome || 'il giocatore'} inviata all'admin. Riceverai una notifica quando verrà elaborata.`;
-          succEl.style.display = 'block';
-          sel.disabled = true;
-          btn.disabled = true;
-        } else {
-          errEl.textContent = data.error || 'Errore sconosciuto.';
-          errEl.style.display = 'block';
-          btn.disabled = false;
-        }
-      } catch (err) {
-        errEl.textContent = 'Errore di rete: ' + err.message;
-        errEl.style.display = 'block';
-        btn.disabled = false;
-      } finally {
-        spinner.style.display = 'none';
-      }
-    }
-  </script>
 </body>
 </html>
