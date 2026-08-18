@@ -12,6 +12,7 @@ const cron            = require('node-cron');
 const prisma          = require('../lib/prisma');
 const parametriService = require('../services/parametri.service');
 const { sendNotifEmailToMany } = require('../services/email.service');
+const { parseOverrideDates } = require('../utils/nomination');
 
 const PARAM_KEY  = 'chiusura_offerte_ultimo_invio';
 const GIORNI_IT  = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
@@ -20,22 +21,30 @@ const SITE_URL   = () => (process.env.APP_URL || 'https://legamanageriale.it').r
 async function _run() {
   try {
     const params = await parametriService.getCalendarioNomination();
-    const { astaGiorno, oraChiusura } = params;
-    const offertaGiorno = (astaGiorno + 1) % 7; // giorno dopo l'asta
+    const { astaGiorno, oraChiusura, dateOverride } = params;
 
     const now  = new Date();
     const day  = now.getDay();
     const hour = now.getHours();
     const min  = now.getMinutes();
 
-    // Controlla se siamo esattamente 1 minuto dopo la chiusura delle offerte
-    if (day !== offertaGiorno || hour !== oraChiusura || min !== 1) return;
-
     // Data dell'asta di riferimento (il giorno prima = astaGiorno)
     const asta = new Date(now);
     asta.setDate(asta.getDate() - 1);
     const auctionKey = new Date(Date.UTC(asta.getFullYear(), asta.getMonth(), asta.getDate()))
       .toISOString().split('T')[0];
+
+    // Con date override: l'asta di riferimento (ieri) deve essere una delle date selezionate.
+    // Altrimenti: oggi deve essere il giorno dopo astaGiorno (offertaGiorno).
+    let isChiusura;
+    if (dateOverride) {
+      const dateSet = new Set(parseOverrideDates(dateOverride).map(d => d.toISOString().slice(0, 10)));
+      isChiusura = dateSet.has(auctionKey) && hour === oraChiusura && min === 1;
+    } else {
+      const offertaGiorno = (astaGiorno + 1) % 7;
+      isChiusura = day === offertaGiorno && hour === oraChiusura && min === 1;
+    }
+    if (!isChiusura) return;
 
     // Idempotenza
     const ultimoInvio = await prisma.parametro.findUnique({ where: { chiave: PARAM_KEY } });
@@ -58,7 +67,7 @@ async function _run() {
       where: { auctionDate, status: { not: 'CANCELLED' } },
     });
 
-    const scadenzaRivelazioneGiorno = GIORNI_IT[offertaGiorno];
+    const scadenzaRivelazioneGiorno = dateOverride ? GIORNI_IT[day] : GIORNI_IT[(astaGiorno + 1) % 7];
     const scadenzaStr = `${scadenzaRivelazioneGiorno} alle ore ${String(oraChiusura).padStart(2,'0')}:00`;
 
     const htmlContent = `

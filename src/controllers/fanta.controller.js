@@ -398,7 +398,7 @@ async function showListaGiocatori(req, res) {
     // Nomination data for this user
     const { astaGiorno, oraChiusura, maxPerAsta, dateOverride } = await parametriService.getCalendarioNomination();
     const nextMonday = getNextAstaDay(new Date(), astaGiorno, dateOverride);
-    const windowOpen = isNominationWindowOpen(new Date(), astaGiorno, oraChiusura);
+    const windowOpen = isNominationWindowOpen(new Date(), astaGiorno, oraChiusura, dateOverride);
     const mieNominations = req.user.fantaTeam
       ? await prisma.nomination.findMany({
           where: { userId: req.user.id, auctionDate: nextMonday, status: 'PENDING' },
@@ -2605,11 +2605,16 @@ async function showDashboard(req, res) {
     const rosaModInizio = params.rosa_mod_inizio || "";
     const rosaModFine   = params.rosa_mod_fine   || "";
     let rosaModPeriodoAttivo = false;
+    let rosaModBloccata      = false;
     if (rosaModInizio && rosaModFine) {
       const dtInizio = new Date(rosaModInizio);
       const dtFine   = new Date(rosaModFine);
       dtFine.setHours(23, 59, 59, 999);
       rosaModPeriodoAttivo = now >= dtInizio && now <= dtFine;
+    }
+    if (rosaModPeriodoAttivo && user.role !== "ADMIN" && user.fantaTeam) {
+      // Nota: Number(...) perché getAll() converte "1" in numero 1
+      rosaModBloccata = Number(params[`rosa_mod_salvata_${user.fantaTeam.id}`]) === 1;
     }
 
     res.render("dashboard", {
@@ -2618,6 +2623,7 @@ async function showDashboard(req, res) {
       stagione,
       proposteAstaPending,
       rosaModPeriodoAttivo,
+      rosaModBloccata,
       stats: {
         totaleGiocatori: acquistiVisti.size,
         inScadenzaCount,
@@ -2635,6 +2641,7 @@ async function showDashboard(req, res) {
     res.render("dashboard", {
       currentUser: user, fantaTeam: user.fantaTeam || null, stagione: null, stats: null, proposteAstaPending: [],
       rosaModPeriodoAttivo: false,
+      rosaModBloccata:      false,
     });
   }
 }
@@ -2666,8 +2673,14 @@ async function showModificaRosa(req, res) {
       periodoAttivo = now >= new Date(rosaModInizio) && now <= dtFine;
     }
     if (!periodoAttivo) return res.redirect("/?fuori_periodo=1");
-    // Blocca se il presidente ha già salvato in questo periodo
-    if (params[`rosa_mod_salvata_${user.fantaTeam.id}`] === "1") {
+    // Blocca se il presidente ha già salvato in questo periodo.
+    // Lettura diretta dal DB (non dalla cache di getAll): evita il mismatch
+    // stringa/numero (getAll converte "1" → 1) e cache stale tra processi.
+    const lockRiga = await prisma.parametro.findUnique({
+      where: { chiave: `rosa_mod_salvata_${user.fantaTeam.id}` },
+      select: { valore: true },
+    });
+    if (lockRiga && Number(lockRiga.valore) === 1) {
       return res.redirect("/?rosa_mod_bloccata=1");
     }
   }
@@ -2766,8 +2779,13 @@ async function saveModificaRosa(req, res) {
       return res.status(403).json({ ok: false, error: "Periodo di modifica rose non configurato." });
     }
 
-    // Verifica lock
-    if (params[`rosa_mod_salvata_${fantaTeamId}`] === "1") {
+    // Verifica lock — lettura diretta dal DB (non dalla cache di getAll):
+    // evita il mismatch stringa/numero ("1" → 1) e cache stale tra processi.
+    const lockRiga = await prisma.parametro.findUnique({
+      where: { chiave: `rosa_mod_salvata_${fantaTeamId}` },
+      select: { valore: true },
+    });
+    if (lockRiga && Number(lockRiga.valore) === 1) {
       return res.status(403).json({ ok: false, error: "Hai già salvato la rosa per questo periodo." });
     }
   }

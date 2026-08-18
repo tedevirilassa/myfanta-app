@@ -1747,8 +1747,8 @@ async function showAdminDashboard(req, res) {
     }
 
     // ── Offerte asta: partecipazione presidenti (solo conteggio, senza dettagli) ─
-    const { astaGiorno, oraChiusura } = await parametriService.getCalendarioNomination();
-    const isOfferOpen = isOfferWindowOpen(new Date(), astaGiorno, oraChiusura);
+    const { astaGiorno, oraChiusura, dateOverride } = await parametriService.getCalendarioNomination();
+    const isOfferOpen = isOfferWindowOpen(new Date(), astaGiorno, oraChiusura, dateOverride);
 
     // Prendi sempre l'ultima auctionDate dal DB: se la finestra è aperta è quella
     // corrente (Danilo e gli altri stanno offrendo adesso), altrimenti è l'ultima.
@@ -1756,7 +1756,7 @@ async function showAdminDashboard(req, res) {
     // la data corrente → mostriamo 0/N che è corretto.
     let auctionDateOfferte = null;
     if (isOfferOpen) {
-      auctionDateOfferte = getAuctionDayForOffers(new Date(), astaGiorno, oraChiusura);
+      auctionDateOfferte = getAuctionDayForOffers(new Date(), astaGiorno, oraChiusura, dateOverride);
     }
     // Fallback: ultima asta in DB (usato quando la finestra è chiusa)
     if (!auctionDateOfferte) {
@@ -1782,6 +1782,40 @@ async function showAdminDashboard(req, res) {
       where: { user: { isActive: true } },
     });
 
+    // ── Presidenti che hanno salvato la modifica rosa ────────────────────────
+    // Il lock `rosa_mod_salvata_<fantaTeamId>` viene impostato su saveModificaRosa.
+    const rosaModParams = await prisma.parametro.findMany({
+      where: { chiave: { startsWith: 'rosa_mod_salvata_' } },
+      select: { chiave: true, valore: true, updatedAt: true },
+      orderBy: { updatedAt: 'desc' },
+    });
+    const rosaModTeamIds = [...new Set(
+      rosaModParams
+        .filter(p => Number(p.valore) === 1)
+        .map(p => parseInt(p.chiave.replace('rosa_mod_salvata_', ''), 10))
+        .filter(id => !isNaN(id))
+    )];
+    const rosaModTeams = rosaModTeamIds.length
+      ? await prisma.fantaTeam.findMany({
+          where: { id: { in: rosaModTeamIds } },
+          select: { id: true, nome: true, user: { select: { nickname: true, email: true } } },
+        })
+      : [];
+    const teamById = Object.fromEntries(rosaModTeams.map(t => [t.id, t]));
+    const rosaModSalvati = rosaModParams
+      .filter(p => Number(p.valore) === 1)
+      .map(p => {
+        const teamId = parseInt(p.chiave.replace('rosa_mod_salvata_', ''), 10);
+        const team = teamById[teamId];
+        return {
+          teamId,
+          teamNome:   team?.nome || null,
+          presidente: team?.user?.nickname || team?.user?.email || '—',
+          savedAt:    p.updatedAt,
+        };
+      })
+      .filter(r => r.teamNome); // solo team esistenti
+
     res.render('admin/dashboard', {
       currentUser: req.user,
       pending,
@@ -1799,6 +1833,8 @@ async function showAdminDashboard(req, res) {
       totalePresidenti,
       auctionDateOfferte,
       isOfferOpen,
+      rosaModSalvati,
+      rosaModSalvatiTotale: rosaModSalvati.length,
     });
   } catch (err) {
     console.error('showAdminDashboard error:', err.message, err.stack);
@@ -1813,6 +1849,8 @@ async function showAdminDashboard(req, res) {
       rivalutazioniMeta: null,
       presidentiCheHannoOfferto: 0,
       totalePresidenti: 0,
+      rosaModSalvati: [],
+      rosaModSalvatiTotale: 0,
       auctionDateOfferte: null,
       isOfferOpen: false,
     });
@@ -3873,7 +3911,8 @@ async function listParametri(req, res) {
 
   const nomAstaGiorno  = Number.isFinite(+params.nomination_asta_giorno)  ? +params.nomination_asta_giorno  : 1;
   const nomOraChiusura = Number.isFinite(+params.nomination_ora_chiusura) ? +params.nomination_ora_chiusura : 23;
-  const nominationWindowOpen = isNominationWindowOpen(new Date(), nomAstaGiorno, nomOraChiusura);
+  const nomDateOverride = params.nomination_date_override || null;
+  const nominationWindowOpen = isNominationWindowOpen(new Date(), nomAstaGiorno, nomOraChiusura, nomDateOverride);
 
   const whatsappService = require('../services/whatsapp.service');
   const whatsappStatus = whatsappService.getStatus();

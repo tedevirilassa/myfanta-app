@@ -2,6 +2,53 @@
 
 ---
 
+## [2026-08-16] `task/deepseek`
+
+### Fix lock modifica-rosa
+
+- **Bug**: dopo aver salvato la modifica rosa, un presidente poteva riaprire `/fanta/modifica-rosa`, modificare e risalvare (il lock `rosa_mod_salvata_<teamId>` non veniva mai rilevato).
+- **Root cause**: `parametriService.getAll()` converte `"1"` → numero `1`, ma i guard usavano l'uguaglianza stretta `=== "1"` (stringa), che non matcherebbe mai.
+- **Fix** in `src/controllers/fanta.controller.js`: `showModificaRosa` e `saveModificaRosa` ora leggono il lock **direttamente dal DB** (`prisma.parametro.findUnique`) e confrontano con `Number(...) === 1` → pagina bloccata (redirect `/?rosa_mod_bloccata=1`) e secondo salvataggio rifiutato (403).
+- `src/middleware/auth.middleware.js`: `rosaModBloccata` con `Number(...) === 1` → link sidebar "Modifica Rosa" disabilitato dopo il salvataggio.
+- `src/views/dashboard.ejs` + `showDashboard`: quando il presidente ha già salvato, il banner mostra "✅ Rosa già salvata" (pulsante disabilitato) al posto del pulsante attivo.
+
+### Dashboard admin — rose salvate
+
+- `src/controllers/admin.controller.js` (`showAdminDashboard`): nuova sezione che elenca i presidenti che hanno salvato la modifica rosa (dai parametri `rosa_mod_salvata_<fantaTeamId>`), con nome team, presidente e data/ora di salvataggio.
+- `src/views/admin/dashboard.ejs`: sezione "🔀 Rose già salvate dai presidenti" con badge `salvati/totale`, tabella e link a `/admin/rose_mod_test`.
+
+### Mercato P2P — spostamento InRosa → U21
+
+- **Estensione**: quando lo slot del ruolo InRosa è esaurito, l'offerta P2P ora consente di liberare lo slot spostando un proprio giocatore InRosa dello stesso ruolo anche in **U21** (se ha ≤ 21 anni e c'è uno slot U21 libero), oltre alla già esistente opzione FuoriRosa.
+- `prisma/schema.prisma` + migration `20260816000002_add_spostamento_u21`: nuova colonna `TrattativaMercato.spostamentoU21Id` (FK → giocatori).
+- `src/controllers/mercato.controller.js`:
+  - `creaOfferta`: validazione `spostamentoU21Id` (giocatore InRosa, stesso ruolo, età ≤ 21, slot U21 libero); risposta `roleFull` con flag `u21Libero`.
+  - `_eseguiTransferimento` e `attivaTrattativeDifferite`: applicazione dello spostamento a U21 (immediato e differito).
+  - `showInviaOfferta`: `miaRosaInRosa` include `eta` per la UI.
+- `src/views/mercato/invia-offerta.ejs`: sezione spostamento con doppia opzione FuoriRosa / U21 (pulsanti dedicati).
+
+---
+
+## [2026-08-16] `task/movimenti_rosa`
+
+### Nuovo modulo Movimenti Rosa
+
+- **Nuovo modello Prisma `RichiestaMovimentoRosa`** (tabella `richieste_movimento_rosa`) per gli scambi dentro/fuori rosa: tipi `INFORTUNIO` (richiede approvazione admin) e `MERCATO_RT` (auto-approvato, tracciato per il blocco re-swap), stati `PENDING | APPROVATO | RIFIUTATO`, con relazione admin (`AdminRMR`) e relazioni giocatore (`RMREntra`/`RMREsce`).
+- **Nuovo controller `src/controllers/movimentoRosa.controller.js`** — flusso completo di richiesta/approvazione/rifiuto movimenti rosa.
+- **Nuovo job `src/jobs/rosa-mod-alert.job.js`** — alert sulle modifiche rosa.
+- **Nuove viste**: `admin/movimenti-rosa.ejs` e `fanta/movimenti-rosa.ejs`, link aggiunto nel nav (`src/views/partials/nav.ejs`).
+- **Route**: aggiunte in `src/routes/admin.js` e `src/routes/fanta.js`; mount in `src/server.js`.
+
+### Modifiche correlate
+
+- `src/controllers/mercato.controller.js` — supporto `spostamentoFuoriRosa` nelle trattative (relazione `TrattativaMercato.spostamentoFuoriRosaId` → Giocatore, `TmSpostamento`).
+- `src/controllers/richiesta-taglio.controller.js` — nuovo campo `tipo` (`IMMEDIATO | FINE_STAGIONE | NON_RINNOVO`) nelle richieste di taglio; gestione esubero condizionale.
+- `src/controllers/rinnovi.controller.js` — adeguamento alle nuove logiche.
+- `src/views/admin/richieste-taglio.ejs` e `src/views/fanta/rinnovi-mie.ejs` — aggiornate per il nuovo campo `tipo`.
+- **Migration**: nuove migration per `richieste_movimento_rosa` e campo `tipo` su `richieste_taglio`.
+
+---
+
 ## [2026-08-02] `task/improvement_2ago2026` *(branch corrente)*
 
 ### Automazione cron job

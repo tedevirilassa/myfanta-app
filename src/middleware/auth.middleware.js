@@ -103,7 +103,8 @@ async function proceedAfterAuth(req, res, next, user) {
     }
     res.locals.rosaModPeriodoAttivo = attivo;
     const teamId = user.fantaTeam?.id;
-    res.locals.rosaModBloccata = attivo && !!teamId && params[`rosa_mod_salvata_${teamId}`] === "1";
+    // Nota: Number(...) perché getAll() converte "1" in numero 1 (=== "1" non matcherebbe mai)
+    res.locals.rosaModBloccata = attivo && !!teamId && Number(params[`rosa_mod_salvata_${teamId}`]) === 1;
   } catch {
     res.locals.rosaModPeriodoAttivo = false;
     res.locals.rosaModBloccata      = false;

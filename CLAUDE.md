@@ -102,6 +102,15 @@ Tramite script SSH2 in `scripts/`. DB su Render (PostgreSQL Frankfurt).
   Fix: se il contratto ha `valido=false` e c'è una trattativa `COMPLETED_DEFERRED` collegata,
   elimina contratto + rigetta trattativa senza rollback SF.
 
+### Mercato P2P — spostamento per slot ruolo pieno
+- Se lo slot del ruolo InRosa è esaurito, `creaOfferta` (`src/controllers/mercato.controller.js`)
+  permette di liberare lo slot spostando un InRosa dello **stesso ruolo** in **FuoriRosa**
+  (`spostamentoFuoriRosaId`) o in **U21** (`spostamentoU21Id`, solo se età ≤ 21 e slot U21 libero).
+- I due campi sono salvati su `TrattativaMercato` e applicati in `_eseguiTransferimento`
+  (immediato) e `attivaTrattativeDifferite` (differito).
+- Lato UI: `src/views/mercato/invia-offerta.ejs` sezione `sposta-section` con doppia opzione;
+  il server risponde `roleFull: true` + `u21Libero` quando serve lo spostamento.
+
 ### Prelazione / riscatto-rientro
 - `checkRientriAndNotify` in `src/services/riscatto-rientro.service.js` notifica i presidenti
   con contratti `valido=false, dataFine > now` quando un giocatore torna in Serie A.
@@ -134,6 +143,24 @@ Tramite script SSH2 in `scripts/`. DB su Render (PostgreSQL Frankfurt).
 - Script di diagnosi in `scripts/_archivio/check-tutte-rose.js` e fix in `fix-tutte-rose.js`.
 - Per verificare disallineamenti: contratti `valido=true` senza riga rosa = `MISSING_ROSA`;
   righe rosa senza contratto valido = `ORPHAN_ROSA`.
+
+### Parametri — conversione "1" → numero (bug lock modifica-rosa)
+- `parametriService.getAll()` in `src/services/parametri.service.js` converte i valori
+  numerici: `map[key] = isNaN(num) ? valore : num`. Un parametro con valore `"1"` diventa
+  **numero 1** in cache.
+- **MAI confrontare `params[key] === "1"`** (stringa): non matcherà mai. Usare
+  `Number(params[key]) === 1` oppure leggere direttamente dal DB con
+  `prisma.parametro.findUnique` e confrontare il raw `'1'`.
+- I check con `=== '1'` in `nomination.controller.js` sono CORRETTI perché lì il valore
+  arriva da query Prisma dirette (stringa), non da `getAll()`.
+
+### Lock modifica-rosa (`rosa_mod_salvata_<fantaTeamId>`)
+- **Bug corretto (2026-08-16)**: il lock esisteva ma non veniva mai rilevato (mismatch
+  stringa/numero sopra). Fix: i guard server-side in `showModificaRosa`/`saveModificaRosa`
+  (`src/controllers/fanta.controller.js`) leggono il lock **direttamente dal DB** +
+  `Number(...) === 1`; la sidebar usa `rosaModBloccata` in `auth.middleware.js`; la
+  dashboard mostra "✅ Rosa già salvata" (`rosaModBloccata` in `showDashboard`).
+- `saveParametroRoseMod` (admin parametri) resetta tutti i lock `rosa_mod_salvata_*`.
 
 ### SnapshotFinanziario — dati storici
 - 30 snapshot storici (2017-2024) importati con `trigger='storico'` da foglio Google Sheets.

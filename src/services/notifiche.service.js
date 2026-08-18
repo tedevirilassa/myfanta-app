@@ -141,7 +141,7 @@ async function getNotifiche(user) {
   // 5. Nominations: notifica solo se la finestra è aperta e l'utente ha ancora slot disponibili
   tasks.push((async () => {
     const { astaGiorno, oraChiusura, maxPerAsta, dateOverride: _calDO } = cal;
-    if (!isNominationWindowOpen(oggi, astaGiorno, oraChiusura)) {
+    if (!isNominationWindowOpen(oggi, astaGiorno, oraChiusura, _calDO)) {
       return { key: 'nominations', label: 'Nomination', count: 0, href: '/fanta/nominations' };
     }
     const nextAsta = getNextAstaDay(oggi, astaGiorno, _calDO);
@@ -152,8 +152,8 @@ async function getNotifiche(user) {
     if (rimasti <= 0 || usate > 0) {
       return { key: 'nominations', label: 'Nomination', count: 0, href: '/fanta/nominations' };
     }
-    // Promemoria urgente: è il giorno dell'asta e non hai ancora nominato nessuno
-    const isAstaDay = oggi.getDay() === astaGiorno;
+    // Promemoria urgente: è il giorno dell'asta (usa la data effettiva, rispetta dateOverride)
+    const isAstaDay = nextAsta ? nextAsta.toISOString().slice(0, 10) === oggi.toISOString().slice(0, 10) : false;
     const oreRimaste = oraChiusura - oggi.getHours();
     if (isAstaDay && usate === 0) {
       // Snooze per oggi: se l'utente ha già chiuso questa notifica oggi, non riaprirla
@@ -181,11 +181,11 @@ async function getNotifiche(user) {
 
   // 6. Offerte asta in corso: notifica SOLO se la finestra è aperta e l'utente non ha ancora offerto
   tasks.push((async () => {
-    const { astaGiorno, oraChiusura } = cal;
-    if (!isOfferWindowOpen(oggi, astaGiorno, oraChiusura)) {
+    const { astaGiorno, oraChiusura, dateOverride } = cal;
+    if (!isOfferWindowOpen(oggi, astaGiorno, oraChiusura, dateOverride)) {
       return { key: 'asta', label: 'Offerte asta', count: 0, href: '/fanta/nominations' };
     }
-    const auctionDate = getAuctionDayForOffers(oggi, astaGiorno, oraChiusura);
+    const auctionDate = getAuctionDayForOffers(oggi, astaGiorno, oraChiusura, dateOverride);
     // Conta le nomination attive per questa asta
     const nomCount = await prisma.nomination.count({
       where: { auctionDate, status: { not: 'CANCELLED' } },
@@ -203,9 +203,9 @@ async function getNotifiche(user) {
 
   // 7. Rivela offerte: notifica se la finestra è CHIUSA e l'utente ha offerte non ancora rivelate
   tasks.push((async () => {
-    const { astaGiorno, oraChiusura } = cal;
+    const { astaGiorno, oraChiusura, dateOverride } = cal;
     // Mostra solo quando la finestra offerte è chiusa
-    if (isOfferWindowOpen(oggi, astaGiorno, oraChiusura)) {
+    if (isOfferWindowOpen(oggi, astaGiorno, oraChiusura, dateOverride)) {
       return { key: 'rivela_asta', label: 'Rivela offerte', count: 0, href: '/fanta/nominations' };
     }
     // Cerca offerte non rivelate dell'utente nell'asta più recente
@@ -286,7 +286,7 @@ async function getNotifiche(user) {
   })());
 
   if (teamId) {
-    const { astaGiorno, oraChiusura } = cal;
+    const { astaGiorno, oraChiusura, dateOverride } = cal;
 
     // Esubero rosa: priorità massima, mostra sempre se il team è sopra limite
     tasks.push((async () => {
@@ -339,10 +339,10 @@ async function getNotifiche(user) {
 
     // 11. Durante finestra offerte: quanti ALTRI presidenti hanno già inviato le offerte
     tasks.push((async () => {
-      if (!isOfferWindowOpen(oggi, astaGiorno, oraChiusura)) {
+      if (!isOfferWindowOpen(oggi, astaGiorno, oraChiusura, dateOverride)) {
         return { key: 'offerte_asta_altri', label: '', count: 0, href: '/fanta/nominations' };
       }
-      const auctionDate = getAuctionDayForOffers(oggi, astaGiorno, oraChiusura);
+      const auctionDate = getAuctionDayForOffers(oggi, astaGiorno, oraChiusura, dateOverride);
       // Conta team distinti che hanno offerto (escluso il team corrente)
       const offerenti = await prisma.offertaAsta.findMany({
         where:   { auctionDate, NOT: { userId } },

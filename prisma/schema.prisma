@@ -107,6 +107,8 @@ model Giocatore {
   richiesteMovimentoEntra  RichiestaMovimentoRosa[] @relation("RMREntra")
   richiesteMovimentoEsce   RichiestaMovimentoRosa[] @relation("RMREsce")
   trattativeSpostamento    TrattativaMercato[]      @relation("TmSpostamento")
+  trattativeSpostamentoU21 TrattativaMercato[]      @relation("TmSpostamentoU21")
+  trattativePromozione     TrattativaMercato[]      @relation("TmPromozioneFuoriRosa")
 
   @@map("giocatori")
 }
@@ -308,6 +310,10 @@ model TrattativaMercato {
   richiesteTaglio         RichiestaTaglio[]
   spostamentoFuoriRosaId  Int?
   spostamentoFuoriRosa    Giocatore?  @relation("TmSpostamento", fields: [spostamentoFuoriRosaId], references: [id])
+  spostamentoU21Id        Int?
+  spostamentoU21          Giocatore?  @relation("TmSpostamentoU21", fields: [spostamentoU21Id], references: [id])
+  promozioneFuoriRosaId   Int?
+  promozioneFuoriRosa     Giocatore?  @relation("TmPromozioneFuoriRosa", fields: [promozioneFuoriRosaId], references: [id])
 
   @@map("trattative_mercato")
 }
