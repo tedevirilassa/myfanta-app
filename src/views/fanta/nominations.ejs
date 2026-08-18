@@ -677,7 +677,7 @@
             </div>
           <% } else { %>
             <div class="window-banner <%= windowOpen ? 'window-open' : 'window-closed' %>">
-              <% if (windowOpen) { %>✅ Finestra nomination aperta<% } else { %>🔒 Nomination chiuse — riapre mercoledì<% } %>
+              <% if (windowOpen) { %>✅ Finestra nomination aperta<% } else { %>🔒 Nomination chiuse — riaprono alla fine della fase offerte<% } %>
             </div>
           <% } %>
 
@@ -1278,8 +1278,14 @@
     (function() {
       var _oraChiusura = <%= oraChiusura %>;
       var _isOfferOpen = <%= isOfferOpen %>;
-      // Deadline nomination: usa nextMonday dal server (rispetta dateOverride)
+      // Deadline calcolate dal server (REGOLA FISSA: offerte = SEMPRE 24h dopo la
+      // chiusura nomination, cioè auctionDate+1 alle oraChiusura)
+      var _offersDeadlineISO = <%- JSON.stringify(offersDeadline ? new Date(offersDeadline).toISOString() : null) %>;
+      var _nominationDeadlineISO = <%- JSON.stringify(nominationDeadline ? new Date(nominationDeadline).toISOString() : null) %>;
+      // Fallback: date asta dal server (rispetta dateOverride)
       var _nextMondayISO = <%- JSON.stringify(nextMonday ? new Date(nextMonday).toISOString().split('T')[0] : null) %>;
+      // Asta attualmente in fase offerte (dal server, rispetta dateOverride)
+      var _auctionForOffersISO = <%- JSON.stringify(auctionForOffers ? new Date(auctionForOffers).toISOString().split('T')[0] : null) %>;
       var _astaGiorno  = <%= astaGiorno %>;
 
       function _getDeadline() {
@@ -1287,21 +1293,36 @@
         var day = now.getDay();
         var t = new Date(now);
         if (_isOfferOpen) {
-          // Fine offerte: giorno dopo astaGiorno a oraChiusura (non soggetto a dateOverride)
-          var offertaGiorno = (_astaGiorno + 1) % 7;
-          var daysUntil = (offertaGiorno - day + 7) % 7;
-          t.setDate(now.getDate() + daysUntil);
-          t.setHours(_oraChiusura, 0, 0, 0);
-        } else if (_nextMondayISO) {
-          // Fine nomination: usa la data dal server (rispetta dateOverride)
-          var parts = _nextMondayISO.split('-');
-          t = new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, parseInt(parts[2]), _oraChiusura, 0, 0, 0);
+          if (_offersDeadlineISO) {
+            // Fine offerte dal server: auctionDate+1 alle oraChiusura (24h esatte)
+            t = new Date(_offersDeadlineISO);
+          } else if (_auctionForOffersISO) {
+            // Fallback: fine offerte = il giorno DOPO l'asta in corso a oraChiusura (rispetta dateOverride)
+            var oParts = _auctionForOffersISO.split('-');
+            t = new Date(parseInt(oParts[0]), parseInt(oParts[1]) - 1, parseInt(oParts[2]), _oraChiusura, 0, 0, 0);
+            t.setDate(t.getDate() + 1);
+          } else {
+            // Fallback: fine offerte = giorno dopo astaGiorno a oraChiusura
+            var offertaGiorno = (_astaGiorno + 1) % 7;
+            var daysUntil = (offertaGiorno - day + 7) % 7;
+            t.setDate(now.getDate() + daysUntil);
+            t.setHours(_oraChiusura, 0, 0, 0);
+          }
         } else {
-          // Fallback: ricalcola da astaGiorno
-          var daysUntil = (day === _astaGiorno) ? 0 : (_astaGiorno - day + 7) % 7;
-          t.setDate(now.getDate() + daysUntil);
-          t.setHours(_oraChiusura, 0, 0, 0);
-          if (t <= now) { t.setDate(t.getDate() + 7); }
+          if (_nominationDeadlineISO) {
+            // Fine nomination dal server: prossima asta alle oraChiusura
+            t = new Date(_nominationDeadlineISO);
+          } else if (_nextMondayISO) {
+            // Fallback: fine nomination = data dal server (rispetta dateOverride)
+            var parts = _nextMondayISO.split('-');
+            t = new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, parseInt(parts[2]), _oraChiusura, 0, 0, 0);
+          } else {
+            // Fallback: ricalcola da astaGiorno
+            var daysUntil = (day === _astaGiorno) ? 0 : (_astaGiorno - day + 7) % 7;
+            t.setDate(now.getDate() + daysUntil);
+            t.setHours(_oraChiusura, 0, 0, 0);
+            if (t <= now) { t.setDate(t.getDate() + 7); }
+          }
         }
         return t;
       }

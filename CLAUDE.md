@@ -102,6 +102,15 @@ Tramite script SSH2 in `scripts/`. DB su Render (PostgreSQL Frankfurt).
   Fix: se il contratto ha `valido=false` e c'è una trattativa `COMPLETED_DEFERRED` collegata,
   elimina contratto + rigetta trattativa senza rollback SF.
 
+### Mercato P2P — spostamento per slot ruolo pieno
+- Se lo slot del ruolo InRosa è esaurito, `creaOfferta` (`src/controllers/mercato.controller.js`)
+  permette di liberare lo slot spostando un InRosa dello **stesso ruolo** in **FuoriRosa**
+  (`spostamentoFuoriRosaId`) o in **U21** (`spostamentoU21Id`, solo se età ≤ 21 e slot U21 libero).
+- I due campi sono salvati su `TrattativaMercato` e applicati in `_eseguiTransferimento`
+  (immediato) e `attivaTrattativeDifferite` (differito).
+- Lato UI: `src/views/mercato/invia-offerta.ejs` sezione `sposta-section` con doppia opzione;
+  il server risponde `roleFull: true` + `u21Libero` quando serve lo spostamento.
+
 ### Prelazione / riscatto-rientro
 - `checkRientriAndNotify` in `src/services/riscatto-rientro.service.js` notifica i presidenti
   con contratti `valido=false, dataFine > now` quando un giocatore torna in Serie A.

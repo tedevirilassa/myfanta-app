@@ -197,9 +197,24 @@
             <% if (t.motivoRifiuto) { %><br><em>Motivo rifiuto: <%= t.motivoRifiuto %></em><% } %>
           </div>
           <% if (t.stato === 'PENDING') { %>
-          <div class="card-actions">
-            <button class="btn btn-success btn-sm" onclick="rispondi(<%= t.id %>, 'ACCEPT')">✅ Accetta</button>
-            <button class="btn btn-danger  btn-sm" onclick="apriRifiuto(<%= t.id %>)">❌ Rifiuta</button>
+          <div class="card-actions" style="flex-direction:column; align-items:stretch; gap:8px;">
+            <% if (t.tipoContratto !== 'Prestito') {
+                 const candidatiProm = (typeof mieFuoriRosa !== 'undefined' ? mieFuoriRosa : []).filter(g => g.ruolo === t.giocatore.ruolo);
+                 if (candidatiProm.length > 0) { %>
+              <label for="promozione-<%= t.id %>" style="font-size:.75rem; color:var(--gray-500); font-weight:600;">
+                🔄 Promuovi un fuori rosa in rosa (opzionale — Caso 1):
+              </label>
+              <select id="promozione-<%= t.id %>" style="width:100%; padding:8px 10px; border:1.5px solid var(--gray-200); border-radius:8px; font-size:.85rem;">
+                <option value="">— Nessuna promozione —</option>
+                <% candidatiProm.forEach(function(g) { %>
+                  <option value="<%= g.giocatoreId %>">[<%= g.ruolo %>] <%= g.nome %></option>
+                <% }); %>
+              </select>
+            <% } } %>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button class="btn btn-success btn-sm" onclick="rispondi(<%= t.id %>, 'ACCEPT', null, 'promozione-<%= t.id %>')">✅ Accetta</button>
+              <button class="btn btn-danger  btn-sm" onclick="apriRifiuto(<%= t.id %>)">❌ Rifiuta</button>
+            </div>
           </div>
           <% } %>
         </div>
@@ -341,9 +356,13 @@
       if (_rifiutoId) rispondi(_rifiutoId, 'REJECT', document.getElementById('motivo-rifiuto').value);
     });
 
-    async function rispondi(id, azione, motivoRifiuto) {
+    async function rispondi(id, azione, motivoRifiuto, promozioneSelectId) {
       const body = { azione };
       if (motivoRifiuto) body.motivoRifiuto = motivoRifiuto;
+      if (promozioneSelectId) {
+        const sel = document.getElementById(promozioneSelectId);
+        if (sel && sel.value) body.promozioneFuoriRosaId = sel.value;
+      }
       const r = await fetch(`/mercato/offerta/${id}/risposta`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },

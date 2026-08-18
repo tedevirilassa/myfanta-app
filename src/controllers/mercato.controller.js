@@ -147,15 +147,16 @@ async function showInviaOfferta(req, res) {
     .filter(c => c.dataFine === _fineStag)
     .map(c => ({ contrattoId: c.id, nome: c.giocatore.nome, ruolo: c.giocatore.ruolo }));
 
-  // Mia rosa InRosa (per il selettore "sposta in FuoriRosa" — Caso 1)
+  // Mia rosa InRosa (per il selettore "sposta in FuoriRosa / U21" — Caso 1)
   const miaRosaInRosaRaw = await prisma.rosaGiocatore.findMany({
     where:   { fantaTeamId: myTeam.id, categoria: 'InRosa' },
-    include: { giocatore: { select: { id: true, nome: true, ruolo: true } } },
+    include: { giocatore: { select: { id: true, nome: true, ruolo: true, eta: true } } },
   });
   const miaRosaInRosa = miaRosaInRosaRaw.map(r => ({
     giocatoreId: r.giocatoreId,
     nome:        r.giocatore.nome,
     ruolo:       r.giocatore.ruolo,
+    eta:         r.giocatore.eta,
   }));
 
   // Cedibili di tutti gli altri team (per la sezione in cima alla pagina)
@@ -257,12 +258,25 @@ async function showInbox(req, res) {
     valore:      r.giocatore.quotazioni[0]?.valore ? Number(r.giocatore.quotazioni[0].valore) : null,
   }));
 
+  // Fuori rosa del venditore — per la promozione in rosa contestuale alla cessione (Caso 1)
+  const mieFuoriRosaRaw = await prisma.rosaGiocatore.findMany({
+    where:   { fantaTeamId: myTeam.id, categoria: "FuoriRosa" },
+    include: { giocatore: { select: { id: true, nome: true, ruolo: true } } },
+    orderBy: { giocatore: { nome: "asc" } },
+  });
+  const mieFuoriRosa = mieFuoriRosaRaw.map(r => ({
+    giocatoreId: r.giocatoreId,
+    nome:        r.giocatore.nome,
+    ruolo:       r.giocatore.ruolo,
+  }));
+
   res.render("mercato/inbox", {
     currentUser: req.user,
     ricevute,
     inviate,
     cedibili,
     clausoleRicompra,
+    mieFuoriRosa,
     trattativaId: req.query.trattativaId ? parseInt(req.query.trattativaId, 10) : null,
     error:   req.query.error   ? decodeURIComponent(req.query.error) : null,
     success: req.query.success ? decodeURIComponent(req.query.success) : null,
@@ -322,6 +336,19 @@ async function creaOfferta(req, res) {
   });
   if (!contratto) {
     return res.status(400).json({ error: "Il giocatore non risulta in rosa nel team selezionato." });
+  }
+
+  // Regola: si possono dare in prestito SOLO giocatori in FuoriRosa
+  if (tipoContratto === "Prestito") {
+    const rosaPrestito = await prisma.rosaGiocatore.findUnique({
+      where:   { fantaTeamId_giocatoreId: { fantaTeamId: fantaTeamRiceventeId, giocatoreId } },
+      select:  { categoria: true },
+    });
+    if (!rosaPrestito || rosaPrestito.categoria !== "FuoriRosa") {
+      return res.status(400).json({
+        error: "Si possono dare in prestito solo giocatori in FuoriRosa (regolamento Art. 20).",
+      });
+    }
   }
 
   // Ultima quotazione
@@ -428,16 +455,14 @@ async function creaOfferta(req, res) {
     if (roleFull) {
       const spostamentoFuoriRosaId = req.body.spostamentoFuoriRosaId
         ? parseInt(req.body.spostamentoFuoriRosaId, 10) : null;
+      const spostamentoU21Id       = req.body.spostamentoU21Id
+        ? parseInt(req.body.spostamentoU21Id, 10) : null;
 
       if (spostamentoFuoriRosaId) {
         // Presidente dichiara quale InRosa spostare in FuoriRosa per liberare lo slot
         if (fuoriRosaCount >= maxFuoriRosa) {
           return res.status(400).json({ error: "FuoriRosa al completo: impossibile spostare un giocatore per fare spazio." });
         }
-        const playerDaSpostare = rosaAcquirente.find(r =>
-          r.categoria === "InRosa" && r.giocatore?.ruolo === targetGiocatore?.ruolo
-          // verifica via query separata sotto
-        );
         // Verifica ownership + categoria InRosa + stesso ruolo via DB
         const rosaCheck = await prisma.rosaGiocatore.findUnique({
           where:   { fantaTeamId_giocatoreId: { fantaTeamId: myTeam.id, giocatoreId: spostamentoFuoriRosaId } },
@@ -451,6 +476,26 @@ async function creaOfferta(req, res) {
         }
         req._spostamentoFuoriRosaId = spostamentoFuoriRosaId;
         // categoriaProposta rimane InRosa
+      } else if (spostamentoU21Id) {
+        // Presidente dichiara quale InRosa (≤ 21 anni) spostare in U21 per liberare lo slot
+        if (u21Count >= maxU21) {
+          return res.status(400).json({ error: "Slot U21 al completo: impossibile spostare un giocatore per fare spazio." });
+        }
+        const rosaCheck = await prisma.rosaGiocatore.findUnique({
+          where:   { fantaTeamId_giocatoreId: { fantaTeamId: myTeam.id, giocatoreId: spostamentoU21Id } },
+          include: { giocatore: { select: { ruolo: true, eta: true } } },
+        });
+        if (!rosaCheck || rosaCheck.categoria !== "InRosa") {
+          return res.status(400).json({ error: "Giocatore da spostare non trovato o non in Rosa." });
+        }
+        if (rosaCheck.giocatore.ruolo !== targetGiocatore?.ruolo) {
+          return res.status(400).json({ error: "Il giocatore da spostare deve avere lo stesso ruolo del nuovo acquisto." });
+        }
+        if (rosaCheck.giocatore.eta == null || rosaCheck.giocatore.eta > 21) {
+          return res.status(400).json({ error: "Per spostare un giocatore in U21 deve avere al massimo 21 anni." });
+        }
+        req._spostamentoU21Id = spostamentoU21Id;
+        // categoriaProposta rimane InRosa
       } else {
         // Nessuno spostamento dichiarato: fallback automatico FuoriRosa → U21 → errore con hint
         if (fuoriRosaCount < maxFuoriRosa) {
@@ -459,9 +504,10 @@ async function creaOfferta(req, res) {
           categoriaProposta = "U21";
         } else {
           return res.status(400).json({
-            error:    `Slot ${ROLE_LABEL[targetGiocatore?.ruolo] || ''} InRosa esauriti. Seleziona un giocatore da spostare in FuoriRosa per liberare lo slot.`,
+            error:    `Slot ${ROLE_LABEL[targetGiocatore?.ruolo] || ''} InRosa esauriti. Sposta un giocatore dello stesso ruolo in FuoriRosa o in U21 (se ≤ 21 anni) per liberare lo slot.`,
             roleFull: true,
             ruolo:    targetGiocatore?.ruolo,
+            u21Libero: u21Count < maxU21,
           });
         }
       }
@@ -532,6 +578,7 @@ async function creaOfferta(req, res) {
       scadenzaAt,
       taglioContrattoId:      req._taglioContrattoId      || null,
       spostamentoFuoriRosaId: req._spostamentoFuoriRosaId || null,
+      spostamentoU21Id:       req._spostamentoU21Id       || null,
     },
     include: {
       giocatore:         { select: { nome: true } },
@@ -844,11 +891,26 @@ async function _eseguiTransferimento(trattativa, anniContratto, categoria, userI
         update: { categoria },
       });
 
-      // ── E2. Caso 1: sposta il giocatore dichiarato da InRosa a FuoriRosa ─────
-      if (categoria === "InRosa" && trattativa.spostamentoFuoriRosaId) {
+      // ── E2. Caso 1: sposta il giocatore dichiarato da InRosa a FuoriRosa o U21 ─
+      if (categoria === "InRosa") {
+        if (trattativa.spostamentoFuoriRosaId) {
+          await tx.rosaGiocatore.update({
+            where: { fantaTeamId_giocatoreId: { fantaTeamId: trattativa.fantaTeamMittenteId, giocatoreId: trattativa.spostamentoFuoriRosaId } },
+            data:  { categoria: "FuoriRosa" },
+          });
+        } else if (trattativa.spostamentoU21Id) {
+          await tx.rosaGiocatore.update({
+            where: { fantaTeamId_giocatoreId: { fantaTeamId: trattativa.fantaTeamMittenteId, giocatoreId: trattativa.spostamentoU21Id } },
+            data:  { categoria: "U21" },
+          });
+        }
+      }
+
+      // ── E3. Caso 1 (cessione): promuovi il fuori rosa del venditore in rosa ──
+      if (trattativa.promozioneFuoriRosaId) {
         await tx.rosaGiocatore.update({
-          where: { fantaTeamId_giocatoreId: { fantaTeamId: trattativa.fantaTeamMittenteId, giocatoreId: trattativa.spostamentoFuoriRosaId } },
-          data:  { categoria: "FuoriRosa" },
+          where: { fantaTeamId_giocatoreId: { fantaTeamId: trattativa.fantaTeamRiceventeId, giocatoreId: trattativa.promozioneFuoriRosaId } },
+          data:  { categoria: "InRosa" },
         });
       }
 
@@ -1043,6 +1105,28 @@ async function rispondiOfferta(req, res) {
     if (altreVenditeAttive) {
       return res.status(400).json({
         error: "Impossibile accettare: il giocatore è già coinvolto in un'altra trattativa attiva o in un trasferimento differito.",
+      });
+    }
+
+    // ── Caso 1 (cessione): promozione contestuale di un fuori rosa in rosa ────
+    // Il venditore può dichiarare quale suo fuori rosa (stesso ruolo) prenderà il
+    // posto del giocatore ceduto. Solo per Acquisto (niente promozione sui prestiti).
+    const promozioneRaw = req.body.promozioneFuoriRosaId
+      ? parseInt(req.body.promozioneFuoriRosaId, 10) : null;
+    if (promozioneRaw && trattativa.tipoContratto === "Acquisto") {
+      const promRosa = await prisma.rosaGiocatore.findUnique({
+        where:   { fantaTeamId_giocatoreId: { fantaTeamId: myTeam.id, giocatoreId: promozioneRaw } },
+        include: { giocatore: { select: { ruolo: true } } },
+      });
+      if (!promRosa || promRosa.categoria !== "FuoriRosa") {
+        return res.status(400).json({ error: "Il giocatore da promuovere deve essere in FuoriRosa." });
+      }
+      if (promRosa.giocatore.ruolo !== trattativa.giocatore.ruolo) {
+        return res.status(400).json({ error: "Il giocatore da promuovere deve avere lo stesso ruolo del giocatore ceduto." });
+      }
+      await prisma.trattativaMercato.update({
+        where: { id },
+        data:  { promozioneFuoriRosaId: promozioneRaw },
       });
     }
   }
@@ -1365,6 +1449,29 @@ async function attivaTrattativeDifferite() {
             stagione,
           },
         });
+
+        // ── E2. Spostamento dichiarato (InRosa → FuoriRosa o U21) ──────────────
+        if ((t.categoriaProposta || "InRosa") === "InRosa") {
+          if (t.spostamentoFuoriRosaId) {
+            await tx.rosaGiocatore.update({
+              where: { fantaTeamId_giocatoreId: { fantaTeamId: t.fantaTeamMittenteId, giocatoreId: t.spostamentoFuoriRosaId } },
+              data:  { categoria: "FuoriRosa" },
+            });
+          } else if (t.spostamentoU21Id) {
+            await tx.rosaGiocatore.update({
+              where: { fantaTeamId_giocatoreId: { fantaTeamId: t.fantaTeamMittenteId, giocatoreId: t.spostamentoU21Id } },
+              data:  { categoria: "U21" },
+            });
+          }
+        }
+
+        // ── E3. Caso 1 (cessione): promuovi il fuori rosa del venditore in rosa ─
+        if (t.promozioneFuoriRosaId) {
+          await tx.rosaGiocatore.update({
+            where: { fantaTeamId_giocatoreId: { fantaTeamId: t.fantaTeamRiceventeId, giocatoreId: t.promozioneFuoriRosaId } },
+            data:  { categoria: "InRosa" },
+          });
+        }
 
         // ── F. Marca COMPLETED ─────────────────────────────────────────────────
         await tx.trattativaMercato.update({

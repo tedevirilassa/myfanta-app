@@ -6,6 +6,7 @@ const { logAction } = require('../services/log.service');
 const {
   getNextAstaDay, getNextMonday,
   isNominationWindowOpen, isOfferWindowOpen, getAuctionDayForOffers,
+  getOffersDeadline, getNominationDeadline,
 } = require('../utils/nomination');
 const parametriService = require('../services/parametri.service');
 
@@ -21,10 +22,10 @@ async function createNomination(req, res) {
 
   const { astaGiorno, oraChiusura, maxPerAsta, dateOverride } = await parametriService.getCalendarioNomination();
 
-  if (!isNominationWindowOpen(new Date(), astaGiorno, oraChiusura)) {
+  if (!isNominationWindowOpen(new Date(), astaGiorno, oraChiusura, dateOverride)) {
     return res.status(409).json({
       error:   'WINDOW_CLOSED',
-      message: 'Le nomination sono chiuse. La finestra è aperta dal mercoledì al lunedì (entro le 23:00).',
+      message: 'Le nomination sono chiuse. Riapriranno alla fine della fase offerte in corso.',
     });
   }
 
@@ -194,8 +195,15 @@ async function showMieNominations(req, res) {
     });
     const { astaGiorno, oraChiusura, maxPerAsta, dateOverride } = await parametriService.getCalendarioNomination();
     const nextMonday  = getNextAstaDay(new Date(), astaGiorno, dateOverride);
-    const windowOpen  = isNominationWindowOpen(new Date(), astaGiorno, oraChiusura);
-    const isOfferOpen = isOfferWindowOpen(new Date(), astaGiorno, oraChiusura);
+    const windowOpen  = isNominationWindowOpen(new Date(), astaGiorno, oraChiusura, dateOverride);
+    const isOfferOpen = isOfferWindowOpen(new Date(), astaGiorno, oraChiusura, dateOverride);
+
+    // Deadline server-side (REGOLA FISSA: offerte = 24h dopo la chiusura nomination)
+    const nominationDeadline = getNominationDeadline(nextMonday, oraChiusura);
+    let offersDeadline = null;
+    if (isOfferOpen) {
+      offersDeadline = getOffersDeadline(getAuctionDayForOffers(new Date(), astaGiorno, oraChiusura, dateOverride), oraChiusura);
+    }
 
     // Current user's nominations for the next auction (for sidebar) — only PENDING
     const nextKey = nextMonday.toISOString().split('T')[0];
@@ -226,7 +234,7 @@ async function showMieNominations(req, res) {
     let stipendioPct = 0.10; // default 10%
 
     if (isOfferOpen) {
-      auctionForOffers     = getAuctionDayForOffers(new Date(), astaGiorno, oraChiusura);
+      auctionForOffers     = getAuctionDayForOffers(new Date(), astaGiorno, oraChiusura, dateOverride);
       const [nomFetch, offFetch, paramsFetch] = await Promise.all([
         prisma.nomination.findMany({
           where:   { auctionDate: auctionForOffers, status: { not: 'CANCELLED' } },
@@ -468,6 +476,8 @@ async function showMieNominations(req, res) {
       windowOpen,
       astaGiorno,
       oraChiusura,
+      nominationDeadline,
+      offersDeadline,
       mieNominations,
       maxNominationsPerAsta,
       isOfferOpen,

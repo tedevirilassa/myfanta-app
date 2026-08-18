@@ -11,6 +11,7 @@ const cron            = require('node-cron');
 const prisma          = require('../lib/prisma');
 const parametriService = require('../services/parametri.service');
 const { sendNotifEmailToMany } = require('../services/email.service');
+const { parseOverrideDates, isOfferWindowOpen, getAuctionDayForOffers, getOffersDeadline } = require('../utils/nomination');
 
 const PARAM_KEY = 'riepilogo_nomination_ultimo_invio';
 
@@ -33,16 +34,28 @@ async function _run() {
     const min  = now.getMinutes();
     const todayISO = now.toISOString().split('T')[0];
 
-    // Con date override controlla la data specifica, altrimenti usa il giorno della settimana
-    const isAstaDay = dateOverride
-      ? (todayISO === dateOverride && hour === oraChiusura && min === 1)
-      : (day === astaGiorno && hour === oraChiusura && min === 1);
-    if (!isAstaDay) return;
+    // Con date override controlla se oggi è una delle date d'asta selezionate,
+    // altrimenti usa il giorno della settimana (astaGiorno)
+    let isAstaDay;
+    if (dateOverride) {
+      const dateSet = new Set(parseOverrideDates(dateOverride).map(d => d.toISOString().slice(0, 10)));
+      isAstaDay = dateSet.has(todayISO) && hour === oraChiusura && min === 1;
+    } else {
+      isAstaDay = day === astaGiorno && hour === oraChiusura && min === 1;
+    }
 
-    // Calcola la data dell'asta corrente (astaGiorno a noon UTC)
-    const auctionDate = new Date(Date.UTC(
-      now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0, 0,
-    ));
+    // Determina l'asta da riepilogare:
+    // 1) normale: oggi è il giorno d'asta alle 23:01 (chiusura nomination)
+    // 2) catch-up: siamo nella fase offerte e il riepilogo per l'asta in corso
+    //    non è ancora stato inviato (es. server giù, job non ancora attivo, ecc.).
+    let auctionDate = null;
+    if (isAstaDay) {
+      auctionDate = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0, 0));
+    } else if (isOfferWindowOpen(now, astaGiorno, oraChiusura, dateOverride)) {
+      auctionDate = getAuctionDayForOffers(now, astaGiorno, oraChiusura, dateOverride);
+    }
+    if (!auctionDate) return;
+
     const auctionKey = auctionDate.toISOString().split('T')[0]; // YYYY-MM-DD
 
     // Idempotenza: non inviare se già processato per questa asta
@@ -74,9 +87,13 @@ async function _run() {
       return;
     }
 
-    // Calcola giorno e ora scadenza offerte (offertaGiorno = giorno dopo l'asta)
-    const offertaGiorno = (astaGiorno + 1) % 7;
-    const scadenzaOfferte = `${GIORNI_IT[offertaGiorno]} alle ore ${String(oraChiusura).padStart(2, '0')}:00`;
+    // REGOLA FISSA: il termine delle offerte è SEMPRE 24h dopo il termine delle
+    // nomination, cioè auctionDate+1 alle oraChiusura. Si calcola dall'auctionDate
+    // (non da `now`) così vale sia alla chiusura normale sia nel catch-up in fase
+    // offerte (es. asta lun 23:00 → offerte entro mar 23:00, anche se la mail
+    // parte il martedì).
+    const deadlineOff = getOffersDeadline(auctionDate, oraChiusura);
+    const scadenzaOfferte = `${GIORNI_IT[deadlineOff.getDay()]} alle ore ${String(oraChiusura).padStart(2, '0')}:00`;
 
     // Costruisce la tabella HTML
     const righeTabella = nominations.map(n => {

@@ -13,12 +13,12 @@ async function createOfferta(req, res) {
   const userId    = req.user.id;
   const fantaTeam = req.user.fantaTeam;
 
-  const { astaGiorno, oraChiusura } = await parametriService.getCalendarioNomination();
+  const { astaGiorno, oraChiusura, dateOverride } = await parametriService.getCalendarioNomination();
 
-  if (!isOfferWindowOpen(new Date(), astaGiorno, oraChiusura)) {
+  if (!isOfferWindowOpen(new Date(), astaGiorno, oraChiusura, dateOverride)) {
     return res.status(409).json({
       error:   'OFFER_WINDOW_CLOSED',
-      message: 'La fase offerte non è attiva. Apre lunedì dopo le 23:00.',
+      message: 'La fase offerte non è attiva in questo momento.',
     });
   }
 
@@ -35,7 +35,7 @@ async function createOfferta(req, res) {
     return res.status(403).json({ error: 'NO_TEAM', message: 'Nessun fanta-team associato al tuo account.' });
   }
 
-  const auctionDate = getAuctionDayForOffers(new Date(), astaGiorno, oraChiusura);
+  const auctionDate = getAuctionDayForOffers(new Date(), astaGiorno, oraChiusura, dateOverride);
 
   try {
     // Verify the player was actually nominated for this auction
@@ -181,15 +181,15 @@ async function createOffertaBatch(req, res) {
     return res.status(400).json({ error: 'INVALID_INPUT', message: 'Nessuna offerta da inviare.' });
   }
 
-  const { astaGiorno, oraChiusura } = await parametriService.getCalendarioNomination();
-  if (!isOfferWindowOpen(new Date(), astaGiorno, oraChiusura)) {
+  const { astaGiorno, oraChiusura, dateOverride } = await parametriService.getCalendarioNomination();
+  if (!isOfferWindowOpen(new Date(), astaGiorno, oraChiusura, dateOverride)) {
     return res.status(409).json({ error: 'OFFER_WINDOW_CLOSED', message: 'La fase offerte non è attiva.' });
   }
   if (!fantaTeam) {
     return res.status(403).json({ error: 'NO_TEAM', message: 'Nessun fanta-team associato.' });
   }
 
-  const auctionDate = getAuctionDayForOffers(new Date(), astaGiorno, oraChiusura);
+  const auctionDate = getAuctionDayForOffers(new Date(), astaGiorno, oraChiusura, dateOverride);
 
   // Blocco totale: se esiste già almeno un'offerta di questo utente → rifiuta
   const existing = await prisma.offertaAsta.findFirst({ where: { userId, auctionDate } });

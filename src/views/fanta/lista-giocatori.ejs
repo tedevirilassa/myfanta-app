@@ -267,12 +267,12 @@
     <div class="nomination-banner <%= !windowOpen ? 'window-closed' : '' %>">
       <div>
         <strong>🎯 Nomination Asta</strong>
-        &nbsp;·&nbsp; Lunedì <%= _fmtLunedi(nextMonday) %>
+        &nbsp;·&nbsp; <%= _fmtLunedi(nextMonday) %>
         &nbsp;·&nbsp;
         <% if (windowOpen) { %>
           <span style="color:var(--green-dark);font-weight:700;">✅ Finestra aperta</span>
         <% } else { %>
-          <span style="color:#e74c3c;font-weight:700;">🔒 Finestra chiusa (riapre mercoledì)</span>
+          <span style="color:#e74c3c;font-weight:700;">🔒 Finestra chiusa (riapre alla fine della fase offerte)</span>
         <% } %>
         <% if (typeof userCrediti !== 'undefined') { %>
           &nbsp;·&nbsp; Crediti disponibili: <strong><%= Number(userCrediti).toLocaleString('it-IT', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) %> M</strong>

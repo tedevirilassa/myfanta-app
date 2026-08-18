@@ -12,6 +12,21 @@
 - `src/middleware/auth.middleware.js`: `rosaModBloccata` con `Number(...) === 1` → link sidebar "Modifica Rosa" disabilitato dopo il salvataggio.
 - `src/views/dashboard.ejs` + `showDashboard`: quando il presidente ha già salvato, il banner mostra "✅ Rosa già salvata" (pulsante disabilitato) al posto del pulsante attivo.
 
+### Dashboard admin — rose salvate
+
+- `src/controllers/admin.controller.js` (`showAdminDashboard`): nuova sezione che elenca i presidenti che hanno salvato la modifica rosa (dai parametri `rosa_mod_salvata_<fantaTeamId>`), con nome team, presidente e data/ora di salvataggio.
+- `src/views/admin/dashboard.ejs`: sezione "🔀 Rose già salvate dai presidenti" con badge `salvati/totale`, tabella e link a `/admin/rose_mod_test`.
+
+### Mercato P2P — spostamento InRosa → U21
+
+- **Estensione**: quando lo slot del ruolo InRosa è esaurito, l'offerta P2P ora consente di liberare lo slot spostando un proprio giocatore InRosa dello stesso ruolo anche in **U21** (se ha ≤ 21 anni e c'è uno slot U21 libero), oltre alla già esistente opzione FuoriRosa.
+- `prisma/schema.prisma` + migration `20260816000002_add_spostamento_u21`: nuova colonna `TrattativaMercato.spostamentoU21Id` (FK → giocatori).
+- `src/controllers/mercato.controller.js`:
+  - `creaOfferta`: validazione `spostamentoU21Id` (giocatore InRosa, stesso ruolo, età ≤ 21, slot U21 libero); risposta `roleFull` con flag `u21Libero`.
+  - `_eseguiTransferimento` e `attivaTrattativeDifferite`: applicazione dello spostamento a U21 (immediato e differito).
+  - `showInviaOfferta`: `miaRosaInRosa` include `eta` per la UI.
+- `src/views/mercato/invia-offerta.ejs`: sezione spostamento con doppia opzione FuoriRosa / U21 (pulsanti dedicati).
+
 ---
 
 ## [2026-08-16] `task/movimenti_rosa`

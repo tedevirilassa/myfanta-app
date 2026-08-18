@@ -359,32 +359,51 @@
 
     // Submit handler definito in fondo alla pagina (gestisce anche rosaColma differita)
 
-    // ── Caso 1: sposta in FuoriRosa ──────────────────────────────────────────
+    // ── Caso 1: sposta in FuoriRosa / U21 ────────────────────────────────────
     const RUOLO_LABEL = { P: 'Portieri', D: 'Difensori', C: 'Centrocampisti', A: 'Attaccanti' };
 
-    function mostraSezioneSposta(ruolo) {
-      const sec  = document.getElementById('sposta-section');
-      const sel  = document.getElementById('sposta-giocatore');
-      const titl = document.getElementById('sposta-ruolo-label');
-      if (!sec || !sel) return;
+    function mostraSezioneSposta(ruolo, u21Libero) {
+      const sec   = document.getElementById('sposta-section');
+      const selFR = document.getElementById('sposta-giocatore');
+      const selU  = document.getElementById('sposta-giocatore-u21');
+      const wrapU = document.getElementById('sposta-u21-wrap');
+      const titl  = document.getElementById('sposta-ruolo-label');
+      if (!sec || !selFR) return;
       titl.textContent = RUOLO_LABEL[ruolo] || ruolo;
-      sel.innerHTML = '<option value="">— Seleziona —</option>';
+
+      // FuoriRosa: tutti i giocatori dello stesso ruolo in InRosa
+      selFR.innerHTML = '<option value="">— Seleziona —</option>';
       const stessaRuolo = MIA_ROSA_INROSA.filter(g => g.ruolo === ruolo);
       stessaRuolo.forEach(g => {
         const o = document.createElement('option');
         o.value = g.giocatoreId;
-        o.textContent = `[${g.ruolo}] ${g.nome}`;
-        sel.appendChild(o);
+        o.textContent = `[${g.ruolo}] ${g.nome}${g.eta ? ' (' + g.eta + ' anni)' : ''}`;
+        selFR.appendChild(o);
       });
       if (!stessaRuolo.length) {
-        sel.innerHTML = '<option value="" disabled>Nessun giocatore di questo ruolo in Rosa</option>';
+        selFR.innerHTML = '<option value="" disabled>Nessun giocatore di questo ruolo in Rosa</option>';
       }
+
+      // U21: solo giocatori ≤ 21 anni dello stesso ruolo, se c'è uno slot U21 libero
+      if (selU && wrapU) {
+        const candidatiU21 = stessaRuolo.filter(g => g.eta != null && g.eta <= 21);
+        const disponibile  = u21Libero && candidatiU21.length > 0;
+        wrapU.style.display = disponibile ? 'block' : 'none';
+        selU.innerHTML = '<option value="">— Seleziona —</option>';
+        candidatiU21.forEach(g => {
+          const o = document.createElement('option');
+          o.value = g.giocatoreId;
+          o.textContent = `[${g.ruolo}] ${g.nome} (${g.eta} anni)`;
+          selU.appendChild(o);
+        });
+      }
+
       sec.style.display = 'block';
       sec.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
 
-    document.getElementById('btn-conferma-sposta')?.addEventListener('click', async function() {
-      const sel = document.getElementById('sposta-giocatore');
+    async function _inviaOffertaConSpostamento(campo, selId) {
+      const sel = document.getElementById(selId);
       const spostamentoId = sel?.value;
       if (!spostamentoId) { alert('Seleziona il giocatore da spostare.'); return; }
 
@@ -396,7 +415,7 @@
 
       const fd = new FormData(document.getElementById('form-offerta'));
       const body = Object.fromEntries(fd.entries());
-      body.spostamentoFuoriRosaId = spostamentoId;
+      body[campo] = spostamentoId;
 
       try {
         const r = await fetch('/mercato/offerta', {
@@ -417,6 +436,13 @@
       } finally {
         btn.disabled = false; spinner.style.display = 'none';
       }
+    }
+
+    document.getElementById('btn-conferma-sposta')?.addEventListener('click', function() {
+      _inviaOffertaConSpostamento('spostamentoFuoriRosaId', 'sposta-giocatore');
+    });
+    document.getElementById('btn-conferma-sposta-u21')?.addEventListener('click', function() {
+      _inviaOffertaConSpostamento('spostamentoU21Id', 'sposta-giocatore-u21');
     });
   </script>
 
@@ -646,7 +672,7 @@
           sec.scrollIntoView({ behavior: 'smooth', block: 'center' });
           errEl.style.display = 'none';
         } else if (data.roleFull) {
-          mostraSezioneSposta(data.ruolo);
+          mostraSezioneSposta(data.ruolo, data.u21Libero);
           errEl.style.display = 'none';
         } else {
           errEl.textContent = data.error || 'Errore sconosciuto.';
@@ -661,20 +687,33 @@
     });
   </script>
 
-  <%# ── Sezione sposta in FuoriRosa (Caso 1 — slot ruolo pieno) ───────────── %>
+  <%# ── Sezione sposta in FuoriRosa / U21 (Caso 1 — slot ruolo pieno) ─────── %>
   <div id="sposta-section" class="form-card" style="display:none; margin-top:20px; border:2px solid #f59e0b;">
-    <h3 style="margin-top:0; color:#92400e;">🔀 Slot <span id="sposta-ruolo-label"></span> esauriti — Sposta un giocatore in Fuori Rosa</h3>
+    <h3 style="margin-top:0; color:#92400e;">🔀 Slot <span id="sposta-ruolo-label"></span> esauriti — Sposta un giocatore per liberare lo slot</h3>
     <p style="font-size:.88rem; color:var(--gray-600);">
       Tutti gli slot InRosa per questo ruolo sono occupati. Seleziona uno dei tuoi giocatori dello stesso ruolo
-      da spostare in Fuori Rosa per liberare lo slot. Il giocatore da te acquistato prenderà il suo posto in Rosa.
+      da spostare in <strong>Fuori Rosa</strong> oppure in <strong>U21</strong> (se ha ≤ 21 anni e hai uno slot U21 libero)
+      per liberare lo slot. Il giocatore acquistato prenderà il suo posto in Rosa.
     </p>
-    <label for="sposta-giocatore">Giocatore da spostare in Fuori Rosa</label>
+
+    <label for="sposta-giocatore">Sposta in Fuori Rosa</label>
     <select id="sposta-giocatore" style="width:100%; padding:10px 12px; border:1.5px solid var(--gray-200); border-radius:8px; font-size:.9rem; background:#fafdfa;">
       <option value="">— Seleziona —</option>
     </select>
+
+    <div id="sposta-u21-wrap" style="margin-top:14px; display:none;">
+      <label for="sposta-giocatore-u21">Sposta in U21 (≤ 21 anni)</label>
+      <select id="sposta-giocatore-u21" style="width:100%; padding:10px 12px; border:1.5px solid var(--gray-200); border-radius:8px; font-size:.9rem; background:#fafdfa;">
+        <option value="">— Seleziona —</option>
+      </select>
+    </div>
+
     <div style="margin-top:16px; display:flex; gap:10px; flex-wrap:wrap;">
       <button type="button" class="btn" id="btn-conferma-sposta" style="background:#f59e0b;color:#fff;">
-        🔀 Conferma spostamento e invia offerta
+        🔀 Sposta in Fuori Rosa e invia offerta
+      </button>
+      <button type="button" class="btn" id="btn-conferma-sposta-u21" style="background:#7c3aed;color:#fff;">
+        👶 Sposta in U21 e invia offerta
       </button>
       <button type="button" class="btn btn-sm" style="background:var(--gray-200);color:var(--gray-700);"
               onclick="document.getElementById('sposta-section').style.display='none'">
