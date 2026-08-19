@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <%- include('../partials/head', { title: 'Contratti Ghost' }) %>
+  <style>
+    .info-banner {
+      background: #f8f4ff; border: 1.5px solid #c4b5fd; border-radius: 10px;
+      padding: 14px 20px; margin-bottom: 22px; font-size: .88rem; color: #5b21b6;
+    }
+    .info-banner code { background: #ede9fe; padding: 1px 6px; border-radius: 4px; }
+
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 14px; margin-bottom: 28px;
+    }
+    .summary-card {
+      background: var(--white); border-radius: 10px;
+      padding: 16px 20px;
+      box-shadow: 0 2px 10px rgba(92,15,15,.07);
+      border-top: 3px solid #8b5cf6;
+    }
+    .summary-card .s-label {
+      font-size: .78rem; font-weight: 800;
+      text-transform: uppercase; letter-spacing: .8px;
+      color: var(--gray-400); margin-bottom: 4px;
+    }
+    .summary-card .s-value {
+      font-size: 1.4rem; font-weight: 800;
+      color: var(--green-dark);
+    }
+    .summary-card .s-sub { font-size: .75rem; color: var(--gray-400); margin-top: 3px; }
+
+    .table-ghost { width: 100%; }
+    .table-ghost th { background: var(--green-dark); color: #f0aaaa; font-size: .72rem; }
+    .table-ghost td { padding: 9px 12px; font-size: .85rem; }
+
+    .ruolo-badge {
+      display: inline-block; width: 26px; height: 26px;
+      line-height: 26px; text-align: center;
+      border-radius: 50%; font-weight: 800; font-size: .75rem;
+      color: #fff;
+    }
+    .ruolo-P { background: #64748b; }
+    .ruolo-D { background: #2563eb; }
+    .ruolo-C { background: #16a34a; }
+    .ruolo-A { background: #dc2626; }
+
+    .pill-ghost {
+      display: inline-block; padding: 2px 8px; border-radius: 999px;
+      font-size: .68rem; font-weight: 800; text-transform: uppercase;
+      background: #ede9fe; color: #6d28d9; border: 1px solid #c4b5fd;
+    }
+    .pill-futura {
+      display: inline-block; padding: 2px 8px; border-radius: 999px;
+      font-size: .68rem; font-weight: 800;
+      background: #fef9c3; color: #92400e; border: 1px solid #f59e0b;
+    }
+    .pill-tipo { display:inline-block; padding:2px 8px; border-radius:999px; font-size:.7rem; font-weight:800; }
+    .pill-acquisto { background:#eafaf1; color:#145a32; border:1px solid #58d68d; }
+    .pill-cessione { background:#fee2e2; color:#991b1b; border:1px solid #fca5a5; }
+    .pill-prestito { background:#e0f2fe; color:#075985; border:1px solid #38bdf8; }
+
+    .team-chip {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; padding: 7px 12px; border: 1px solid var(--gray-200);
+      border-radius: 8px; margin-bottom: 6px; font-size: .82rem;
+    }
+    .team-chip b { color: var(--green-dark); }
+    .team-chip .n { font-weight: 800; color: #8b5cf6; }
+  </style>
+</head>
+<body>
+  <%- include('../partials/nav') %>
+  <div class="container" style="max-width:1200px;">
+    <div class="page-header">
+      <h1>👻 Contratti Ghost</h1>
+      <a href="/admin/contratti/riepilogo" class="btn btn-sm" style="background:var(--gray-200); color:var(--gray-700);">📋 Riepilogo Contratti</a>
+    </div>
+
+    <div class="info-banner">
+      <strong>Contratti "ghost":</strong> contratti <strong>non validi</strong> (<code>valido=false</code>, ormai "scaduti") la cui
+      <strong>scadenza</strong> (<code>dataFine</code>) è ancora <strong>nel futuro</strong> rispetto a oggi, su giocatori
+      <strong>inattivi</strong> (<code>active=false</code>, non più in Serie A). Sono esclusi i contratti il cui giocatore è
+      legato ad <strong>un altro presidente</strong> (esiste cioè un altro contratto con un FantaTeam diverso).
+    </div>
+
+    <% if (totale === 0) { %>
+      <div class="alert alert-info">Nessun contratto ghost trovato. Nulla da fare.</div>
+    <% } else { %>
+      <div class="summary-grid">
+        <div class="summary-card">
+          <div class="s-label">Totale ghost</div>
+          <div class="s-value"><%= totale %></div>
+          <div class="s-sub">contratti non validi con scadenza futura</div>
+        </div>
+        <div class="summary-card">
+          <div class="s-label">Valore totale</div>
+          <div class="s-value"><%= totaleValore.toFixed(2) %> M</div>
+          <div class="s-sub">somma ultimo valore TM dei giocatori</div>
+        </div>
+        <div class="summary-card">
+          <div class="s-label">Per ruolo</div>
+          <div class="s-value" style="font-size:1rem;">
+            <% ['P','D','C','A'].forEach(function(r){ if (perRuolo[r]) { %><%= r %>: <strong><%= perRuolo[r] %></strong> <% } }) %>
+          </div>
+          <div class="s-sub">distribuzione ruoli</div>
+        </div>
+        <div class="summary-card">
+          <div class="s-label">Per team</div>
+          <div style="font-size:.82rem; line-height:1.6; max-height:110px; overflow-y:auto;">
+            <% riepilogoTeam.forEach(function(t){ %><%= t.nome %>: <strong><%= t.count %></strong><br><% }) %>
+          </div>
+        </div>
+      </div>
+
+      <% sezioni.forEach(function(sez, si) { %>
+      <div style="background:#fff;border:1px solid var(--gray-200);border-radius:12px;margin-bottom:26px;overflow:hidden;box-shadow:0 2px 10px rgba(92,15,15,.07);">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:14px 20px;background:linear-gradient(135deg,#6d28d9,#8b5cf6);color:#fff;">
+          <div>
+            <div style="font-weight:800;font-size:1.05rem;">🏷️ <%= sez.fantaTeam.nome %></div>
+            <div style="font-size:.78rem;opacity:.9;">
+              <%= sez.fantaTeam.user ? (sez.fantaTeam.user.nickname || sez.fantaTeam.user.email) : '—' %>
+            </div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-weight:800;font-size:1.05rem;"><%= sez.count %> contratt<%= sez.count === 1 ? 'o' : 'i' %> ghost</div>
+            <div style="font-size:.78rem;opacity:.9;">valore totale <%= sez.totaleValore.toFixed(2) %> M</div>
+          </div>
+        </div>
+        <div style="padding:16px 20px;overflow-x:auto;">
+          <table class="table-ghost">
+            <thead>
+              <tr>
+                <th>Giocatore</th>
+                <th>Squadra TM</th>
+                <th>Ruolo</th>
+                <th>Scadenza (dataFine)</th>
+                <th>Tipo</th>
+                <th>Destinazione</th>
+                <th style="text-align:right;">Valore</th>
+              </tr>
+            </thead>
+            <tbody>
+              <% sez.contratti.forEach(function(c) { %>
+              <tr>
+                <td>
+                  <strong><%= c.giocatore.nome %></strong>
+                  <span style="color:var(--gray-400); font-size:.75rem;">#<%= c.giocatore.id %></span>
+                  <span class="pill-ghost">ghost</span>
+                </td>
+                <td style="color:var(--gray-700);"><%= c.giocatore.squadra || '—' %></td>
+                <td><span class="ruolo-badge ruolo-<%= c.giocatore.ruolo %>"><%= c.giocatore.ruolo %></span></td>
+                <td><span class="pill-futura"><%= c.dataFine || '—' %></span></td>
+                <td><span class="pill-tipo pill-<%= c.tipo.toLowerCase() %>"><%= c.tipo %></span></td>
+                <td style="font-size:.8rem; color:var(--gray-600);"><%= c.destinazione || '—' %></td>
+                <td style="text-align:right;"><%= c.giocatore.valore ? Number(c.giocatore.valore).toFixed(2) : '—' %> M</td>
+              </tr>
+              <% }) %>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <% }) %>
+    <% } %>
+  </div>
+</body>
+</html>
