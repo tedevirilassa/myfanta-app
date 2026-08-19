@@ -88,6 +88,7 @@ router.get("/users", ctrl.listUsers);
 router.post("/users/:id/save-fields", ctrl.saveUserFields);
 router.get("/pannello", ctrl.showPannello);
 router.get("/contratti/riepilogo", ctrl.listContrattiRiepilogo);
+router.get("/contratti/ghost",     ctrl.showContrattiGhost);
 router.get("/contratti/nuovo", ctrl.showNuovoContratto);
 router.post("/contratti/nuovo", ctrl.saveNuovoContratto);
 router.post("/contratti/:id/edit", ctrl.saveEditContratto);

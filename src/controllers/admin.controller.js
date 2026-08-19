@@ -1951,7 +1951,7 @@ async function refreshWhatsappGroups(req, res) {
   res.redirect('/admin/parametri?warefreshed=' + groups.length);
 }
 
-module.exports = { listUsers, toggleActive, resetPassword, showInvite, inviteUser, showEditProfile, saveEditProfile, showPannello, showAdminDashboard, showManualOld, showCronJobs, saveCronExpr, resetCronExpr, inlineEditUser, showNuovoContratto, saveNuovoContratto, listContrattiRiepilogo, saveEditContratto, annullaContratto, listLog, rollbackLog, changeRole, createGiocatore, updateGiocatore, deleteGiocatore, deleteUser, assignFantaTeam, listSituazioneFinanziaria, assignFantaTeamToSituazione, adjustCrediti, saveUserFields, listParametri, saveParametro, saveSerieATeams, addSerieATeam, removeSerieATeam, initRuoliTM, listRosa, showRosa, saveRosa, syncQuotazioni, showSyncTransfermarkt, checkScrapingOggi, runScrapeTransfermarkt, importTransfermarkt, exportQuotazioniCsv, showPremi, savePremi, showPremiCombinati, showPremiClassifica, savePremiClassifica, showRealignRuoli, applyRealignRuoli, listSvincoliInattivi, approveSvincoliInattivi, startImpersonate, stopImpersonate, showCalendarioAzioni, saveCalendarioDate, saveNominationCalendario, listPrelazioni, decadiPrelazione, creaPropostaRiscatto, saveParametroRoseMod, showRoseModTest, saveRoseModCategorie, getWhatsappPage, getWhatsappStatus, getWhatsappGroups, reinitWhatsapp, resetWhatsappSession, sendWhatsappTest, refreshWhatsappGroups, resendWhatsapp, showRegolamentoAdmin, uploadRegolamento };
+module.exports = { listUsers, toggleActive, resetPassword, showInvite, inviteUser, showEditProfile, saveEditProfile, showPannello, showAdminDashboard, showManualOld, showCronJobs, saveCronExpr, resetCronExpr, inlineEditUser, showNuovoContratto, saveNuovoContratto, listContrattiRiepilogo, showContrattiGhost, saveEditContratto, annullaContratto, listLog, rollbackLog, changeRole, createGiocatore, updateGiocatore, deleteGiocatore, deleteUser, assignFantaTeam, listSituazioneFinanziaria, assignFantaTeamToSituazione, adjustCrediti, saveUserFields, listParametri, saveParametro, saveSerieATeams, addSerieATeam, removeSerieATeam, initRuoliTM, listRosa, showRosa, saveRosa, syncQuotazioni, showSyncTransfermarkt, checkScrapingOggi, runScrapeTransfermarkt, importTransfermarkt, exportQuotazioniCsv, showPremi, savePremi, showPremiCombinati, showPremiClassifica, savePremiClassifica, showRealignRuoli, applyRealignRuoli, listSvincoliInattivi, approveSvincoliInattivi, startImpersonate, stopImpersonate, showCalendarioAzioni, saveCalendarioDate, saveNominationCalendario, listPrelazioni, decadiPrelazione, creaPropostaRiscatto, saveParametroRoseMod, showRoseModTest, saveRoseModCategorie, getWhatsappPage, getWhatsappStatus, getWhatsappGroups, reinitWhatsapp, resetWhatsappSession, sendWhatsappTest, refreshWhatsappGroups, resendWhatsapp, showRegolamentoAdmin, uploadRegolamento };
 
 // ── GET /admin/cron-jobs ──────────────────────────────────────────────────────
 function showCronJobs(req, res) {
@@ -2598,6 +2598,72 @@ async function listContrattiRiepilogo(req, res) {
                  req.query.annullato         ? `Contratto #${req.query.annullato} annullato: saldi ripristinati, contratti precedenti rivalidati.` : null,
     editError:   req.query.error  ? decodeURIComponent(req.query.error)          : null,
     editWarning: req.query.warning ? decodeURIComponent(req.query.warning)       : null,
+  });
+}
+
+// ── GET /admin/contratti/ghost ──────────────────────────────────────────────
+// Riepilogo "contratti ghost": contratti NON validi (valido=false) con scadenza
+// (dataFine) ancora NEL FUTURO, su giocatori INATTIVI (active=false), e il cui
+// giocatore NON è legato ad un altro presidente (nessun altro contratto con un
+// FantaTeam diverso).
+async function showContrattiGhost(req, res) {
+  const oggi = new Date();
+
+  const candidati = await prisma.contratto.findMany({
+    where: {
+      valido: false,
+      dataFine: { gt: oggi },
+      giocatore: { active: false },
+    },
+    include: {
+      giocatore: { select: { id: true, nome: true, ruolo: true, squadra: true, valore: true, eta: true } },
+      fantaTeam: { select: { id: true, nome: true, user: { select: { nickname: true, email: true } } } },
+    },
+    orderBy: [{ dataFine: "asc" }, { giocatore: { nome: "asc" } }],
+  });
+
+  // "non esiste un altro contratto che leghi lo stesso giocatore ad un altro presidente":
+  // raccogli tutte le coppie (giocatoreId, fantaTeamId) e scarta i candidati il cui
+  // giocatore appare con un FantaTeam diverso da quello del contratto ghost.
+  const tutte = await prisma.contratto.findMany({ select: { giocatoreId: true, fantaTeamId: true } });
+  const teamsPerGiocatore = new Map();
+  for (const c of tutte) {
+    if (!teamsPerGiocatore.has(c.giocatoreId)) teamsPerGiocatore.set(c.giocatoreId, new Set());
+    teamsPerGiocatore.get(c.giocatoreId).add(c.fantaTeamId);
+  }
+
+  const contratti = candidati.filter((c) => {
+    const teams = teamsPerGiocatore.get(c.giocatore.id) || new Set();
+    return ![...teams].some((tid) => tid !== c.fantaTeamId);
+  });
+
+  // Statistiche di riepilogo + raggruppamento per FantaTeam (una sezione per presidente)
+  const perRuolo = {};
+  const sezioni = [];
+  const sezioniMap = new Map();
+  for (const c of contratti) {
+    perRuolo[c.giocatore.ruolo] = (perRuolo[c.giocatore.ruolo] || 0) + 1;
+    let sez = sezioniMap.get(c.fantaTeam.id);
+    if (!sez) {
+      sez = { fantaTeam: c.fantaTeam, contratti: [], count: 0, totaleValore: 0 };
+      sezioniMap.set(c.fantaTeam.id, sez);
+      sezioni.push(sez);
+    }
+    sez.contratti.push(c);
+    sez.count++;
+    sez.totaleValore += parseFloat(c.giocatore.valore || 0);
+  }
+  sezioni.sort((a, b) => b.count - a.count || a.fantaTeam.nome.localeCompare(b.fantaTeam.nome));
+  const riepilogoTeam = sezioni.map((s) => ({ nome: s.fantaTeam.nome, count: s.count }));
+  const totaleValore = contratti.reduce((s, c) => s + parseFloat(c.giocatore.valore || 0), 0);
+
+  res.render("admin/contratti-ghost", {
+    currentUser: req.user,
+    sezioni,
+    totale: contratti.length,
+    totaleValore,
+    riepilogoTeam,
+    perRuolo,
   });
 }
 
