@@ -461,8 +461,10 @@ async function showMieNominations(req, res) {
         };
         const ROLE_MAX = { P: 3, D: 8, C: 8, A: 6 };
         const rosaInRosa = rosaRec.filter(r => r.categoria === 'InRosa');
+        console.log(`[DEBUG nominations] ftId=${ftId} rosaRec=${rosaRec.length} inRosa=${rosaInRosa.length} categorie=${JSON.stringify([...new Set(rosaRec.map(r=>r.categoria))])}`);
         for (const proposta of proposteAstaPending) {
           const titolariRuolo = rosaInRosa.filter(r => r.giocatore?.ruolo === proposta.giocatore.ruolo);
+          console.log(`[DEBUG nominations] proposta=${proposta.giocatore.nome} ruolo=${proposta.giocatore.ruolo} titolari=${titolariRuolo.length} max=${ROLE_MAX[proposta.giocatore.ruolo]}`);
           proposta.ruoloPieno = ROLE_MAX[proposta.giocatore.ruolo] !== undefined && titolariRuolo.length >= ROLE_MAX[proposta.giocatore.ruolo];
           proposta.spostamentiFuoriRosa = proposta.ruoloPieno ? titolariRuolo.map(r => r.giocatore) : [];
           proposta.spostamentiU21 = proposta.spostamentiFuoriRosa.filter(g => g.eta != null && g.eta <= 21);
