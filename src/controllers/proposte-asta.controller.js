@@ -168,6 +168,20 @@ async function showProposte(req, res) {
         u21,
         maxU21:       maxU21Info,
       };
+
+      const ROLE_MAX = { P: 3, D: 8, C: 8, A: 6 };
+      const rosaInRosa = await prisma.rosaGiocatore.findMany({
+        where: { fantaTeamId: ftId, categoria: 'InRosa' },
+        include: { giocatore: { select: { id: true, nome: true, ruolo: true, eta: true } } },
+      });
+      for (const proposta of proposte.filter(p => p.status === 'PENDING')) {
+        proposta.ruoloPieno = ROLE_MAX[proposta.giocatore.ruolo] !== undefined &&
+          rosaInRosa.filter(r => r.giocatore.ruolo === proposta.giocatore.ruolo).length >= ROLE_MAX[proposta.giocatore.ruolo];
+        proposta.spostamentiFuoriRosa = proposta.ruoloPieno
+          ? rosaInRosa.filter(r => r.giocatore.ruolo === proposta.giocatore.ruolo).map(r => r.giocatore)
+          : [];
+        proposta.spostamentiU21 = proposta.spostamentiFuoriRosa.filter(g => g.eta != null && g.eta <= 21);
+      }
     }
 
     res.render('fanta/proposte-asta', {
@@ -213,6 +227,8 @@ async function confermaProposta(req, res) {
     // Parse durata e categoria dal form
     const durata    = parseInt(req.body.durataContratto, 10);
     const categoria = req.body.categoria;
+    const spostamentoFuoriRosaId = req.body.spostamentoFuoriRosaId ? parseInt(req.body.spostamentoFuoriRosaId, 10) : null;
+    const spostamentoU21Id = req.body.spostamentoU21Id ? parseInt(req.body.spostamentoU21Id, 10) : null;
 
     if (isNaN(durata) || durata < durataMin || durata > durataMax) {
       return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent(`Durata non valida (${durataMin}-${durataMax} anni).`));
@@ -227,13 +243,44 @@ async function confermaProposta(req, res) {
     // Verifica capienza rosa
     const rosaRecords = await prisma.rosaGiocatore.findMany({
       where:   { fantaTeamId },
-      include: { giocatore: { select: { ruolo: true } } },
+      include: { giocatore: { select: { ruolo: true, eta: true } } },
     });
     const fuoriRosa   = rosaRecords.filter(r => r.categoria === 'FuoriRosa').length;
     const u21         = rosaRecords.filter(r => r.categoria === 'U21').length;
     const inRosa      = rosaRecords.filter(r => r.categoria === 'InRosa').length;
     const totale      = inRosa + fuoriRosa + u21;
 
+    const ROLE_MAX   = { P: 3, D: 8, C: 8, A: 6 };
+    const ROLE_LABEL = { P: 'Portieri', D: 'Difensori', C: 'Centrocampisti', A: 'Attaccanti' };
+    const countRuolo = rosaRecords.filter(r => r.categoria === 'InRosa' && r.giocatore.ruolo === proposta.giocatore.ruolo).length;
+    const ruoloPieno = ROLE_MAX[proposta.giocatore.ruolo] !== undefined && countRuolo >= ROLE_MAX[proposta.giocatore.ruolo];
+    if (spostamentoFuoriRosaId && spostamentoU21Id) {
+      return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent('Scegli una sola destinazione per il giocatore spostato.'));
+    }
+    const spostamentoId = spostamentoFuoriRosaId || spostamentoU21Id;
+    let giocatoreDaSpostare = null;
+    if (spostamentoId) {
+      const rosaDaSpostare = rosaRecords.find(r => r.giocatoreId === spostamentoId && r.categoria === 'InRosa');
+      if (!rosaDaSpostare || rosaDaSpostare.giocatore.ruolo !== proposta.giocatore.ruolo) {
+        return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent('Il giocatore da spostare deve essere in Rosa e avere lo stesso ruolo del nuovo acquisto.'));
+      }
+      if (spostamentoU21Id && (rosaDaSpostare.giocatore.eta == null || rosaDaSpostare.giocatore.eta > 21)) {
+        return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent('Il giocatore da spostare in U21 deve avere al massimo 21 anni.'));
+      }
+      giocatoreDaSpostare = rosaDaSpostare;
+    }
+    if (categoria !== 'InRosa' && spostamentoId) {
+      return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent('Lo spostamento serve solo per inserire il nuovo acquisto In Rosa.'));
+    }
+    if (spostamentoFuoriRosaId && fuoriRosa >= maxFuoriRosa) {
+      return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent(`Slot Fuori Rosa pieni (${fuoriRosa}/${maxFuoriRosa}): non puoi spostare il giocatore in Fuori Rosa.`));
+    }
+    if (categoria === 'InRosa' && ruoloPieno && !giocatoreDaSpostare) {
+      return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent(`Slot ${ROLE_LABEL[proposta.giocatore.ruolo] || proposta.giocatore.ruolo} esauriti: scegli chi spostare in Fuori Rosa o U21.`));
+    }
+    if (categoria === 'InRosa' && !ruoloPieno && giocatoreDaSpostare) {
+      return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent('Non è necessario spostare un giocatore: lo slot ruolo è disponibile.'));
+    }
     if (totale >= maxTotale) {
       return res.redirect('/fanta/esuberi?error=' + encodeURIComponent(
         `Rosa piena (${totale}/${maxTotale}). Richiedi il taglio di un giocatore prima di confermare questo acquisto.`
@@ -246,15 +293,12 @@ async function confermaProposta(req, res) {
       return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent(`Slot U21 pieni (${u21}/${maxU21}).`));
     }
 
-    const ROLE_MAX   = { P: 3, D: 8, C: 8, A: 6 };
-    const ROLE_LABEL = { P: 'Portieri', D: 'Difensori', C: 'Centrocampisti', A: 'Attaccanti' };
-
     if (categoria === 'InRosa') {
       const ruolo       = proposta.giocatore.ruolo;
       const maxPerRuolo = ROLE_MAX[ruolo];
       if (maxPerRuolo !== undefined) {
         const countRuolo = rosaRecords.filter(r => r.categoria === 'InRosa' && r.giocatore.ruolo === ruolo).length;
-        if (countRuolo >= maxPerRuolo) {
+        if (countRuolo >= maxPerRuolo && !giocatoreDaSpostare) {
           return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent(
             `Slot ${ROLE_LABEL[ruolo] || ruolo} esauriti (${countRuolo}/${maxPerRuolo}).`
           ));
@@ -276,6 +320,13 @@ async function confermaProposta(req, res) {
     const dataFine     = calcDataFine(proposta.dataStipula, durata, params);
 
     await prisma.$transaction(async (tx) => {
+      if (giocatoreDaSpostare) {
+        await tx.rosaGiocatore.update({
+          where: { fantaTeamId_giocatoreId: { fantaTeamId, giocatoreId: giocatoreDaSpostare.giocatoreId } },
+          data: { categoria: spostamentoU21Id ? 'U21' : 'FuoriRosa' },
+        });
+      }
+
       // 1. Invalida contratti precedenti
       await tx.contratto.updateMany({
         where: { giocatoreId, valido: true },

@@ -90,6 +90,12 @@
         </div>
         <div class="cj-desc"><%= job.desc %></div>
         <div class="cj-human <%= job.isCustom ? 'is-custom' : '' %>" id="human-<%= job.id %>"></div>
+        <div style="margin-top:10px;">
+          <form action="/admin/cron-jobs/<%= job.id %>/run" method="POST" style="margin:0;"
+                onsubmit="return confirm('Avviare ora questo job?')">
+            <button type="submit" class="btn btn-sm btn-success">▶ Avvia ora</button>
+          </form>
+        </div>
       </div>
 
       <%/* Right: form */%>

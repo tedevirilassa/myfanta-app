@@ -265,11 +265,30 @@
           <div style="display:flex;flex-direction:column;gap:3px;">
             <label style="font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:#6b7280;">Posizione</label>
             <select name="categoria" style="padding:7px 10px;border:1.5px solid #d1d5db;border-radius:7px;font-size:.88rem;min-width:130px;">
-              <option value="InRosa">In Rosa</option>
-              <option value="FuoriRosa" selected <%= _frFull ? 'disabled' : '' %>>Fuori Rosa<%= _frFull ? ' (piena)' : '' %></option>
+              <option value="InRosa" <%= p.ruoloPieno ? 'selected' : '' %>>In Rosa</option>
+              <option value="FuoriRosa" <%= (!p.ruoloPieno ? 'selected' : '') %> <%= _frFull ? 'disabled' : '' %>>Fuori Rosa<%= _frFull ? ' (piena)' : '' %></option>
               <option value="U21" <%= _u21Full ? 'disabled' : '' %>>U21<%= _u21Full ? ' (pieno)' : '' %></option>
             </select>
           </div>
+              <% if (p.ruoloPieno) { %>
+              <div style="display:flex;flex-direction:column;gap:3px;min-width:220px;">
+                <label style="font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:#6b7280;">Sposta titolare dello stesso ruolo</label>
+                <select name="spostamentoFuoriRosaId" style="padding:7px 10px;border:1.5px solid #d1d5db;border-radius:7px;font-size:.88rem;">
+                  <option value="">Fuori Rosa: seleziona</option>
+                  <% p.spostamentiFuoriRosa.forEach(function(g) { %>
+                  <option value="<%= g.id %>"><%= g.nome %> → Fuori Rosa</option>
+                  <% }) %>
+                </select>
+                <% if (p.spostamentiU21.length > 0) { %>
+                <select name="spostamentoU21Id" style="padding:7px 10px;border:1.5px solid #d1d5db;border-radius:7px;font-size:.88rem;">
+                  <option value="">Oppure sposta in U21</option>
+                  <% p.spostamentiU21.forEach(function(g) { %>
+                  <option value="<%= g.id %>"><%= g.nome %> → U21</option>
+                  <% }) %>
+                </select>
+                <% } %>
+              </div>
+              <% } %>
           <button type="submit"
             style="padding:8px 18px;background:#5c0f0f;color:#fff;border:none;border-radius:8px;font-weight:700;font-size:.88rem;cursor:pointer;white-space:nowrap;"
             onclick="return confirm('Confermare l\'acquisto di <%= p.giocatore.nome %>?')">

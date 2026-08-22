@@ -61,6 +61,7 @@ router.get("/manual-old", ctrl.showManualOld);
 router.get("/cron-jobs",             ctrl.showCronJobs);
 router.post("/cron-jobs/:id/save",   express.urlencoded({ extended: false }), ctrl.saveCronExpr);
 router.post("/cron-jobs/:id/reset",  ctrl.resetCronExpr);
+router.post("/cron-jobs/:id/run",    ctrl.runCronJob);
 
 // ── Fine stagione (rollover 30 giugno) ──────────────────
 const fineStagioneCtrl = require("../controllers/fine-stagione.controller");
