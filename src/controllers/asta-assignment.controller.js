@@ -375,9 +375,9 @@ async function applyAssegna(req, res) {
     const scadenzaAt = new Date(auctionDate);
     scadenzaAt.setDate(scadenzaAt.getDate() + 7);
 
-    // Controlla idempotenza — proposte già create per questa asta
+    // Controlla idempotenza — proposte già create per questa asta (ignora CANCELLED)
     const existingProposte = await prisma.propostaContrattoAsta.findMany({
-      where:  { auctionDate },
+      where:  { auctionDate, status: { notIn: ['CANCELLED'] } },
       select: { giocatoreId: true },
     }).catch(() => []);
     const alreadyProposed = new Set(existingProposte.map(p => p.giocatoreId));
