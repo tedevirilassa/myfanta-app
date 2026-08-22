@@ -149,6 +149,12 @@
             — <span class="days <%= daysLeft > 2 ? 'ok' : '' %>"><%= daysLeft %> giorn<%= daysLeft === 1 ? 'o' : 'i' %> rimanent<%= daysLeft === 1 ? 'e' : 'i' %></span>
           </div>
 
+          <% if (rosaInfo && rosaInfo.totale >= rosaInfo.maxTotale) { %>
+          <div style="background:#fee2e2;color:#b91c1c;border-left:4px solid #dc2626;border-radius:6px;padding:10px 14px;font-size:.82rem;font-weight:600;">
+            Rosa piena (<%= rosaInfo.totale %>/<%= rosaInfo.maxTotale %>): richiedi il taglio di un giocatore e attendi l'approvazione dell'admin.
+            <a href="/fanta/esuberi" style="color:#991b1b;text-decoration:underline;">Gestisci richiesta di taglio</a>
+          </div>
+          <% } else { %>
           <form method="POST" action="/fanta/proposte-asta/<%= p.id %>/conferma">
             <div class="form-row">
               <div class="form-field">
@@ -162,14 +168,34 @@
               <div class="form-field">
                 <label>Posizione in rosa</label>
                 <select name="categoria">
-                  <option value="InRosa"    <%= p.categoria === 'InRosa'    ? 'selected' : '' %>>In Rosa</option>
-                  <option value="FuoriRosa" <%= p.categoria === 'FuoriRosa' ? 'selected' : '' %>>Fuori Rosa</option>
-                  <option value="U21"       <%= p.categoria === 'U21'       ? 'selected' : '' %>>U21</option>
+                  <option value="InRosa"    <%= (p.ruoloPieno || p.categoria === 'InRosa')    ? 'selected' : '' %>>In Rosa</option>
+                  <option value="FuoriRosa" <%= (!p.ruoloPieno && p.categoria === 'FuoriRosa') ? 'selected' : '' %>>Fuori Rosa</option>
+                  <option value="U21"       <%= (!p.ruoloPieno && p.categoria === 'U21')       ? 'selected' : '' %>>U21</option>
                 </select>
               </div>
+              <% if (p.ruoloPieno) { %>
+              <div class="form-field" style="min-width:230px;">
+                <label>Sposta un titolare dello stesso ruolo</label>
+                <select name="spostamentoFuoriRosaId">
+                  <option value="">Fuori Rosa: seleziona giocatore</option>
+                  <% p.spostamentiFuoriRosa.forEach(function(g) { %>
+                  <option value="<%= g.id %>"><%= g.nome %> → Fuori Rosa</option>
+                  <% }) %>
+                </select>
+                <% if (p.spostamentiU21.length > 0) { %>
+                <select name="spostamentoU21Id" style="margin-top:6px;">
+                  <option value="">Oppure sposta in U21</option>
+                  <% p.spostamentiU21.forEach(function(g) { %>
+                  <option value="<%= g.id %>"><%= g.nome %> → U21</option>
+                  <% }) %>
+                </select>
+                <% } %>
+              </div>
+              <% } %>
               <button type="submit" class="btn-conferma">✅ Conferma acquisto</button>
             </div>
           </form>
+          <% } %>
         </div>
       </div>
     <% }) %>

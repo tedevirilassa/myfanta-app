@@ -1951,7 +1951,7 @@ async function refreshWhatsappGroups(req, res) {
   res.redirect('/admin/parametri?warefreshed=' + groups.length);
 }
 
-module.exports = { listUsers, toggleActive, resetPassword, showInvite, inviteUser, showEditProfile, saveEditProfile, showPannello, showAdminDashboard, showManualOld, showCronJobs, saveCronExpr, resetCronExpr, inlineEditUser, showNuovoContratto, saveNuovoContratto, listContrattiRiepilogo, showContrattiGhost, saveEditContratto, annullaContratto, listLog, rollbackLog, changeRole, createGiocatore, updateGiocatore, deleteGiocatore, deleteUser, assignFantaTeam, listSituazioneFinanziaria, assignFantaTeamToSituazione, adjustCrediti, saveUserFields, listParametri, saveParametro, saveSerieATeams, addSerieATeam, removeSerieATeam, initRuoliTM, listRosa, showRosa, saveRosa, syncQuotazioni, showSyncTransfermarkt, checkScrapingOggi, runScrapeTransfermarkt, importTransfermarkt, exportQuotazioniCsv, showPremi, savePremi, showPremiCombinati, showPremiClassifica, savePremiClassifica, showRealignRuoli, applyRealignRuoli, listSvincoliInattivi, approveSvincoliInattivi, startImpersonate, stopImpersonate, showCalendarioAzioni, saveCalendarioDate, saveNominationCalendario, listPrelazioni, decadiPrelazione, creaPropostaRiscatto, saveParametroRoseMod, showRoseModTest, saveRoseModCategorie, getWhatsappPage, getWhatsappStatus, getWhatsappGroups, reinitWhatsapp, resetWhatsappSession, sendWhatsappTest, refreshWhatsappGroups, resendWhatsapp, showRegolamentoAdmin, uploadRegolamento };
+module.exports = { listUsers, toggleActive, resetPassword, showInvite, inviteUser, showEditProfile, saveEditProfile, showPannello, showAdminDashboard, showManualOld, showCronJobs, saveCronExpr, resetCronExpr, runCronJob, inlineEditUser, showNuovoContratto, saveNuovoContratto, listContrattiRiepilogo, showContrattiGhost, saveEditContratto, annullaContratto, listLog, rollbackLog, changeRole, createGiocatore, updateGiocatore, deleteGiocatore, deleteUser, assignFantaTeam, listSituazioneFinanziaria, assignFantaTeamToSituazione, adjustCrediti, saveUserFields, listParametri, saveParametro, saveSerieATeams, addSerieATeam, removeSerieATeam, initRuoliTM, listRosa, showRosa, saveRosa, syncQuotazioni, showSyncTransfermarkt, checkScrapingOggi, runScrapeTransfermarkt, importTransfermarkt, exportQuotazioniCsv, showPremi, savePremi, showPremiCombinati, showPremiClassifica, savePremiClassifica, showRealignRuoli, applyRealignRuoli, listSvincoliInattivi, approveSvincoliInattivi, startImpersonate, stopImpersonate, showCalendarioAzioni, saveCalendarioDate, saveNominationCalendario, listPrelazioni, decadiPrelazione, creaPropostaRiscatto, saveParametroRoseMod, showRoseModTest, saveRoseModCategorie, getWhatsappPage, getWhatsappStatus, getWhatsappGroups, reinitWhatsapp, resetWhatsappSession, sendWhatsappTest, refreshWhatsappGroups, resendWhatsapp, showRegolamentoAdmin, uploadRegolamento };
 
 // ── GET /admin/cron-jobs ──────────────────────────────────────────────────────
 function showCronJobs(req, res) {
@@ -2007,6 +2007,40 @@ async function resetCronExpr(req, res) {
     res.redirect('/admin/cron-jobs?msg=' + encodeURIComponent(`✅ Job "${id}" ripristinato al default`))
   } catch (err) {
     res.redirect('/admin/cron-jobs?error=' + encodeURIComponent(err.message));
+  }
+}
+
+// ── POST /admin/cron-jobs/:id/run ───────────────────────────────────────────
+// "Avvia ora": forza l'esecuzione manuale di un job, indipendentemente dalla cadenza.
+async function runCronJob(req, res) {
+  const { id } = req.params;
+  try {
+    let result;
+    if (id === 'step2b') {
+      // Step 2B non è nel registro cron-manager (statico e disabilitato by design):
+      // usa la runAuto dedicata che preserva idempotenza e guard capienza.
+      const step2b = require('../jobs/step2b.job');
+      result = await step2b.runAuto({ source: 'http-manual', adminId: req.user.id });
+    } else {
+      const cronManager = require('../lib/cron-manager');
+      result = await cronManager.runNow(id, { adminId: req.user.id });
+    }
+
+    await logAction({
+      azione: 'UPDATE', entita: 'cron_job', entitaId: null,
+      dettaglio: JSON.stringify({ jobId: id, action: 'run_now', result: result && result.skipped ? { skipped: result.reason } : { ok: true } }),
+      adminId: req.user.id,
+    });
+
+    let msg;
+    if (result && result.skipped) {
+      msg = `⏭️ Job "${id}" NON eseguito: ${result.reason}`;
+    } else {
+      msg = `✅ Job "${id}" eseguito manualmente`;
+    }
+    res.redirect('/admin/cron-jobs?msg=' + encodeURIComponent(msg));
+  } catch (err) {
+    res.redirect('/admin/cron-jobs?error=' + encodeURIComponent(`Esecuzione manuale di "${id}" fallita: ${err.message}`));
   }
 }
 

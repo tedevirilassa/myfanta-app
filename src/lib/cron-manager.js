@@ -17,6 +17,9 @@ const _registry = {};
 let _customExprs = {};
 let _initialized = false;
 
+// Job attualmente in esecuzione manuale nello stesso processo (guard anti-doppio)
+const _runningJobs = new Set();
+
 /**
  * Da chiamare UNA volta, prima di qualsiasi schedule().
  * Legge tutte le chiavi cron_expr_* dalla tabella parametri.
@@ -108,4 +111,27 @@ async function resetExpr(id) {
   delete _customExprs[id];
 }
 
-module.exports = { init, schedule, getAll, setExpr, resetExpr };
+/**
+ * Esegue manualmente un job registrato (pulsante "Avvia ora" da admin).
+ * Lancia la stessa runFn usata dal cron, senza dipendere dalla cadenza.
+ * Guard anti-concorrenza: se il job è già in esecuzione nello stesso processo
+ * ritorna { skipped: true, reason } senza eseguirlo di nuovo.
+ * Eventuali errori della runFn vengono propagati al chiamante (controller).
+ */
+async function runNow(id, opts = {}) {
+  if (!_registry[id]) throw new Error(`Job sconosciuto: ${id}`);
+  if (_runningJobs.has(id)) {
+    return { skipped: true, reason: 'job già in esecuzione in questo processo' };
+  }
+
+  _runningJobs.add(id);
+  try {
+    const info = _registry[id];
+    const res = await info.runFn(opts);
+    return res === undefined ? { ok: true } : res;
+  } finally {
+    _runningJobs.delete(id);
+  }
+}
+
+module.exports = { init, schedule, getAll, setExpr, resetExpr, runNow };

@@ -435,13 +435,16 @@ async function showMieNominations(req, res) {
 
       proposteAstaPending = await prisma.propostaContrattoAsta.findMany({
         where:   { userId: req.user.id, status: 'PENDING' },
-        include: { giocatore: { select: { id: true, nome: true, ruolo: true, squadra: true, valore: true } } },
+        include: { giocatore: { select: { id: true, nome: true, ruolo: true, squadra: true, valore: true, eta: true } } },
         orderBy: { scadenzaAt: 'asc' },
       }).catch(() => []);
 
       if (proposteAstaPending.length > 0) {
         const ftId = req.user.fantaTeam.id;
-        const rosaRec = await prisma.rosaGiocatore.findMany({ where: { fantaTeamId: ftId } });
+        const rosaRec = await prisma.rosaGiocatore.findMany({
+          where: { fantaTeamId: ftId },
+          include: { giocatore: { select: { id: true, nome: true, ruolo: true, eta: true } } },
+        });
         const maxInRosa    = parseInt(params.rosa_max_giocatori || '25', 10);
         const maxFuoriRosa = parseInt(params.rosa_max_fuorirosa || '5', 10);
         const maxU21       = parseInt(params.rosa_max_under21   || '2', 10);
@@ -456,6 +459,14 @@ async function showMieNominations(req, res) {
           u21,
           maxU21,
         };
+        const ROLE_MAX = { P: 3, D: 8, C: 8, A: 6 };
+        const rosaInRosa = rosaRec.filter(r => r.categoria === 'InRosa');
+        for (const proposta of proposteAstaPending) {
+          const titolariRuolo = rosaInRosa.filter(r => r.giocatore?.ruolo === proposta.giocatore.ruolo);
+          proposta.ruoloPieno = ROLE_MAX[proposta.giocatore.ruolo] !== undefined && titolariRuolo.length >= ROLE_MAX[proposta.giocatore.ruolo];
+          proposta.spostamentiFuoriRosa = proposta.ruoloPieno ? titolariRuolo.map(r => r.giocatore) : [];
+          proposta.spostamentiU21 = proposta.spostamentiFuoriRosa.filter(g => g.eta != null && g.eta <= 21);
+        }
       }
     }
 
