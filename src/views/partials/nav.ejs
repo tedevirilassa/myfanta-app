@@ -56,6 +56,12 @@
     background: rgba(255,255,255,.08); color: var(--white);
     border-left-color: var(--green-light);
   }
+  /* Trigger evidenziato quando il flyout è aperto/bloccato (hover o pin) */
+  .sidebar-flyout-wrap.flyout-open > .sidebar-flyout-trigger,
+  .sidebar-flyout-wrap.flyout-pinned > .sidebar-flyout-trigger {
+    background: rgba(255,255,255,.14); color: var(--white);
+    border-left-color: var(--green-light);
+  }
   .sidebar-flyout-menu {
     display: none;
     position: fixed;
@@ -319,6 +325,7 @@
   <% } %>
   <a href="/fanta/movimenti-rosa" class="sidebar-link">🔁 Movimenti Rosa</a>
   <a href="/fanta/regolamento"    class="sidebar-link">📖 Regolamento</a>
+  <a href="http://mickymanager.gamer.gd/" target="_blank" rel="noopener noreferrer" class="sidebar-link">⚔️ Ti sfido</a>
 
   <% if (currentUser.role === 'ADMIN') { %>
   <div class="sidebar-sep">Admin</div>
@@ -399,7 +406,10 @@
 
     function closeAll(except) {
       allFlyouts.forEach(function(f) {
-        if (f.wrap !== except) f.wrap.classList.remove('flyout-open');
+        if (f.wrap !== except) {
+          f.wrap.classList.remove('flyout-open');
+          f.wrap.classList.remove('flyout-pinned');
+        }
       });
     }
 
@@ -429,18 +439,41 @@
         menu.style.left = Math.max(0, left) + 'px';
       }
 
+      // Clic dentro il menu non chiude il flyout (utile per scroll o per tenere aperto)
+      menu.addEventListener('click', function (e) { e.stopPropagation(); });
+
       if (window.matchMedia('(hover: hover)').matches) {
-        // Desktop con mouse: hover
+        // Desktop con mouse: hover per aprire, CLICK sul trigger per "ancorare"
+        const trigger = wrap.querySelector('.sidebar-flyout-trigger, .notif-bell-btn');
+        const isPinned = () => wrap.classList.contains('flyout-pinned');
+
         wrap.addEventListener('mouseenter', function () {
+          if (isPinned()) return; // ancorato: resta com'è
           positionMenu();
           wrap.classList.add('flyout-open');
         });
         wrap.addEventListener('mouseleave', function (e) {
+          if (isPinned()) return; // ancorato: non chiudere
           if (!wrap.contains(e.relatedTarget)) wrap.classList.remove('flyout-open');
         });
         menu.addEventListener('mouseleave', function (e) {
+          if (isPinned()) return; // ancorato: non chiudere
           if (!wrap.contains(e.relatedTarget)) wrap.classList.remove('flyout-open');
         });
+
+        if (trigger) {
+          trigger.addEventListener('click', function (e) {
+            e.stopPropagation(); // evita che il click su document chiuda tutto
+            if (isPinned()) {
+              // secondo click: sblocca e chiudi
+              wrap.classList.remove('flyout-pinned', 'flyout-open');
+            } else {
+              closeAll(wrap);
+              positionMenu();
+              wrap.classList.add('flyout-pinned', 'flyout-open');
+            }
+          });
+        }
       } else {
         // Touch / mobile: click toggle
         const trigger = wrap.querySelector('.sidebar-flyout-trigger, .notif-bell-btn');

@@ -339,6 +339,190 @@
       </div>
     </details>
 
+    <!-- ══ BOTTEGHINO ═══════════════════════════════════════════════════════ -->
+    <%
+      // btg è definito anche se il controller non passa `botteghino` (es. server non riavviato)
+      var btg = (typeof botteghino !== 'undefined') ? botteghino : null;
+    %>
+    <details id="botteghino" style="margin-top: 24px; border: 1.5px solid var(--gray-200); border-radius: 10px; overflow: hidden;">
+      <summary style="cursor:pointer; padding:14px 20px; font-size:1rem; font-weight:800; color:var(--green-dark); display:flex; align-items:center; gap:8px; background:#f8fafc; list-style:none;">
+        <span>🎟️</span> Botteghino
+        <span style="margin-left:auto; font-size:.75rem; font-weight:600; color:var(--gray-400);">
+          <%= btg ? btg.stagione || 'nessun calendario' : '—' %> · <%= btg ? btg.totale : 0 %> partite
+        </span>
+      </summary>
+      <% if (btg) { %>
+      <div style="padding:18px 20px; background:#fff;">
+
+        <!-- ── Configurazione importo + abilitazione ── -->
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:14px; margin-bottom:20px;">
+          <div style="padding:14px 16px; border:1.5px solid var(--gray-200); border-radius:10px; background:#fafdfa;">
+            <div style="font-size:.85rem; font-weight:800; color:var(--green-dark); margin-bottom:4px;">💰 Importo predefinito &amp; abilitazione</div>
+            <div style="font-size:.78rem; color:var(--gray-500); margin-bottom:12px;">
+              Importo usato per i trofei che non ne hanno uno specifico. Il job cron gira ogni giorno alle 23:00.
+            </div>
+            <form action="/admin/parametri/botteghino/config" method="POST" style="margin:0;">
+              <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin-bottom:12px;">
+                <div style="display:flex; flex-direction:column; gap:3px;">
+                  <label style="font-size:.72rem; font-weight:700; text-transform:uppercase; letter-spacing:.4px; color:var(--gray-400);">Importo default (M)</label>
+                  <input type="number" name="importo" min="0.1" step="0.1" value="<%= btg.importo %>" required
+                         style="padding:8px 12px; border:1.5px solid var(--gray-200); border-radius:8px; font-size:.9rem; width:110px;">
+                </div>
+                <label style="display:flex; align-items:center; gap:8px; font-size:.85rem; font-weight:700; cursor:pointer; padding-top:18px;">
+                  <input type="checkbox" name="abilitato" value="1" <%= btg.abilitato ? 'checked' : '' %> style="accent-color:var(--green-mid); width:16px; height:16px;">
+                  Job attivo
+                </label>
+              </div>
+              <button type="submit" style="padding:8px 18px; background:var(--green-dark); color:#fff; border:none; border-radius:8px; font-weight:700; cursor:pointer; font-size:.85rem;">
+                💾 Salva configurazione
+              </button>
+            </form>
+            <div style="margin-top:10px; font-size:.75rem; color:var(--gray-400);">
+              Stato job: <strong style="color:<%= btg.abilitato ? '#16a34a' : '#dc2626' %>;"><%= btg.abilitato ? '✅ ATTIVO' : '⛔ DISATTIVO' %></strong>
+            </div>
+          </div>
+
+          <!-- ── Stato calendario ── -->
+          <div style="padding:14px 16px; border:1.5px solid var(--gray-200); border-radius:10px; background:#fafdfa;">
+            <div style="font-size:.85rem; font-weight:800; color:var(--green-dark); margin-bottom:10px;">📊 Stato calendario</div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px 14px; font-size:.82rem;">
+              <div style="color:var(--gray-500);">Stagione</div><div style="font-weight:700;"><%= btg.stagione || '—' %></div>
+              <div style="color:var(--gray-500);">Partite totali</div><div style="font-weight:700;"><%= btg.totale %></div>
+              <div style="color:var(--gray-500);">Trofei</div><div style="font-weight:700;"><%= btg.numCompetizioni %></div>
+              <div style="color:var(--gray-500);">Da accreditare</div><div style="font-weight:700; color:#f59e0b;"><%= btg.daAccreditare %></div>
+              <div style="color:var(--gray-500);">Accreditate</div><div style="font-weight:700; color:#16a34a;"><%= btg.accreditate %></div>
+              <div style="color:var(--gray-500);">Prossima data</div><div style="font-weight:700;"><%= btg.prossimaData ? btg.prossimaData.split('-').reverse().join('/') : '—' %></div>
+            </div>
+            <% if (btg.competizioni && btg.competizioni.length) { %>
+              <div style="margin-top:10px; border-top:1px dashed var(--gray-200); padding-top:8px;">
+                <% btg.competizioni.forEach(function(c) { %>
+                  <div style="display:flex; justify-content:space-between; font-size:.78rem; padding:2px 0;">
+                    <span style="font-weight:700; color:var(--green-dark);">🏆 <%= c.nome %></span>
+                    <span style="color:var(--gray-500);"><%= c.partite %> partite · <strong style="color:#166534;"><%= c.importo %>M</strong></span>
+                  </div>
+                <% }); %>
+              </div>
+            <% } %>
+            <% if (!btg.totale) { %>
+              <div style="margin-top:12px; padding:10px 12px; background:#fffbeb; border:1px solid #fcd34d; border-radius:8px; font-size:.8rem; color:#92400e;">
+                Nessun calendario caricato. Carica il CSV qui sotto per abilitare gli accrediti.
+              </div>
+            <% } %>
+          </div>
+        </div>
+
+        <!-- ── Formato CSV atteso ── -->
+        <div style="padding:14px 16px; border:1.5px solid #dbeafe; background:#f0f7ff; border-radius:10px; margin-bottom:16px;">
+          <div style="font-size:.85rem; font-weight:800; color:#1d4ed8; margin-bottom:6px;">📄 Formato del file CSV richiesto</div>
+          <div style="font-size:.8rem; color:#1e3a8a; line-height:1.55;">
+            <p style="margin:0 0 6px;">Separatore <code>;</code> · header opzionale · date in italiano ("24 agosto 2026"). Campi della riga:</p>
+            <table style="border-collapse:collapse; font-size:.78rem; margin:6px 0;">
+              <tr style="background:#dbeafe;"><th style="padding:4px 10px; text-align:left; border:1px solid #bfdbfe;">Colonna</th><th style="padding:4px 10px; text-align:left; border:1px solid #bfdbfe;">Obbligatoria</th><th style="padding:4px 10px; text-align:left; border:1px solid #bfdbfe;">Esempio</th></tr>
+              <tr><td style="padding:4px 10px; border:1px solid #bfdbfe;"><code>giornata</code></td><td style="padding:4px 10px; border:1px solid #bfdbfe;">sì</td><td style="padding:4px 10px; border:1px solid #bfdbfe;">1a · 8a · Quarti</td></tr>
+              <tr><td style="padding:4px 10px; border:1px solid #bfdbfe;"><code>casa</code></td><td style="padding:4px 10px; border:1px solid #bfdbfe;">sì</td><td style="padding:4px 10px; border:1px solid #bfdbfe;">Flamingol</td></tr>
+              <tr><td style="padding:4px 10px; border:1px solid #bfdbfe;"><code>ospite</code></td><td style="padding:4px 10px; border:1px solid #bfdbfe;">sì</td><td style="padding:4px 10px; border:1px solid #bfdbfe;">BOrdello e PEcorina</td></tr>
+              <tr><td style="padding:4px 10px; border:1px solid #bfdbfe;"><code>data_fine</code></td><td style="padding:4px 10px; border:1px solid #bfdbfe;">sì</td><td style="padding:4px 10px; border:1px solid #bfdbfe;">24 agosto 2026</td></tr>
+            </table>
+            <p style="margin:4px 0 0;">Esempio riga: <code>1a;Flamingol;BOrdello e PEcorina;24 agosto 2026</code>.<br>
+            <strong>Trofeo, importo e premio ospite</strong> non vanno nel CSV: si impostano nel form di caricamento qui sotto (es. trofeo <em>Coppa Gianni</em>, importo <em>1</em>, premio anche all'ospite).<br>
+            ⚽ Su una stessa data possono esserci partite di più trofei (es. campionato + coppa): vengono accreditate <strong>tutte</strong> la sera del giorno di gioco alle 23:00, ciascuna col proprio importo.<br>
+            🤝 Con <em>Stesso premio anche alla squadra ospite</em> attivo, ogni partita accredita l'importo <strong>sia alla squadra in casa sia a quella ospite</strong>.</p>
+          </div>
+        </div>
+
+        <!-- ── Upload nuovo calendario ── -->
+        <div style="padding:14px 16px; border:1.5px solid var(--gray-200); border-radius:10px; background:#fafafa; margin-bottom:16px;">
+          <div style="font-size:.85rem; font-weight:800; color:var(--green-dark); margin-bottom:4px;">⬆️ Carica calendario di un trofeo</div>
+          <div style="font-size:.78rem; color:var(--gray-500); margin-bottom:12px;">
+            Sostituisce solo le partite di <strong>questo trofeo</strong> per la stagione indicata (gli altri trofei restano invariati).
+            Le partite già accreditate <strong>non</strong> vengono riaccreditate (lo stato viene preservato).
+          </div>
+          <form action="/admin/parametri/botteghino/upload" method="POST" enctype="multipart/form-data" style="display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end; margin:0;">
+            <div style="display:flex; flex-direction:column; gap:3px;">
+              <label style="font-size:.72rem; font-weight:700; text-transform:uppercase; letter-spacing:.4px; color:var(--gray-400);">Stagione</label>
+              <input type="text" name="stagione" required placeholder="es. 2026-2027" value="<%= btg.stagione || '' %>"
+                     style="padding:8px 12px; border:1.5px solid var(--gray-200); border-radius:8px; font-size:.88rem; width:140px;">
+            </div>
+            <div style="display:flex; flex-direction:column; gap:3px;">
+              <label style="font-size:.72rem; font-weight:700; text-transform:uppercase; letter-spacing:.4px; color:var(--gray-400);">Trofeo / Competizione</label>
+              <input type="text" name="competizione" required placeholder="es. Coppa Gianni" value="Campionato"
+                     style="padding:8px 12px; border:1.5px solid var(--gray-200); border-radius:8px; font-size:.88rem; width:160px;">
+            </div>
+            <div style="display:flex; flex-direction:column; gap:3px;">
+              <label style="font-size:.72rem; font-weight:700; text-transform:uppercase; letter-spacing:.4px; color:var(--gray-400);">Importo (M)</label>
+              <input type="number" name="importo" min="0.1" step="0.1" required placeholder="es. 1"
+                     style="padding:8px 12px; border:1.5px solid var(--gray-200); border-radius:8px; font-size:.88rem; width:90px;">
+            </div>
+            <div style="display:flex; flex-direction:column; gap:3px; padding-top:6px;">
+              <label style="display:flex; align-items:center; gap:8px; font-size:.85rem; font-weight:700; cursor:pointer;">
+                <input type="checkbox" name="ospiteIncluso" value="1" style="accent-color:var(--green-mid); width:16px; height:16px;">
+                🤝 Stesso premio anche alla squadra ospite
+              </label>
+              <span style="font-size:.72rem; color:var(--gray-500);">Se attivo, casa <strong>e</strong> ospite ricevono lo stesso importo per ogni partita di questo trofeo.</span>
+            </div>
+            <div style="display:flex; flex-direction:column; gap:3px; flex:1; min-width:200px;">
+              <label style="font-size:.72rem; font-weight:700; text-transform:uppercase; letter-spacing:.4px; color:var(--gray-400);">File CSV</label>
+              <input type="file" name="csv" accept=".csv,text/csv" required
+                     style="padding:7px 10px; border:1.5px solid var(--gray-200); border-radius:8px; font-size:.85rem; background:#fff;">
+            </div>
+            <button type="submit" style="padding:9px 18px; background:var(--green-mid); color:#fff; border:none; border-radius:8px; font-weight:700; cursor:pointer; font-size:.85rem;">
+              ⬆️ Carica CSV
+            </button>
+          </form>
+        </div>
+
+        <!-- ── Elenco partite caricate ── -->
+        <% if (btg.totale) { %>
+        <details style="border:1.5px solid var(--gray-200); border-radius:8px; overflow:hidden;">
+          <summary style="cursor:pointer; padding:10px 14px; font-size:.85rem; font-weight:700; color:var(--green-dark); background:#f8fafc; list-style:none;">
+            📋 Elenco partite (<%= btg.totale %>)
+          </summary>
+          <div style="max-height:320px; overflow:auto; background:#fff;">
+            <table style="width:100%; border-collapse:collapse; font-size:.78rem;">
+              <thead style="position:sticky; top:0; background:#f1f5f9;">
+                <tr>
+                  <th style="padding:6px 10px; text-align:left; border-bottom:1px solid var(--gray-200);">Data</th>
+                  <th style="padding:6px 10px; text-align:left; border-bottom:1px solid var(--gray-200);">Competizione</th>
+                  <th style="padding:6px 10px; text-align:left; border-bottom:1px solid var(--gray-200);">Giornata</th>
+                  <th style="padding:6px 10px; text-align:left; border-bottom:1px solid var(--gray-200);">Casa</th>
+                  <th style="padding:6px 10px; text-align:left; border-bottom:1px solid var(--gray-200);">Ospite</th>
+                  <th style="padding:6px 10px; text-align:center; border-bottom:1px solid var(--gray-200);">Chi incassa</th>
+                  <th style="padding:6px 10px; text-align:center; border-bottom:1px solid var(--gray-200);">Botteghino</th>
+                </tr>
+              </thead>
+              <tbody>
+                <% btg.rows.forEach(function(r) { %>
+                <tr style="border-bottom:1px solid #f1f5f9;">
+                  <td style="padding:5px 10px; white-space:nowrap;"><%= r.data.split('-').reverse().join('/') %></td>
+                  <td style="padding:5px 10px;"><%= r.competizione %></td>
+                  <td style="padding:5px 10px;"><%= r.giornata %></td>
+                  <td style="padding:5px 10px; font-weight:600;"><%= r.casa %></td>
+                  <td style="padding:5px 10px;"><%= r.ospite %></td>
+                  <td style="padding:5px 10px; text-align:center;">
+                    <% if (r.ospiteIncluso) { %>
+                      <span title="Stesso premio anche alla squadra ospite" style="cursor:help; background:#ecfdf5; color:#047857; padding:2px 8px; border-radius:10px; font-size:.7rem; font-weight:700;">🏠 + 🚌</span>
+                    <% } else { %>
+                      <span style="background:#f1f5f9; color:#64748b; padding:2px 8px; border-radius:10px; font-size:.7rem; font-weight:700;">🏠</span>
+                    <% } %>
+                  </td>
+                  <td style="padding:5px 10px; text-align:center;">
+                    <% if (r.accreditato) { %>
+                      <span style="background:#dcfce7; color:#166534; padding:2px 8px; border-radius:10px; font-size:.7rem; font-weight:700;">✓ <%= btg.importoRiga(r) %>M</span>
+                    <% } else { %>
+                      <span style="background:#f1f5f9; color:#64748b; padding:2px 8px; border-radius:10px; font-size:.7rem; font-weight:700;"><%= btg.importoRiga(r) %>M</span>
+                    <% } %>
+                  </td>
+                </tr>
+                <% }); %>
+              </tbody>
+            </table>
+          </div>
+        </details>
+        <% } %>
+      </div>
+      <% } %>
+    </details>
+
     <!-- ══ CALENDARIO AZIONI ════════════════════════════════════════════════ -->
     <details id="calendario" style="margin-top: 24px; border: 1.5px solid var(--gray-200); border-radius: 10px; overflow: hidden;">
       <summary style="cursor:pointer; padding:14px 20px; font-size:1rem; font-weight:800; color:var(--green-dark); display:flex; align-items:center; gap:8px; background:#f8fafc; list-style:none;">

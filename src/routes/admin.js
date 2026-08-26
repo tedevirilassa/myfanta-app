@@ -126,6 +126,8 @@ router.post("/parametri/serie-a-catalogo/remove", ctrl.removeSerieATeam);
 router.post("/parametri/init-ruoli-tm", ctrl.initRuoliTM);
 router.post("/parametri/nomination-calendario", ctrl.saveNominationCalendario);
 router.post("/parametri/rosa-mod-date", ctrl.saveParametroRoseMod);
+router.post("/parametri/botteghino/config", ctrl.saveBotteghinoConfig);
+router.post("/parametri/botteghino/upload", _upload.single('csv'), ctrl.uploadBotteghinoCalendario);
 router.post("/parametri/:id", ctrl.saveParametro);
 router.get("/rosa", ctrl.listRosa);
 router.get("/rosa/:fantaTeamId", ctrl.showRosa);

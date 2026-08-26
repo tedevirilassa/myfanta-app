@@ -45,6 +45,7 @@ const CAUSALI = Object.freeze({
   RISCATTO_PRELAZIONE:             "RISCATTO_PRELAZIONE",
   RICOMPRA_CLAUSOLA_ACQUISTO:      "RICOMPRA_CLAUSOLA_ACQUISTO",  // team che esercita la ricompra paga
   RICOMPRA_CLAUSOLA_VENDITA:       "RICOMPRA_CLAUSOLA_VENDITA",   // team che cede il giocatore incassa
+  INCASSO_BOTTEGHINO:              "INCASSO_BOTTEGHINO",          // 2M per partita giocata in casa (giornata)
   ALTRO:                           "ALTRO",
 });
 

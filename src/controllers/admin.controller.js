@@ -13,6 +13,7 @@ const { spawn } = require("child_process");
 const path = require("path");
 const { modificaCreditiTeam, CAUSALI } = require("../services/finanze.service");
 const snapshotSvc = require("../services/snapshot-finanze.service");
+const { parseCsv } = require("../data/calendario-botteghino");
 
 const DEFAULT_PASSWORD = "primalogin2026";
 
@@ -1951,7 +1952,7 @@ async function refreshWhatsappGroups(req, res) {
   res.redirect('/admin/parametri?warefreshed=' + groups.length);
 }
 
-module.exports = { listUsers, toggleActive, resetPassword, showInvite, inviteUser, showEditProfile, saveEditProfile, showPannello, showAdminDashboard, showManualOld, showCronJobs, saveCronExpr, resetCronExpr, runCronJob, inlineEditUser, showNuovoContratto, saveNuovoContratto, listContrattiRiepilogo, showContrattiGhost, saveEditContratto, annullaContratto, listLog, rollbackLog, changeRole, createGiocatore, updateGiocatore, deleteGiocatore, deleteUser, assignFantaTeam, listSituazioneFinanziaria, assignFantaTeamToSituazione, adjustCrediti, saveUserFields, listParametri, saveParametro, saveSerieATeams, addSerieATeam, removeSerieATeam, initRuoliTM, listRosa, showRosa, saveRosa, syncQuotazioni, showSyncTransfermarkt, checkScrapingOggi, runScrapeTransfermarkt, importTransfermarkt, exportQuotazioniCsv, showPremi, savePremi, showPremiCombinati, showPremiClassifica, savePremiClassifica, showRealignRuoli, applyRealignRuoli, listSvincoliInattivi, approveSvincoliInattivi, startImpersonate, stopImpersonate, showCalendarioAzioni, saveCalendarioDate, saveNominationCalendario, listPrelazioni, decadiPrelazione, creaPropostaRiscatto, saveParametroRoseMod, showRoseModTest, saveRoseModCategorie, getWhatsappPage, getWhatsappStatus, getWhatsappGroups, reinitWhatsapp, resetWhatsappSession, sendWhatsappTest, refreshWhatsappGroups, resendWhatsapp, showRegolamentoAdmin, uploadRegolamento };
+module.exports = { listUsers, toggleActive, resetPassword, showInvite, inviteUser, showEditProfile, saveEditProfile, showPannello, showAdminDashboard, showManualOld, showCronJobs, saveCronExpr, resetCronExpr, runCronJob, inlineEditUser, showNuovoContratto, saveNuovoContratto, listContrattiRiepilogo, showContrattiGhost, saveEditContratto, annullaContratto, listLog, rollbackLog, changeRole, createGiocatore, updateGiocatore, deleteGiocatore, deleteUser, assignFantaTeam, listSituazioneFinanziaria, assignFantaTeamToSituazione, adjustCrediti, saveUserFields, listParametri, saveParametro, saveSerieATeams, addSerieATeam, removeSerieATeam, initRuoliTM, listRosa, showRosa, saveRosa, syncQuotazioni, showSyncTransfermarkt, checkScrapingOggi, runScrapeTransfermarkt, importTransfermarkt, exportQuotazioniCsv, showPremi, savePremi, showPremiCombinati, showPremiClassifica, savePremiClassifica, showRealignRuoli, applyRealignRuoli, listSvincoliInattivi, approveSvincoliInattivi, startImpersonate, stopImpersonate, showCalendarioAzioni, saveCalendarioDate, saveNominationCalendario, listPrelazioni, decadiPrelazione, creaPropostaRiscatto, saveParametroRoseMod, saveBotteghinoConfig, uploadBotteghinoCalendario, showRoseModTest, saveRoseModCategorie, getWhatsappPage, getWhatsappStatus, getWhatsappGroups, reinitWhatsapp, resetWhatsappSession, sendWhatsappTest, refreshWhatsappGroups, resendWhatsapp, showRegolamentoAdmin, uploadRegolamento };
 
 // ── GET /admin/cron-jobs ──────────────────────────────────────────────────────
 function showCronJobs(req, res) {
@@ -3998,11 +3999,13 @@ async function listParametri(req, res) {
   if (calResults[3].status === "fulfilled") contrattiValidi         = calResults[3].value;
   if (calResults[4].status === "fulfilled") ultimaQuotazione        = calResults[4].value;
 
-  const message = req.query.saved         ? "Parametro aggiornato."
-                : req.query.calsaved      ? "Date aggiornate con successo."
-                : req.query.teamsSaved    ? "Squadre Serie A aggiornate."
-                : req.query.teamAdded     ? "Squadra aggiunta al catalogo."
-                : req.query.teamRemoved   ? "Squadra rimossa dal catalogo."
+  const message = req.query.saved           ? "Parametro aggiornato."
+                : req.query.calsaved        ? "Date aggiornate con successo."
+                : req.query.teamsSaved      ? "Squadre Serie A aggiornate."
+                : req.query.teamAdded       ? "Squadra aggiunta al catalogo."
+                : req.query.teamRemoved     ? "Squadra rimossa dal catalogo."
+                : req.query.botteghinoSaved ? "Configurazione botteghino salvata."
+                : req.query.botteghinoUploaded ? `Calendario botteghino caricato per la stagione ${decodeURIComponent(req.query.botteghinoUploaded)}.`
                 : req.query.warefreshed != null ? `Lista gruppi WhatsApp aggiornata (${req.query.warefreshed} gruppi trovati).`
                 : null;
   const error = req.query.error   ? decodeURIComponent(req.query.error)
@@ -4038,6 +4041,46 @@ async function listParametri(req, res) {
     } catch { /* cache malformata, ignora */ }
   }
 
+  // ── Botteghino ──────────────────────────────────────────────────────────────
+  let botteghinoRows = [];
+  try {
+    botteghinoRows = await prisma.botteghinoCalendario.findMany({
+      orderBy: [{ data: "asc" }, { competizione: "asc" }],
+      select:  { id: true, stagione: true, competizione: true, giornata: true, casa: true, ospite: true, data: true, importo: true, ospiteIncluso: true, accreditato: true, accreditatoAt: true },
+    });
+  } catch (e) {
+    // tabella non ancora creata → sezione vuota, nessun crash
+    console.warn("[listParametri] botteghino_calendario non disponibile:", e.message);
+  }
+  const botteghinoImportoNum = Number(params.botteghino_importo);
+  const botteghinoImportoDefault = Number.isFinite(botteghinoImportoNum) && botteghinoImportoNum > 0 ? botteghinoImportoNum : 2;
+  const botteghino = {
+    stagione:     params.botteghino_stagione || "",
+    importo:      botteghinoImportoDefault,
+    abilitato:    ["1", "true"].includes(String(params.botteghino_abilitato ?? "1")),
+    rows:         botteghinoRows,
+    totale:       botteghinoRows.length,
+    daAccreditare: botteghinoRows.filter((r) => !r.accreditato).length,
+    accreditate:  botteghinoRows.filter((r) => r.accreditato).length,
+  };
+  // Importo effettivo per riga (importo trofeo se presente, altrimenti default)
+  botteghino.importoRiga = (r) => {
+    const n = Number(r.importo);
+    return Number.isFinite(n) && n > 0 ? n : botteghinoImportoDefault;
+  };
+  // Prossima data (da oggi in poi) con partite ancora da accreditare
+  const oggiKey = new Date().toISOString().slice(0, 10);
+  const prossime = botteghinoRows.filter((r) => !r.accreditato && r.data >= oggiKey).map((r) => r.data).sort();
+  botteghino.prossimaData = prossime[0] || null;
+  // Trofei caricati: nome + importo + numero partite (per il riepilogo)
+  const compMap = new Map();
+  for (const r of botteghinoRows) {
+    if (!compMap.has(r.competizione)) compMap.set(r.competizione, { nome: r.competizione, importo: botteghino.importoRiga(r), partite: 0 });
+    compMap.get(r.competizione).partite++;
+  }
+  botteghino.competizioni = [...compMap.values()];
+  botteghino.numCompetizioni = botteghino.competizioni.length;
+
   res.render("admin/parametri", {
     parametri, currentUser: req.user, message, error, allTeams, activeTeams, catalogo: resolvedCatalogo,
     params, stagione, stati,
@@ -4047,6 +4090,7 @@ async function listParametri(req, res) {
     nominationWindowOpen,
     whatsappStatus,
     waGroupsList,
+    botteghino,
   });
 }
 
@@ -4108,6 +4152,141 @@ async function saveParametro(req, res) {
   await logAction({ azione: "UPDATE", entita: "parametro", entitaId: id,
     dettaglio: { valore: valore.trim() }, adminId: req.user.id });
   res.redirect("/admin/parametri?saved=1");
+}
+
+// ── POST /admin/parametri/botteghino/config ──────────────────────────────────
+// Salva importo (M) e flag di abilitazione del job botteghino.
+async function saveBotteghinoConfig(req, res) {
+  const importo = parseFloat(req.body.importo);
+  if (!Number.isFinite(importo) || importo <= 0) {
+    return res.redirect("/admin/parametri?error=" + encodeURIComponent("Importo botteghino non valido: inserisci un numero in M maggiore di 0 (es. 2)."));
+  }
+  const abilitato = req.body.abilitato === "1" ? "1" : "0";
+  const importoStr = String(importo);
+
+  await prisma.parametro.upsert({
+    where:  { chiave: "botteghino_importo" },
+    update: { valore: importoStr },
+    create: { chiave: "botteghino_importo", valore: importoStr, descrizione: "Crediti (in M) accreditati a ogni team che gioca in casa (botteghino)" },
+  });
+  await prisma.parametro.upsert({
+    where:  { chiave: "botteghino_abilitato" },
+    update: { valore: abilitato },
+    create: { chiave: "botteghino_abilitato", valore: abilitato, descrizione: "Abilita l'accredito automatico del botteghino (job cron alle 23:00)" },
+  });
+  parametriService.invalidateCache();
+
+  await logAction({ azione: "UPDATE", entita: "parametro", entitaId: null,
+    dettaglio: { chiave: "botteghino", importo: importoStr, abilitato }, adminId: req.user.id });
+
+  res.redirect("/admin/parametri?botteghinoSaved=1");
+}
+
+// ── POST /admin/parametri/botteghino/upload ──────────────────────────────────
+// Carica un nuovo CSV (calendario campionato/coppe) per una stagione.
+// Sostituisce il calendario della stagione PRESERVANDO lo stato "accreditato"
+// delle partite già pagate (evita doppi accrediti in caso di ricarico).
+async function uploadBotteghinoCalendario(req, res) {
+  try {
+    const stagione = (req.body.stagione || "").trim();
+    if (!stagione) {
+      return res.redirect("/admin/parametri?error=" + encodeURIComponent("Indica la stagione del calendario (es. 2026-2027)."));
+    }
+    // Il trofeo/competizione: ogni CSV corrisponde a un trofeo (es. Campionato, Coppa Gianni)
+    const competizione = (req.body.competizione || "Campionato").trim();
+    if (!competizione) {
+      return res.redirect("/admin/parametri?error=" + encodeURIComponent("Indica il nome del trofeo/competizione (es. Campionato, Coppa Gianni)."));
+    }
+    const importoRaw = parseFloat(req.body.importo);
+    if (!Number.isFinite(importoRaw) || importoRaw <= 0) {
+      return res.redirect("/admin/parametri?error=" + encodeURIComponent("Indica l'importo in M per questo trofeo (numero > 0)."));
+    }
+    const importoStr = String(importoRaw);
+
+    // Stesso premio anche alla squadra ospite (entrambe le compagini incassano)
+    const ospiteIncluso = req.body.ospiteIncluso === "1";
+
+    if (!req.file || !req.file.buffer) {
+      return res.redirect("/admin/parametri?error=" + encodeURIComponent("Nessun file CSV selezionato."));
+    }
+
+    const text  = req.file.buffer.toString("utf8");
+    const righe = parseCsv(text);
+    if (!righe.length) {
+      return res.redirect("/admin/parametri?error=" + encodeURIComponent("Nessuna riga valida trovata nel CSV. Controlla intestazione, separatore ';' e date (es. '24 agosto 2026')."));
+    }
+
+    // Il form è autorevole per competizione, importo e flag ospite
+    // (la colonna competizione del CSV, se c'è, viene ignorata)
+    for (const r of righe) {
+      r.competizione  = competizione;
+      r.importo       = importoStr;
+      r.ospiteIncluso = ospiteIncluso;
+    }
+
+    // Dedup su chiave [data|casa|competizione] (ultima riga vince)
+    const keyOf = (r) => `${r.data}|${r.casa}|${r.competizione}`;
+    const uniche = [];
+    const viste = new Set();
+    for (const r of righe) {
+      const k = keyOf(r);
+      if (viste.has(k)) continue;
+      viste.add(k);
+      uniche.push(r);
+    }
+
+    await prisma.$transaction(async (tx) => {
+      // Merge SOLO sul trofeo caricato: le partite degli altri trofei (es. Campionato)
+      // restano intatte. Riconcilia sostituendo le partite di questo trofeo.
+      const esistenti = await tx.botteghinoCalendario.findMany({
+        where: { stagione, competizione },
+        select: { id: true, data: true, casa: true, competizione: true, giornata: true, ospite: true, importo: true, ospiteIncluso: true, accreditato: true },
+      });
+      const byKey = new Map(esistenti.map((e) => [keyOf(e), e]));
+
+      for (const r of uniche) {
+        const k = keyOf(r);
+        const esistente = byKey.get(k);
+        if (esistente) {
+          // Mantiene lo stato accreditato, aggiorna giornata/ospite/importo/ospiteIncluso
+          await tx.botteghinoCalendario.update({
+            where: { id: esistente.id },
+            data:  { giornata: r.giornata, ospite: r.ospite, importo: r.importo, ospiteIncluso: r.ospiteIncluso },
+          });
+        } else {
+          await tx.botteghinoCalendario.create({
+            data: {
+              stagione, competizione: r.competizione, importo: r.importo,
+              giornata: r.giornata, casa: r.casa, ospite: r.ospite, data: r.data,
+              ospiteIncluso: r.ospiteIncluso,
+            },
+          });
+        }
+      }
+
+      // Elimina le partite di QUESTO trofeo non più presenti nel nuovo CSV
+      const newKeys = new Set(uniche.map(keyOf));
+      const toDelete = esistenti.filter((e) => !newKeys.has(keyOf(e))).map((e) => e.id);
+      if (toDelete.length) {
+        await tx.botteghinoCalendario.deleteMany({ where: { id: { in: toDelete } } });
+      }
+    });
+
+    await prisma.parametro.upsert({
+      where:  { chiave: "botteghino_stagione" },
+      update: { valore: stagione },
+      create: { chiave: "botteghino_stagione", valore: stagione, descrizione: "Stagione del calendario botteghino caricato (es. 2026-2027)" },
+    });
+    parametriService.invalidateCache();
+
+    await logAction({ azione: "CREATE", entita: "botteghino_calendario", entitaId: null,
+      dettaglio: { stagione, competizione, importo: importoStr, ospiteIncluso, righe: uniche.length }, adminId: req.user.id });
+
+    res.redirect("/admin/parametri?botteghinoUploaded=" + encodeURIComponent(`${competizione} · ${stagione}`));
+  } catch (err) {
+    console.error("[uploadBotteghinoCalendario]", err.message);
+    res.redirect("/admin/parametri?error=" + encodeURIComponent("Errore durante l'import del CSV: " + err.message));
+  }
 }
 
 // â”€â”€ GET /admin/rosa (redirect al primo team) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€

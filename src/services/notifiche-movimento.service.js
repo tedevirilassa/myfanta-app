@@ -43,6 +43,7 @@ const CAUSALE_LABEL = {
   PENALE_TAGLIO:                   { emoji: "✂️", titolo: "Penale per taglio giocatore" },
   SVINCOLO_RIMBORSO_CLAUSOLA:      { emoji: "💰", titolo: "Rimborso clausola" },
   SVINCOLO_RIMBORSO:               { emoji: "🔓", titolo: "Svincolo giocatore" },
+  INCASSO_BOTTEGHINO:              { emoji: "🎟️", titolo: "Incasso botteghino (partita in casa)" },
   ALTRO:                           { emoji: "ℹ️", titolo: "Movimento finanziario" },
 };
 
@@ -64,8 +65,23 @@ function _detailsFromCtx(ctxObj) {
   if (ctxObj.giocatoreNome)     details.push(`giocatore: ${ctxObj.giocatoreNome}`);
   if (ctxObj.contropartiteTeam) details.push(`da/verso: ${ctxObj.contropartiteTeam}`);
   if (ctxObj.motivo)            details.push(`motivo: ${ctxObj.motivo}`);
+  if (ctxObj.competizione)      details.push(`competizione: ${ctxObj.competizione}`);
+  if (ctxObj.giornata)          details.push(`giornata: ${ctxObj.giornata}`);
+  if (ctxObj.avversario)        details.push(`avversario: ${ctxObj.avversario}`);
   if (ctxObj.operazione && !ctxObj.giocatoreNome) details.push(`operazione: ${ctxObj.operazione}`);
   return details;
+}
+
+/**
+ * Titolo "umanizzato" del movimento. Per il botteghino esplicita la competizione
+ * (es. "Incasso botteghino — Coppa Gianni") così il presidente sa per quale
+ * trofeo riceve i crediti.
+ */
+function _titoloMovimento(causale, label, ctxObj) {
+  if (causale === "INCASSO_BOTTEGHINO" && ctxObj?.competizione) {
+    return `${label.titolo} — ${ctxObj.competizione}`;
+  }
+  return label.titolo;
 }
 
 /**
@@ -83,21 +99,23 @@ function describeMovimento(mov) {
   const post = mov.creditiPost != null ? Number(mov.creditiPost) : null;
 
   const ctxObj = _safeParseCtx(mov.contesto) || {};
-  const details = _detailsFromCtx(ctxObj);
+  const titolo = _titoloMovimento(causale, label, ctxObj);
+  // Per il botteghino la competizione è già nel titolo: la escludiamo dall'extra
+  const details = _detailsFromCtx(ctxObj).filter((d) => !d.startsWith("competizione:"));
   const extra = details.length ? ` (${details.join(", ")})` : "";
 
   const preStr  = pre  != null ? _fmt(pre)  : "?";
   const postStr = post != null ? _fmt(post) : "?";
 
   const testoBanner =
-    `${label.emoji} ${label.titolo}${extra}: ${segno}${_fmt(abs)}M · saldo ${preStr}M → ${postStr}M`;
+    `${label.emoji} ${titolo}${extra}: ${segno}${_fmt(abs)}M · saldo ${preStr}M → ${postStr}M`;
 
-  const subject = `${label.emoji} ${label.titolo}: ${segno}${_fmt(abs)}M (saldo ${postStr}M)`;
+  const subject = `${label.emoji} ${titolo}: ${segno}${_fmt(abs)}M (saldo ${postStr}M)`;
 
   const testoHtml = `
     <p>è stato registrato un nuovo movimento sulla tua situazione finanziaria:</p>
     <table style="border-collapse:collapse;font-size:.95rem;margin:10px 0;">
-      <tr><td style="padding:4px 12px;color:#555;">Operazione</td><td style="padding:4px 12px;"><strong>${label.titolo}</strong>${extra}</td></tr>
+      <tr><td style="padding:4px 12px;color:#555;">Operazione</td><td style="padding:4px 12px;"><strong>${titolo}</strong>${extra}</td></tr>
       <tr><td style="padding:4px 12px;color:#555;">Importo</td><td style="padding:4px 12px;"><strong>${segno}${_fmt(abs)} M</strong></td></tr>
       <tr><td style="padding:4px 12px;color:#555;">Saldo prima</td><td style="padding:4px 12px;">${preStr} M</td></tr>
       <tr><td style="padding:4px 12px;color:#555;">Saldo dopo</td><td style="padding:4px 12px;"><strong style="color:${(post != null && post < 0) ? '#c62828' : '#2d6a4f'};">${postStr} M</strong></td></tr>
