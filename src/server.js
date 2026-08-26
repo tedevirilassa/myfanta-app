@@ -89,6 +89,13 @@ const server = app.listen(PORT, async () => {
   // Controlla subito all'avvio: se oggi è il giorno di apertura e non è già stato inviato, invia.
   triggerRosaModAlert().catch(() => {});
 
+  // Botteghino giornata: accredito 2M ai team che giocano in casa ogni giorno alle 23:00
+  // (attivo solo nelle date di campionato, vedi src/data/calendario-botteghino.csv).
+  const { scheduleBotteghino, runCatchUp } = require('./jobs/cron-botteghino.job');
+  scheduleBotteghino();
+  // Catch-up all'avvio: recupera eventuali giornate non accreditate (server spento alle 23:00).
+  runCatchUp();
+
   // WhatsApp Web client: inizializza in background (QR code su /admin/whatsapp).
   const whatsappService = require('./services/whatsapp.service');
   whatsappService.initWhatsApp();

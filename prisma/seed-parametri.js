@@ -71,6 +71,11 @@ const DEFAULTS = [
   { chiave: "stagione_inizio", valore: "01-07", descrizione: "Data inizio stagione (GG-MM)" },
   { chiave: "stagione_fine",   valore: "15-06", descrizione: "Data fine stagione (GG-MM)" },
 
+  // ── Botteghino (incasso per partita in casa) ──
+  { chiave: "botteghino_importo",     valore: "2", descrizione: "Crediti (in M) accreditati a ogni team che gioca in casa in una giornata di campionato/coppa (botteghino)" },
+  { chiave: "botteghino_abilitato",   valore: "1", descrizione: "Abilita l'accredito automatico del botteghino (job cron alle 23:00) — '1' = attivo, '0' = disattivo" },
+  { chiave: "botteghino_stagione",    valore: "",  descrizione: "Stagione del calendario botteghino caricato (es. 2026-2027)" },
+
   // ── Job automatici ──
   { chiave: "sync_tm_auto_enabled", valore: "true", descrizione: "Abilita sync Transfermarkt automatico (cron ogni 2 giorni 03:00) — 'false' o '0' per disabilitare" },
 ];

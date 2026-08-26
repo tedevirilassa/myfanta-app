@@ -7,6 +7,7 @@ const { Client, LocalAuth } = require('whatsapp-web.js');
 const QRCode = require('qrcode');
 const fs    = require('fs');
 const path  = require('path');
+const os    = require('os');
 const { execSync } = require('child_process');
 
 // Stato condiviso accessibile via getStatus()
@@ -15,6 +16,51 @@ const _state = {
   qrDataURL: null,
   phone: null,
 };
+
+/**
+ * Risolve un browser Chromium utilizzabile per Puppeteer (whatsapp-web.js).
+ * Priorità: env WHATSAPP_CHROME_PATH → Chrome standard → Edge → Chromium di
+ * Playwright (ms-playwright). Restituisce null se non trova nulla.
+ */
+function _findChromePath() {
+  const candidates = [];
+  if (process.env.WHATSAPP_CHROME_PATH) candidates.push(process.env.WHATSAPP_CHROME_PATH);
+
+  const pf = process.env.ProgramFiles || 'C:\\Program Files';
+  const pf86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
+  const local = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+  const home = os.homedir();
+
+  candidates.push(
+    path.join(pf, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    path.join(pf86, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    path.join(local, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    path.join(pf86, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+    path.join(pf, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+    // Chromium installato da Playwright (`npx playwright install chromium`)
+    path.join(local, 'ms-playwright', 'chromium-1228', 'chrome-win64', 'chrome.exe'),
+    path.join(local, 'ms-playwright', 'chromium-1217', 'chrome-win64', 'chrome.exe'),
+    path.join(home, '.cache', 'puppeteer', 'chrome', 'win64-*', 'chrome-win64', 'chrome.exe')
+  );
+
+  for (const c of candidates) {
+    if (c.includes('*')) continue; // i glob non vengono espansi da existsSync
+    try { if (fs.existsSync(c)) return c; } catch (_) {}
+  }
+
+  // Ultimo tentativo: cerca ricorsivamente un chrome.exe sotto ms-playwright
+  try {
+    const base = path.join(local, 'ms-playwright');
+    if (fs.existsSync(base)) {
+      const found = fs.readdirSync(base)
+        .map((d) => path.join(base, d, 'chrome-win64', 'chrome.exe'))
+        .find((p) => fs.existsSync(p));
+      if (found) return found;
+    }
+  } catch (_) {}
+
+  return null;
+}
 
 let _client = null;
 let _watchdogTimer = null;
@@ -167,13 +213,22 @@ function isReady() {
 }
 
 async function initWhatsApp() {
+  const chromePath = _findChromePath();
+  if (!chromePath) {
+    console.error('[whatsapp] Nessun browser Chromium trovato (Chrome/Edge/Playwright). WhatsApp non verrà avviato.');
+  } else {
+    console.log('[whatsapp] Browser Chromium usato:', chromePath);
+  }
+
+  const puppeteerOpts = {
+    headless: true,
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
+  };
+  if (chromePath) puppeteerOpts.executablePath = chromePath;
+
   _client = new Client({
     authStrategy: new LocalAuth({ dataPath: './whatsapp-session' }),
-    puppeteer: {
-      headless: true,
-      executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-      args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
-    },
+    puppeteer: puppeteerOpts,
   });
 
   _client.on('qr', async (qrString) => {

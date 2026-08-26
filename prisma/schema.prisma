@@ -220,6 +220,9 @@ enum CausaleFinanziaria {
   SVINCOLO_RIMBORSO_CLAUSOLA
   SVINCOLO_RIMBORSO
   RISCATTO_PRELAZIONE
+  RICOMPRA_CLAUSOLA_ACQUISTO
+  RICOMPRA_CLAUSOLA_VENDITA
+  INCASSO_BOTTEGHINO
   ALTRO
 }
 
@@ -605,4 +608,24 @@ model RichiestaMovimentoRosa {
   admin          User?     @relation("AdminRMR", fields: [adminId],           references: [id])
 
   @@map("richieste_movimento_rosa")
+}
+
+model BotteghinoCalendario {
+  id            Int       @id @default(autoincrement())
+  stagione      String
+  competizione  String    @default("Campionato") // es. "Campionato", "Coppa Gianni", ...
+  giornata      String                            // es. "1a", "8a", "Quarti"
+  casa          String                            // nome squadra come nel CSV
+  ospite        String
+  data          String                            // "YYYY-MM-DD" (giorno in cui si gioca)
+  importo       String?                           // M accreditati per questo trofeo (null → usa botteghino_importo globale)
+  ospiteIncluso Boolean   @default(false)         // se true il botteghino va anche alla squadra ospite
+  accreditato   Boolean   @default(false)         // botteghino già accreditato ai team in casa
+  accreditatoAt DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@unique([stagione, data, casa, competizione])
+  @@index([data])
+  @@index([stagione])
+  @@map("botteghino_calendario")
 }
