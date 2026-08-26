@@ -140,6 +140,10 @@ Tramite script SSH2 in `scripts/`. DB su Render (PostgreSQL Frankfurt).
 - **Bug corretto (2026-08-13)**: `saveNuovoContratto` (admin), `finalizeRinnovi` (rinnovi),
   `fine-stagione rinnovi APPROVED` e `annullaContratto` non gestivano `rosa_giocatori`.
   Fix: ogni operazione su contratti ora fa upsert/delete su `rosa_giocatori` nella stessa tx.
+- **Bug corretto (2026-08-26)**: `approveSvincoliInattivi` (svincolo giocatori inattivi da
+  `/admin/svincoli-inattivi`) invalidava il contratto ma non eliminava `rosa_giocatori` →
+  lasciava righe ORPHAN_ROSA che occupavano slot di rosa bloccando il mercato P2P.
+  Fix: `tx.rosaGiocatore.deleteMany` nella stessa tx. Pulizia dati: `scripts/fix-svincoli-orphan-rosa.js`.
 - Script di diagnosi in `scripts/_archivio/check-tutte-rose.js` e fix in `fix-tutte-rose.js`.
 - Per verificare disallineamenti: contratti `valido=true` senza riga rosa = `MISSING_ROSA`;
   righe rosa senza contratto valido = `ORPHAN_ROSA`.
