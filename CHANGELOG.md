@@ -2,6 +2,17 @@
 
 ---
 
+## [2026-08-26] `task/fix_svincolati`
+
+### Svincoli giocatori inattivi — rosa_giocatori non ripulita
+
+- **Bug**: `approveSvincoliInattivi` (`src/controllers/admin.controller.js`) invalidava il contratto (`valido: false`) e accreditava il rimborso su SF, ma **non eliminava la riga `rosa_giocatori`** → lasciava righe ORPHAN_ROSA (giocatore in rosa senza contratto valido) che occupavano slot di rosa bloccando il mercato P2P (i contatori slot InRosa/FuoriRosa/U21 leggono direttamente `rosa_giocatori`).
+- **Caso reale**: lo svincolo di Christopher Nkunku (Ragionierugocaprozzi, InRosa) e Michele Di Gregorio (Meteorafagia FC, FuoriRosa) del 26/08/2026 06:30 UTC ha lasciato 2 righe orfane.
+- **Fix** in `src/controllers/admin.controller.js` → `approveSvincoliInattivi`: dentro la stessa `$transaction` ora esegue `tx.rosaGiocatore.deleteMany({ where: { fantaTeamId, giocatoreId } })` (stessa regola di `annullaContratto`, `finalizeRinnovi` REJECTED e fine-stagione step 3).
+- **Pulizia dati**: script `scripts/fix-svincoli-orphan-rosa.js` — rimuove le righe ORPHAN_ROSA residue (Nkunku rosa#130, Di Gregorio rosa#1125). Verifica finale: 0 ORPHAN_ROSA, 0 MISSING_ROSA.
+
+---
+
 ## [2026-08-16] `task/deepseek`
 
 ### Fix lock modifica-rosa

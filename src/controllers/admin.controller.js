@@ -2269,6 +2269,11 @@ async function approveSvincoliInattivi(req, res) {
           where: { id: cid },
           data:  { valido: false },
         });
+        // Sincronizza rosa_giocatori: il giocatore esce dalla rosa del team
+        // (stessa regola di annullaContratto e fine-stagione step 3 — evita ORPHAN_ROSA)
+        await tx.rosaGiocatore.deleteMany({
+          where: { fantaTeamId: c.fantaTeamId, giocatoreId: c.giocatoreId },
+        });
         let creditiPrima = null, creditiDopo = null, patrimonioPrima = null, patrimonioDopo = null;
         if (isAcquisto && sf) {
           const stipendio = c.importoOperazione ? Number(c.importoOperazione) : 0;
