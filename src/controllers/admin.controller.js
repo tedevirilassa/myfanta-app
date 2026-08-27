@@ -2263,7 +2263,6 @@ async function approveSvincoliInattivi(req, res) {
         continue;
       }
 
-      let stipendioRimborsato = 0;
       await prisma.$transaction(async (tx) => {
         await tx.contratto.update({
           where: { id: cid },
@@ -2321,50 +2320,23 @@ async function approveSvincoliInattivi(req, res) {
           },
           adminId: req.user.id,
         });
-        // Storno stipendio anticipato (Step 2B) se il contratto era pluriennale e il salary era giÃ  stato addebitato
-        if (sf) {
-          const movStipendio = await tx.movimentoFinanziario.findFirst({
-            where: {
-              sfId: sf.id,
-              causale: { in: ["PAGAMENTO_STIPENDIO_PLURIENNALE", "PAGAMENTO_STIPENDIO_RINNOVO"] },
-              importo: { lt: 0 },
-              contesto: { contains: `"contrattoId":${cid}` },
-            },
-          });
-          if (movStipendio) {
-            stipendioRimborsato = Math.abs(Number(movStipendio.importo));
-            await modificaCreditiTeam(tx, {
-              sfId:         sf.id,
-              fantaTeamId:  sf.fantaTeamId || c.fantaTeamId,
-              deltaCrediti: +stipendioRimborsato,
-              deltaStipendi: 0,
-              causale:      CAUSALI.STORNO_STIPENDIO_INATTIVO,
-              contesto: {
-                contrattoId:        cid,
-                giocatoreNome:      c.giocatore.nome,
-                movimentoStornatoId: movStipendio.id,
-                motivo:             "inattivo - squadra non in Serie A",
-              },
-              adminId:      req.user.id,
-              checkCapienza: false,
-            });
-          }
-        }
+        // Nota: lo stipendio annuale è rimborsato UNA sola volta (dentro SVINCOLO_RIMBORSO).
       });
       applicati++;
 
       // â”€â”€ Notifiche al presidente del fantateam â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+      const stipendioAnnuo = c.importoOperazione ? Number(c.importoOperazione) : 0;
       const presideneteUserId = c.fantaTeam.user?.id;
       if (presideneteUserId) {
         const nomeGiocatore = c.giocatore.nome;
         const creditiRecuperati = rimborso;
         const righeRimborso = [];
         if (creditiRecuperati > 0) righeRimborso.push(`<strong>${creditiRecuperati} M</strong> quotazione TM`);
-        if (stipendioRimborsato  > 0) righeRimborso.push(`<strong>${stipendioRimborsato} M</strong> stipendio annuale rimborsato`);
+        if (stipendioAnnuo > 0) righeRimborso.push(`<strong>${stipendioAnnuo} M</strong> stipendio annuale`);
         const testoRimborso = righeRimborso.length > 0
           ? `Recuperati: ${righeRimborso.join(' + ')}.`
-          : 'Nessun rimborso (contratto non Acquisto o nessun pagamento stipendio registrato).';
-        const totaleRecuperato = Math.round((creditiRecuperati + stipendioRimborsato) * 100) / 100;
+          : 'Nessun rimborso (contratto non Acquisto).';
+        const totaleRecuperato = Math.round((creditiRecuperati + stipendioAnnuo) * 100) / 100;
 
         // Email (rispetta preferenza notifEmail)
         sendNotifEmail(
@@ -2385,6 +2357,20 @@ async function approveSvincoliInattivi(req, res) {
           : `ðŸšª Svincolato ${nomeGiocatore} (nessun rimborso)`;
         createNotificaBanner(presideneteUserId, msgBanner, '/fanta/movimenti')
           .catch(e => console.error('[svincolo] banner error:', e.message));
+      }
+
+      // ── WhatsApp al gruppo (stesso gruppo degli acquisti P2P) ──
+      try {
+        const { buildSvincoloInattivoWaMessage, sendSvincoloInattivoWa } = require('../services/svincoli-wa.service');
+        const waMsg = buildSvincoloInattivoWaMessage({
+          giocatore: c.giocatore,
+          fantaTeam: c.fantaTeam,
+          rimborso,
+          stipendio: stipendioAnnuo,
+        });
+        sendSvincoloInattivoWa(waMsg);
+      } catch (e) {
+        console.error('[svincolo] whatsapp error:', e.message);
       }
     } catch (err) {
       errori.push(`#${cid}: ${err.message}`);
