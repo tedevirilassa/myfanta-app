@@ -54,6 +54,7 @@ model FantaTeam {
   proposteRiscatto         PropostaRiscatto[]
   richiesteTaglio          RichiestaTaglio[]
   richiesteMovimentoRosa   RichiestaMovimentoRosa[]
+  sostituzioniSvincolato   SostituzioneSvincolato[]
 
   @@map("fanta_teams")
 }
@@ -109,6 +110,8 @@ model Giocatore {
   trattativeSpostamento    TrattativaMercato[]      @relation("TmSpostamento")
   trattativeSpostamentoU21 TrattativaMercato[]      @relation("TmSpostamentoU21")
   trattativePromozione     TrattativaMercato[]      @relation("TmPromozioneFuoriRosa")
+  sostituzioniSvincolato   SostituzioneSvincolato[] @relation("SostSvincGiocatore")
+  sostitutiInSostituzioni  SostituzioneSvincolato[] @relation("SostSvincSostituto")
 
   @@map("giocatori")
 }
@@ -628,4 +631,32 @@ model BotteghinoCalendario {
   @@index([data])
   @@index([stagione])
   @@map("botteghino_calendario")
+}
+
+// ─── Sostituzioni Svincolati ─────────────────────────────────────────────────
+// Quando uno svincolo di un giocatore inattivo (uscito dalla Serie A) crea un
+// "buco" nella rosa (numero di giocatori sotto rosa_min_giocatori), il
+// presidente che aveva il giocatore sotto contratto viene notificato e deve
+// sostituire il partente con un altro giocatore dello STESSO reparto (ruolo)
+// preso da FuoriRosa o U21.
+// stato: PENDING → RESOLVED (presidente ha promosso un sostituto in rosa)
+//        IGNORED  (non più applicabile)
+
+model SostituzioneSvincolato {
+  id           Int        @id @default(autoincrement())
+  fantaTeamId  Int
+  giocatoreId  Int                        // giocatore svincolato (partito)
+  ruolo        String     @db.Char(1)     // reparto da sostituire (P/D/C/A)
+  contrattoId  Int?                       // id contratto svincolato (per audit)
+  stato        String     @default("PENDING") // PENDING | RESOLVED | IGNORED
+  sostitutoId  Int?                       // giocatore promosso in rosa (se risolta)
+  createdAt    DateTime   @default(now())
+  resolvedAt   DateTime?
+
+  fantaTeam FantaTeam  @relation(fields: [fantaTeamId], references: [id])
+  giocatore Giocatore  @relation("SostSvincGiocatore", fields: [giocatoreId], references: [id])
+  sostituto Giocatore? @relation("SostSvincSostituto",  fields: [sostitutoId], references: [id])
+
+  @@index([fantaTeamId, stato])
+  @@map("sostituzioni_svincolato")
 }

@@ -2180,7 +2180,7 @@ async function showArchivioMercato(req, res) {
   }
 }
 
-module.exports = { showClassifica, showListaGiocatori, showRose, showRosaDettaglio, showRegolamento, showDashboard, showRinnoviCheck, showMovimenti, showStoricoAste, showPlusvalenze, showStatistiche, showModificaRosa, saveModificaRosa, showArchivioMercato, spostaCategoriaRosa, toggleCedibile };
+module.exports = { showClassifica, showListaGiocatori, showRose, showRosaDettaglio, showRegolamento, showDashboard, showRinnoviCheck, showMovimenti, showStoricoAste, showPlusvalenze, showStatistiche, showModificaRosa, saveModificaRosa, showArchivioMercato, spostaCategoriaRosa, toggleCedibile, promuoviSostitutoSvincolato, ignoraSostituzioneSvincolato };
 
 // ── POST /fanta/rose/cedibile/toggle ─────────────────────────────────────────
 async function toggleCedibile(req, res) {
@@ -2482,6 +2482,17 @@ async function showRosaDettaglio(req, res) {
 
     const isOwner = fantaTeam.user?.id === req.user.id;
 
+    // Sostituzioni svincolati: Tile visibile solo al presidente proprietario
+    let sostituzioniData = null;
+    if (isOwner) {
+      try {
+        const sostSvc = require("../services/sostituzione-svincolato.service");
+        sostituzioniData = await sostSvc.getSostituzioniPending(fantaTeamId);
+      } catch (err) {
+        console.error("showRosaDettaglio sostituzioni error:", err.message);
+      }
+    }
+
     res.render("fanta/rosa-dettaglio", {
       fantaTeam,
       presidente: fantaTeam.user?.nickname || fantaTeam.user?.email || "—",
@@ -2489,6 +2500,7 @@ async function showRosaDettaglio(req, res) {
       stagione,
       isOwner,
       params,
+      sostituzioni: sostituzioniData,
       currentUser: req.user,
       error: null,
       message: req.query.message ? decodeURIComponent(req.query.message) : null,
@@ -2907,4 +2919,56 @@ async function _inviaEmailRosaModificata(fantaTeamId, movimentiIds, allAssignmen
   for (const admin of admins) {
     await sendEmailTo(admin.email, subject, html, admin.nickname || "Admin").catch(() => {});
   }
+}
+
+// ── POST /fanta/rose/sostituzioni/:id/promuovi ───────────────────────────────
+// Promuove in rosa un sostituto (FuoriRosa/U21, stesso reparto) al posto di un
+// giocatore svincolato che ha creato un buco di rosa (Tile su "La mia Rosa").
+async function promuoviSostitutoSvincolato(req, res) {
+  const myTeam = req.user.fantaTeam;
+  if (!myTeam) {
+    return res.redirect("/fanta/rose?error=" + encodeURIComponent("Nessun FantaTeam associato."));
+  }
+  const sostituzioneId = parseInt(req.params.id, 10);
+  const sostitutoId    = parseInt(req.body.sostitutoId, 10);
+
+  if (isNaN(sostituzioneId) || isNaN(sostitutoId)) {
+    return res.redirect(`/fanta/rose/${myTeam.id}?error=` + encodeURIComponent("Parametri non validi."));
+  }
+
+  const sostSvc = require("../services/sostituzione-svincolato.service");
+  const out = await sostSvc.promuoviSostituto({
+    fantaTeamId:    myTeam.id,
+    sostituzioneId,
+    sostitutoId,
+    userId:         req.user.id,
+  });
+  if (!out.ok) {
+    return res.redirect(`/fanta/rose/${myTeam.id}?error=` + encodeURIComponent(out.error));
+  }
+  return res.redirect(`/fanta/rose/${myTeam.id}?message=` + encodeURIComponent(out.message));
+}
+
+// ── POST /fanta/rose/sostituzioni/:id/ignora ─────────────────────────────────
+// L'utente chiude la Tile senza promuovere nessuno (Sostituzione → IGNORED).
+async function ignoraSostituzioneSvincolato(req, res) {
+  const myTeam = req.user.fantaTeam;
+  if (!myTeam) {
+    return res.redirect("/fanta/rose?error=" + encodeURIComponent("Nessun FantaTeam associato."));
+  }
+  const sostituzioneId = parseInt(req.params.id, 10);
+  if (isNaN(sostituzioneId)) {
+    return res.redirect(`/fanta/rose/${myTeam.id}?error=` + encodeURIComponent("Parametri non validi."));
+  }
+
+  const sostSvc = require("../services/sostituzione-svincolato.service");
+  const out = await sostSvc.ignoraSostituzione({
+    fantaTeamId:    myTeam.id,
+    sostituzioneId,
+    userId:         req.user.id,
+  });
+  if (!out.ok) {
+    return res.redirect(`/fanta/rose/${myTeam.id}?error=` + encodeURIComponent(out.error));
+  }
+  return res.redirect(`/fanta/rose/${myTeam.id}?message=` + encodeURIComponent("Sostituzione ignorata."));
 }

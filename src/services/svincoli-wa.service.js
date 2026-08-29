@@ -1,6 +1,6 @@
 // src/services/svincoli-wa.service.js
 // Notifiche WhatsApp per gli svincoli di giocatori inattivi (active=false).
-// Vengono inviate sullo STESSO gruppo dei trasferimenti P2P (tipo 'acquisto_p2p').
+// Vengono inviate sullo STESSO gruppo degli acquisti P2P (tipo 'acquisto_p2p').
 
 function _fmt(n) {
   const v = Math.round(Number(n || 0) * 100) / 100;
@@ -42,7 +42,6 @@ function buildSvincoloInattivoWaMessage({ giocatore, fantaTeam, rimborso = 0, st
     righe.push(`💶 Recuperati *${_fmt(totale)} M* (${dettagli.join(' + ')}).`);
   }
 
-  righe.push('Il calciatore torna sul mercato 🔓');
   return righe.join('\n');
 }
 

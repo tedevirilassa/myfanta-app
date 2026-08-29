@@ -82,6 +82,39 @@
     .rosa-stat-card.warn { background: #fef3c7; border-color: #fde68a; }
     .rosa-stat-card.warn strong { color: #b45309; }
     .rosa-stat-card.ok { background: #dcfce7; border-color: #bbf7d0; }
+
+    /* ── Modale conferma promozione sostituto (azione irreversibile) ── */
+    .promo-modal-overlay {
+      position: fixed; inset: 0; background: rgba(0,0,0,.55);
+      display: flex; align-items: center; justify-content: center;
+      z-index: 300; padding: 16px;
+    }
+    .promo-modal {
+      background: #fff; border-radius: 12px; max-width: 460px; width: 100%;
+      box-shadow: 0 12px 40px rgba(0,0,0,.35); overflow: hidden;
+    }
+    .promo-modal-header {
+      background: #9a3412; color: #fff; font-weight: 800; font-size: .95rem;
+      padding: 14px 18px; display: flex; align-items: center; gap: 8px;
+    }
+    .promo-modal-body { padding: 18px; font-size: .9rem; color: #431407; line-height: 1.55; }
+    .promo-modal-body strong { color: #9a3412; }
+    .promo-modal-irreversibile {
+      margin-top: 12px; background: #fee2e2; border: 1px solid #fecaca;
+      border-radius: 8px; padding: 10px 12px; color: #b91c1c; font-weight: 700; font-size: .88rem;
+    }
+    .promo-modal-footer {
+      display: flex; justify-content: flex-end; gap: 10px; padding: 14px 18px;
+      background: #f9fafb; border-top: 1px solid #eee; flex-wrap: wrap;
+    }
+    .promo-modal-footer button {
+      padding: 9px 18px; border-radius: 8px; font-weight: 700; font-size: .85rem;
+      cursor: pointer; border: 1px solid #d1d5db; background: #fff; color: #374151; font-family: inherit;
+    }
+    .promo-modal-footer button.btn-conferma {
+      background: #f97316; border-color: #f97316; color: #fff;
+    }
+    .promo-modal-footer button.btn-conferma:hover { background: #ea580c; }
   </style>
 </head>
 <body>
@@ -100,6 +133,64 @@
     <% } %>
     <% if (typeof message !== 'undefined' && message) { %>
       <div class="alert-success"><%= message %></div>
+    <% } %>
+
+    <% if (isOwner && typeof sostituzioni !== 'undefined' && sostituzioni && sostituzioni.sostituzioni.length > 0) { %>
+      <% sostituzioni.sostituzioni.forEach(function(s) { %>
+      <div style="background:#fff7ed;border:2px solid #fdba74;border-left:6px solid #f97316;border-radius:12px;padding:16px 18px;margin-bottom:16px;box-shadow:0 2px 10px rgba(249,115,22,.12);">
+        <div style="display:flex;align-items:center;gap:8px;font-weight:800;font-size:.95rem;color:#9a3412;margin-bottom:6px;">
+          🔁 Sostituzione obbligatoria
+        </div>
+        <div style="font-size:.87rem;color:#431407;line-height:1.5;">
+          <strong><%= s.giocatore.nome %></strong> (reparto <strong><%= s.ruoloLabel %></strong>) non è più in Serie A ed è stato svincolato.
+          La tua rosa è <strong>sotto il minimo</strong>: <%= sostituzioni.inRosa %>/<%= sostituzioni.minGiocatori %> giocatori.
+          Promuovi in rosa un <strong><%= s.ruoloLabel %></strong> tra quelli in <strong>Fuori Rosa</strong> o <strong>U21</strong> al suo posto.
+        </div>
+        <% if (s.candidati.length === 0) { %>
+          <div style="margin-top:10px;background:#fef3c7;border:1px solid #fde68a;border-radius:8px;padding:8px 12px;font-size:.82rem;color:#92400e;">
+            ⚠️ Non hai giocatori <strong><%= s.ruoloLabel %></strong> in Fuori Rosa o U21 da promuovere. Contatta il commissioner.
+          </div>
+        <% } else { %>
+          <div style="margin-top:12px;">
+            <div style="font-size:.74rem;text-transform:uppercase;letter-spacing:.6px;color:#9a3412;font-weight:700;margin-bottom:6px;">
+              Scegli il sostituto (stesso reparto)
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;">
+              <% s.candidati.forEach(function(c) { %>
+              <form method="POST" action="/fanta/rose/sostituzioni/<%= s.id %>/promuovi"
+                    data-sostituto="<%= c.nome %>"
+                    data-svincolato="<%= s.giocatore.nome %>"
+                    onsubmit="return apriConfermaPromozione(this);"
+                    style="margin:0;">
+                <input type="hidden" name="sostitutoId" value="<%= c.id %>">
+                <button type="submit" <%= c.promuovibile ? '' : 'disabled' %>
+                  style="display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:150px;padding:9px 12px;border-radius:9px;border:1px solid #fdba74;background:#fff;cursor:pointer;font-family:inherit;text-align:left;
+                  <%= c.promuovibile ? '' : 'opacity:.5;cursor:not-allowed;' %>">
+                  <span style="font-weight:700;font-size:.85rem;color:#431407;"><%= c.nome %></span>
+                  <span style="font-size:.72rem;color:#9a3412;">
+                    <%= c.categoria %><%= c.eta ? ' · ' + c.eta + ' anni' : '' %><%= c.valore ? ' · ' + c.valore.toFixed(2) + ' M' : '' %>
+                  </span>
+                  <span style="font-size:.7rem;color:#16a34a;font-weight:700;margin-top:2px;">⬆️ Promuovi in rosa</span>
+                </button>
+              </form>
+              <% }) %>
+            </div>
+            <% if (s.slotPieno || s.inRosaFull) { %>
+              <div style="margin-top:8px;background:#fee2e2;border:1px solid #fecaca;border-radius:8px;padding:8px 12px;font-size:.8rem;color:#b91c1c;">
+                ⚠️ Gli slot In Rosa per questo reparto sono pieni: non puoi promuovere nuovi giocatori in questo momento.
+              </div>
+            <% } %>
+          </div>
+        <% } %>
+        <div style="margin-top:10px;text-align:right;">
+          <form method="POST" action="/fanta/rose/sostituzioni/<%= s.id %>/ignora" style="margin:0;display:inline-block;">
+            <button type="submit" style="background:none;border:none;color:#9a3412;text-decoration:underline;font-size:.78rem;cursor:pointer;padding:4px;">
+              Ignora (procedi senza sostituire)
+            </button>
+          </form>
+        </div>
+      </div>
+      <% }) %>
     <% } %>
 
     <%
@@ -239,7 +330,48 @@
     <% } %>
   </div>
 
+  <% /* ── Modale di conferma promozione sostituto (azione irreversibile) ── */ %>
+  <div id="promo-modal" class="promo-modal-overlay" style="display:none;" onclick="if (event.target === this) chiudiConfermaPromozione();">
+    <div class="promo-modal">
+      <div class="promo-modal-header">⚠️ Conferma promozione</div>
+      <div class="promo-modal-body">
+        <p>Stai per promuovere in rosa <strong id="promo-modal-sostituto"></strong> al posto del giocatore svincolato <strong id="promo-modal-svincolato"></strong>.</p>
+        <div class="promo-modal-irreversibile">⚠️ Questa azione <u>non sarà reversibile in alcun modo</u>.</div>
+      </div>
+      <div class="promo-modal-footer">
+        <button type="button" onclick="chiudiConfermaPromozione()">Annulla</button>
+        <button type="button" class="btn-conferma" onclick="confermaPromozione()">✅ Conferma promozione</button>
+      </div>
+    </div>
+  </div>
+
   <script>
+    let _promozioneForm = null;
+
+    function apriConfermaPromozione(form) {
+      const btn = form && form.querySelector('button[type="submit"]');
+      if (!form || (btn && btn.disabled)) return false;
+      _promozioneForm = form;
+      document.getElementById('promo-modal-sostituto').textContent = form.dataset.sostituto || '';
+      document.getElementById('promo-modal-svincolato').textContent = form.dataset.svincolato || '';
+      document.getElementById('promo-modal').style.display = 'flex';
+      return false; // previene il submit: si procede solo dopo conferma
+    }
+
+    function chiudiConfermaPromozione() {
+      _promozioneForm = null;
+      const modal = document.getElementById('promo-modal');
+      if (modal) modal.style.display = 'none';
+    }
+
+    function confermaPromozione() {
+      const f = _promozioneForm;
+      _promozioneForm = null;
+      const modal = document.getElementById('promo-modal');
+      if (modal) modal.style.display = 'none';
+      if (f) f.submit(); // invia il form originale (bypassa onsubmit → non riapre il modale)
+    }
+
     async function toggleCedibile(rosaGiocatoreId, giocatoreId, btn) {
       btn.disabled = true;
       try {

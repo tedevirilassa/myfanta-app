@@ -180,3 +180,33 @@ Tramite script SSH2 in `scripts/`. DB su Render (PostgreSQL Frankfurt).
   Reinit automatico solo per `INITIALIZING` (stuck >5 min) e `DISCONNECTED`.
 - La sessione è gestita da `LocalAuth` in `./whatsapp-session/session-default/`: dopo la prima
   scansione QR non serve ri-autenticarsi ai riavvii successivi del server.
+
+### Sostituzione dopo svincolo (buco in rosa) — `SostituzioneSvincolato`
+- **Feature (2026-08-29)**: quando lo svincolo di un giocatore inattivo (uscito dalla Serie A,
+  approvato in `/admin/svincoli-inattivi`) crea un "buco" nei 25 in rosa, il presidente viene
+  notificato (banner/email secondo preferenze, tipo notifica `svincolo_sostituzione`) con link a
+  "La mia Rosa", dove una Tile permette di promuovere un sostituto dello **stesso reparto** da
+  FuoriRosa/U21.
+- **Definizione di "buco"**: i "25 in rosa" sono gli slot **InRosa** (`rosa_giocatori.categoria='InRosa'`),
+  NON il totale contratti. In DB `rosa_max_giocatori` e `rosa_min_giocatori` valgono entrambi `25`.
+  Il buco esiste se `InRosa < rosa_min_giocatori` **dopo** lo svincolo.
+- **Condizione di creazione**: `approveSvincoliInattivi` cattura `eraInRosa` (categoria del giocatore
+  PRIMA dello svincolo) e chiama `creaSostituzioneSvincolato` in `src/services/sostituzione-svincolato.service.js`.
+  Se il giocatore era FuoriRosa → nessun buco nei 25 → nessuna sostituzione/notifica (es. Miretti e
+  Morata erano FuoriRosa; Zappa era InRosa → crea sostituzione).
+- **Flusso UI**: Tile su `src/views/fanta/rosa-dettaglio.ejs` (solo owner) → POST
+  `/fanta/rose/sostituzioni/:id/promuovi` (promuove il sostituto in InRosa e risolve) o
+  `/fanta/rose/sostituzioni/:id/ignora` (stato `IGNORED`). Stato: `PENDING` → `RESOLVED`/`IGNORED`.
+- **WhatsApp promozione**: dopo la promozione, `promuoviSostituto` invia al **gruppo acquisti P2P**
+  (`acquisto_p2p`) il messaggio
+  "🔁 Sostituzione dopo svincolo! Il presidente *X* ha sostituito il giocatore svincolato *Y*
+  con *Z* che era FuoriRosa/U21".
+- **Tabella DB**: `sostituzioni_svincolato`. Modello Prisma `SostituzioneSvincolato`.
+- **WhatsApp svincoli**: `sendSvincoloInattivoWa` invia al gruppo `acquisto_p2p` (lo stesso degli
+  acquisti P2P). Nella stessa approvazione il messaggio viene **deduplicato per giocatore**
+  (preferito il contratto Acquisto/proprietario con rimborso), così per un calciatore con più
+  contratti (proprietà + prestito) parte un solo messaggio.
+- **Nota migrations (2026-08-29)**: la storia migrations è "rotta" localmente — manca la CREATE di
+  `trattative_mercato` (le ALTER la referenziano). `prisma migrate dev` fallisce sulla shadow DB.
+  Workaround: creare la cartella migration a mano, applicare il SQL con `prisma db execute --file`,
+  marcare con `prisma migrate resolve --applied <name>` e poi `prisma generate`.

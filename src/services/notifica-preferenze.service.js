@@ -72,6 +72,12 @@ const CATALOG = [
     desc:  'Quando un presidente mostra interesse per uno dei tuoi giocatori dichiarati cedibili',
     icon:  '🏷️',
   },
+  {
+    key:   'svincolo_sostituzione',
+    label: 'Sostituzione dopo svincolo',
+    desc:  'Quando un tuo giocatore esce dalla Serie A (svincolato) e devi sostituirlo con uno dello stesso reparto per non restare sotto il minimo di rosa',
+    icon:  '🔁',
+  },
 ];
 
 /** Mappa tipo → canale per un utente, con fallback ai flag globali. */
