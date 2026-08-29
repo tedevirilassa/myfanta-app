@@ -49,6 +49,11 @@ router.post("/esuberi", express.urlencoded({ extended: true }), richiestaTaglioC
 // Sposta giocatore tra categorie rosa (InRosa / FuoriRosa / U21)
 router.post("/rose/sposta-categoria", express.urlencoded({ extended: false }), ctrl.spostaCategoriaRosa);
 
+// Sostituzione dopo svincolo (buco rosa): promuovi un sostituto dello stesso
+// reparto da FuoriRosa/U21 al posto del giocatore uscito dalla Serie A.
+router.post("/rose/sostituzioni/:id/promuovi", express.urlencoded({ extended: false }), ctrl.promuoviSostitutoSvincolato);
+router.post("/rose/sostituzioni/:id/ignora",   express.urlencoded({ extended: false }), ctrl.ignoraSostituzioneSvincolato);
+
 // Segna/rimuovi giocatore come cedibile
 router.post("/rose/cedibile/toggle", express.json(), ctrl.toggleCedibile);
 

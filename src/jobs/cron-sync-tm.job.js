@@ -176,6 +176,26 @@ async function _run() {
   } catch (mailErr) {
     console.error('[sync-tm-auto] Invio email riepilogo fallito:', mailErr.message);
   }
+
+  // ── WhatsApp: breve esito al gruppo di default ────────────────────────────
+  try {
+    const { sendToGroup } = require('../services/whatsapp.service');
+
+    let waMsg;
+    if (fatalError) {
+      waMsg = `❌ *Sync quotazioni FALLITO*\n${String(fatalError).split('\n')[0]}`;
+    } else if ((stats?.squadreKo || 0) > 0 || (stats?.erroriRiga || 0) > 0) {
+      waMsg = `⚠️ *Sync quotazioni* completato con errori:\n${stats.squadreKo || 0} squadre KO · ${stats.erroriRiga || 0} errori riga\nModifiche: ${stats.realChanges ?? 0}`;
+    } else if ((stats?.realChanges || 0) > 0) {
+      waMsg = `✅ *Sync quotazioni* completato!\n${stats.realChanges} modifiche (nuovi:${stats.nuovi ?? 0} · inattivi:${stats.inattivi ?? 0} · aggiornati:${stats.aggiornati ?? 0})${ruoliAggiornati ? `\n${ruoliAggiornati} ruoli riallineati` : ''}`;
+    } else {
+      waMsg = `⏭️ *Sync quotazioni*: nessuna variazione — DB già aggiornato`;
+    }
+
+    await sendToGroup(waMsg); // senza tipo → gruppo di default (whatsapp_group_id)
+  } catch (waErr) {
+    console.error('[sync-tm-auto] Invio WhatsApp esito fallito:', waErr.message);
+  }
 }
 
 function scheduleSyncTM() {
