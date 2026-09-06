@@ -59,6 +59,12 @@ const server = app.listen(PORT, async () => {
   const { schedulePrelazioniDecay } = require('./jobs/cron-prelazioni-decay.job');
   schedulePrelazioniDecay();
 
+  // Scadenza sostituzioni obbligatorie dopo svincolo: ogni giorno alle 00:30.
+  // Auto-promuove il primo sostituto idoneo o segnala (WhatsApp gruppo di
+  // default) quando serve assegnare un giocatore d'ufficio.
+  const { scheduleSostituzioniScadenza } = require('./jobs/cron-sostituzioni-scadenza.job');
+  scheduleSostituzioniScadenza();
+
   // Snapshot finanziario settimanale: ogni domenica alle 23:00.
   const { scheduleSnapshotWeekly } = require('./jobs/cron-snapshot-weekly.job');
   scheduleSnapshotWeekly();
@@ -83,11 +89,14 @@ const server = app.listen(PORT, async () => {
   const { scheduleCronClausolaObbligo } = require('./jobs/cron-clausola-obbligo.job');
   scheduleCronClausolaObbligo();
 
-  // Alert apertura periodo modifica rose: WA al gruppo P2P il giorno di rosa_mod_inizio.
-  const { scheduleRosaModAlert, triggerRosaModAlert } = require('./jobs/rosa-mod-alert.job');
+  // Alert apertura periodo modifica rose: WA al gruppo P2P + banner/email ai
+  // presidenti il giorno in cui si apre la finestra (auto dopo la giornata
+  // parametrizzata o manuale).
+  const { scheduleRosaModAlert, runCatchUpRosaModAlert } = require('./jobs/rosa-mod-alert.job');
   scheduleRosaModAlert();
-  // Controlla subito all'avvio: se oggi è il giorno di apertura e non è già stato inviato, invia.
-  triggerRosaModAlert().catch(() => {});
+  // Controlla subito all'avvio: se la finestra è già aperta e non è stato ancora
+  // inviato l'avviso per questa apertura, invia (catch-up server spento).
+  runCatchUpRosaModAlert().catch(() => {});
 
   // Botteghino giornata: accredito 2M ai team che giocano in casa ogni giorno alle 23:00
   // (attivo solo nelle date di campionato, vedi src/data/calendario-botteghino.csv).

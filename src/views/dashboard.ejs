@@ -171,6 +171,10 @@
             <% } else { %>
             <div style="font-size:.82rem; color:#166534; margin-top:3px; opacity:.85;">
               Puoi riordinare i giocatori tra In Rosa, Fuori Rosa e U21
+              <% if (typeof rosaModFinestra !== 'undefined' && rosaModFinestra && rosaModFinestra.motivo === 'aperta') { %>
+                — hai tempo fino al <strong><%= rosaModFinestra.scadenzaFormattata %></strong>
+                <%= rosaModFinestra.giorniRimasti != null ? '(' + rosaModFinestra.giorniRimasti + ' gg)' : '' %>
+              <% } %>
             </div>
             <% } %>
           </div>

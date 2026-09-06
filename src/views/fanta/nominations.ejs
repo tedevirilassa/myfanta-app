@@ -756,9 +756,14 @@
               <span class="val"><%= _nextAll.length %></span>
             </div>
             <div class="info-row">
-              <span class="lbl">Le mie (prossima asta)</span>
+              <span class="lbl"><% if (windowOpen && (typeof nominationsInviate === 'undefined' || !nominationsInviate)) { %>Nel mio carrello<% } else { %>Le mie inviate<% } %> (prossima asta)</span>
               <span class="val"><%= mieNominations.length %> / <%= maxNominationsPerAsta %></span>
             </div>
+            <% if (windowOpen && (typeof nominationsInviate === 'undefined' || !nominationsInviate)) { %>
+            <div style="font-size:.7rem;color:#b45309;margin:-2px 0 4px;">
+              🔒 Bozza privata: diventa nomination (visibile a tutti) solo quando clicchi <em>"Invia Nomination"</em> in Lista Giocatori.
+            </div>
+            <% } %>
           <% } %>
           <div class="info-row">
             <span class="lbl">Totale nomination</span>
