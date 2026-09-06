@@ -146,6 +146,11 @@
           La tua rosa è <strong>sotto il minimo</strong>: <%= sostituzioni.inRosa %>/<%= sostituzioni.minGiocatori %> giocatori.
           Promuovi in rosa un <strong><%= s.ruoloLabel %></strong> tra quelli in <strong>Fuori Rosa</strong> o <strong>U21</strong> al suo posto.
         </div>
+        <div style="margin-top:8px;background:#ffedd5;border:1px solid #fdba74;border-radius:8px;padding:8px 12px;font-size:.78rem;color:#9a3412;">
+          ⏳ Finestra aperta fino al <strong><%= s.scadenzaFormattata %></strong>
+          (<%= s.giorniRimasti %> giorno<%= s.giorniRimasti === 1 ? '' : 'i' %> rimast<%= s.giorniRimasti === 1 ? 'o' : 'i' %>).
+          Alla scadenza, se non scegli tu, il primo giocatore idoneo dello stesso reparto verrà <strong>promosso automaticamente</strong>.
+        </div>
         <% if (s.candidati.length === 0) { %>
           <div style="margin-top:10px;background:#fef3c7;border:1px solid #fde68a;border-radius:8px;padding:8px 12px;font-size:.82rem;color:#92400e;">
             ⚠️ Non hai giocatori <strong><%= s.ruoloLabel %></strong> in Fuori Rosa o U21 da promuovere. Contatta il commissioner.

@@ -11,6 +11,10 @@ const {
 const parametriService = require('../services/parametri.service');
 
 // ── POST /api/nominations ─────────────────────────────────────────────────────
+// Aggiunge un giocatore al CARRELLO privato del presidente (visibile solo a lui).
+// NON è ancora una nomination: lo diventa solo quando clicca "Invia Nomination".
+// Finché resta nel carrello non si tocca `giocatori.availability` e nessun altro
+// presidente lo vede (né in pagina nomination né accanto al nome in Lista giocatori).
 async function createNomination(req, res) {
   const { giocatoreId } = req.body;
   const userId    = req.user.id;
@@ -38,146 +42,102 @@ async function createNomination(req, res) {
 
   const gId         = parseInt(giocatoreId, 10);
   const auctionDate = getNextAstaDay(new Date(), astaGiorno, dateOverride);
+  const auctionKey  = auctionDate.toISOString().split('T')[0];
+  const cartSvc     = require('../services/nomination-cart.service');
 
-  // Check se l'utente ha già inviato il riepilogo nomination per questa asta
-  const lockKey   = `nom_inviata_${userId}_${auctionDate.toISOString().split('T')[0]}`;
+  // Se il presidente ha già inviato il riepilogo nomination per questa asta → bloccato
+  const lockKey   = `nom_inviata_${userId}_${auctionKey}`;
   const lockParam = await prisma.parametro.findUnique({ where: { chiave: lockKey } }).catch(() => null);
   if (lockParam?.valore === '1') {
     return res.status(409).json({
       error:   'NOMINATIONS_LOCKED',
-      message: 'Hai già inviato il riepilogo nomination per questa asta. Non è possibile aggiungere ulteriori nomination.',
+      message: 'Hai già inviato il riepilogo nomination per questa asta. Non è più possibile aggiungere giocatori al carrello.',
     });
   }
 
   try {
-    let nomination;
-
-    await prisma.$transaction(async (tx) => {
-      // 1. Lock player row with SELECT FOR UPDATE to prevent concurrent nominations
-      const players = await tx.$queryRaw`
-        SELECT id, availability, valore, active FROM giocatori WHERE id = ${gId} FOR UPDATE
-      `;
-      const player = players[0];
-
-      if (!player) {
-        throw Object.assign(new Error('Giocatore non trovato.'), { status: 404, code: 'NOT_FOUND' });
-      }
-      if (!player.active) {
-        throw Object.assign(new Error('PLAYER_NOT_ACTIVE'), { status: 409, code: 'PLAYER_NOT_ACTIVE' });
-      }
-      if (player.availability !== 'available') {
-        throw Object.assign(new Error('PLAYER_ALREADY_NOMINATED'), { status: 409, code: 'PLAYER_ALREADY_NOMINATED' });
-      }
-
-      // 1b. Check lock nomination inviata dentro la tx (SELECT FOR UPDATE — protegge da TOCTOU)
-      const lockRows = await tx.$queryRaw`
-        SELECT valore FROM parametri WHERE chiave = ${lockKey} FOR UPDATE
-      `;
-      if (lockRows[0]?.valore === '1') {
-        throw Object.assign(new Error('NOMINATIONS_LOCKED'), { status: 409, code: 'NOMINATIONS_LOCKED' });
-      }
-
-      // 2. Check player has no active fanta contract (not already owned by a team)
-      const activeContratto = await tx.contratto.findFirst({
-        where: { giocatoreId: gId, valido: true },
-      });
-      if (activeContratto) {
-        throw Object.assign(new Error('PLAYER_ALREADY_CONTRACTED'), { status: 409, code: 'PLAYER_ALREADY_CONTRACTED' });
-      }
-
-      // 2b. Check prelazione: se il giocatore ha una prelazione PENDING attiva,
-      //     solo il presidente titolare può nominarlo.
-      const { getPrelazioneAttiva, esercitaPrelazione } = require('../services/riscatto-rientro.service');
-      const prelazione = await getPrelazioneAttiva(gId, tx);
-      if (prelazione) {
-        if (prelazione.userId !== userId) {
-          throw Object.assign(
-            new Error('PRELAZIONE_ATTIVA'),
-            { status: 409, code: 'PRELAZIONE_ATTIVA', prelazioneScadenza: prelazione.scadenzaAt }
-          );
-        }
-        // Il titolare sta esercitando la prelazione: la marca come ESERCITATA (dentro la tx)
-        await esercitaPrelazione(prelazione.id, tx);
-      }
-
-      // 3. Check user's nomination count for this auction (max, only PENDING)
-      // Se il team ha meno di 15 giocatori, il limite è almeno 3
-      const numGiocatori = await tx.contratto.findMany({
-        where:  { fantaTeamId: fantaTeam.id, valido: true },
-        select: { giocatoreId: true },
-        distinct: ['giocatoreId'],
-      }).then(r => r.length);
-      const effectiveMax = numGiocatori < 15 ? Math.max(maxPerAsta, 3) : maxPerAsta;
-
-      const existingCount = await tx.nomination.count({
-        where: { userId, auctionDate, status: 'PENDING' },
-      });
-      if (existingCount >= effectiveMax) {
-        throw Object.assign(new Error('MAX_NOMINATIONS_REACHED'), { status: 409, code: 'MAX_NOMINATIONS_REACHED' });
-      }
-
-      // 4. Budget check: valore_giocatore must not exceed user's available credits
-      const sf = await tx.situazioneFinanziaria.findFirst({
-        where:   { fantaTeamId: fantaTeam.id },
-        orderBy: { updatedAt: 'desc' },
-      });
-      if (!sf) {
-        throw Object.assign(new Error('Situazione finanziaria non trovata.'), { status: 400, code: 'NO_SF' });
-      }
-      const crediti = Number(sf.crediti);
-      const valore  = player.valore !== null ? Number(player.valore) : 0;
-      if (valore > crediti) {
-        throw Object.assign(new Error('INSUFFICIENT_CREDITS'), { status: 409, code: 'INSUFFICIENT_CREDITS' });
-      }
-
-      // 5. Create nomination record
-      nomination = await tx.nomination.create({
-        data: { giocatoreId: gId, userId, auctionDate, status: 'PENDING' },
-        include: { giocatore: { select: { nome: true, ruolo: true } } },
-      });
-
-      // 6. Set player availability to 'nominated' (irrevocable within this auction)
-      await tx.giocatore.update({
-        where: { id: gId },
-        data:  { availability: 'nominated' },
-      });
-    }, { timeout: 10000 });
-
-    await logAction({
-      azione:    'CREATE',
-      entita:    'nomination',
-      entitaId:  nomination.id,
-      adminId:   userId,
-      dettaglio: {
-        giocatore:     nomination.giocatore.nome,
-        giocatoreId:   gId,
-        fantaTeam:     fantaTeam.nome,
-        fantaTeamId:   fantaTeam.id,
-        auctionDate:   auctionDate,
-      },
+    // 1. Leggi il giocatore
+    const player = await prisma.giocatore.findUnique({
+      where:  { id: gId },
+      select: { id: true, nome: true, ruolo: true, squadra: true, valore: true, availability: true, active: true },
     });
+    if (!player) return res.status(404).json({ error: 'NOT_FOUND', message: 'Giocatore non trovato.' });
+    if (!player.active) {
+      if (await cartSvc.isInCart(userId, auctionKey, gId)) await cartSvc.removeFromCart(userId, auctionKey, gId);
+      return res.status(409).json({ error: 'PLAYER_NOT_ACTIVE', message: 'Questo giocatore non è attivo.' });
+    }
+    if (player.availability !== 'available') {
+      // Già nominato (inviato) da qualcuno: se era rimasto nel carrello lo togliamo subito.
+      if (await cartSvc.isInCart(userId, auctionKey, gId)) await cartSvc.removeFromCart(userId, auctionKey, gId);
+      return res.status(409).json({ error: 'PLAYER_ALREADY_NOMINATED', message: 'Questo giocatore è già stato nominato da un altro presidente.' });
+    }
 
-    return res.status(201).json({ ok: true, nomination });
+    // 2. Nessun contratto attivo (non già di proprietà di un team)
+    const activeContratto = await prisma.contratto.findFirst({ where: { giocatoreId: gId, valido: true }, select: { id: true } });
+    if (activeContratto) {
+      if (await cartSvc.isInCart(userId, auctionKey, gId)) await cartSvc.removeFromCart(userId, auctionKey, gId);
+      return res.status(409).json({ error: 'PLAYER_ALREADY_CONTRACTED', message: 'Questo giocatore è già sotto contratto con un fanta-team e non può essere nominato.' });
+    }
 
+    // 3. Prelazione attiva: se appartiene a un altro presidente non si può nemmeno
+    //    aggiungere al carrello. Il titolare può aggiungerlo; la prelazione verrà
+    //    esercitata al momento dell'invio.
+    const { getPrelazioneAttiva } = require('../services/riscatto-rientro.service');
+    const prelazione = await getPrelazioneAttiva(gId);
+    if (prelazione) {
+      if (prelazione.userId !== userId) {
+        return res.status(409).json({
+          error: 'PRELAZIONE_ATTIVA',
+          message: prelazione.scadenzaAt
+            ? `Questo giocatore è in prelazione esclusiva fino al ${new Date(prelazione.scadenzaAt).toLocaleDateString('it-IT')}. Solo il presidente titolare può nominarlo.`
+            : 'Questo giocatore ha una prelazione esclusiva attiva da un altro presidente.',
+        });
+      }
+    }
+
+    // 4. Limite per asta sul CARRELLO (maxPerAsta; ≥3 se il team ha < 15 giocatori)
+    const numGiocatori = await prisma.contratto.findMany({
+      where:  { fantaTeamId: fantaTeam.id, valido: true },
+      select: { giocatoreId: true },
+      distinct: ['giocatoreId'],
+    }).then(r => r.length);
+    const effectiveMax = numGiocatori < 15 ? Math.max(maxPerAsta, 3) : maxPerAsta;
+
+    const cartIds = await cartSvc.getCartIds(userId, auctionKey);
+    // In condizioni normali le nomination PENDING esistono solo dopo l'invio
+    // (e a quel punto il lock blocca nuovi inserimenti). Sommiamo comunque
+    // eventuali PENDING residue (es. dati di transizione) al conteggio.
+    const pendentiGiaInviate = await prisma.nomination.count({
+      where: { userId, auctionDate, status: 'PENDING' },
+    });
+    if (cartIds.length + pendentiGiaInviate >= effectiveMax) {
+      return res.status(409).json({ error: 'MAX_NOMINATIONS_REACHED', message: `Hai già raggiunto il limite di ${effectiveMax} nomination per questa asta (giocatori nel carrello).` });
+    }
+
+    // 5. Budget check: il valore del giocatore deve rientrare nei crediti disponibili
+    const sf = await prisma.situazioneFinanziaria.findFirst({
+      where:   { fantaTeamId: fantaTeam.id },
+      orderBy: { updatedAt: 'desc' },
+    });
+    if (!sf) return res.status(400).json({ error: 'NO_SF', message: 'Situazione finanziaria non disponibile.' });
+    const crediti = Number(sf.crediti);
+    const valore  = player.valore !== null ? Number(player.valore) : 0;
+    if (valore > crediti) {
+      return res.status(409).json({ error: 'INSUFFICIENT_CREDITS', message: 'Crediti insufficienti per nominare questo giocatore.' });
+    }
+
+    // 6. Aggiungi al carrello privato
+    const resAdd = await cartSvc.addToCart(userId, auctionKey, gId);
+
+    return res.status(201).json({
+      ok:       true,
+      giocatore: { id: player.id, nome: player.nome, ruolo: player.ruolo, squadra: player.squadra, valore: player.valore },
+      already:  !resAdd.added,
+      count:    resAdd.ids.length,
+    });
   } catch (err) {
-    const code   = err.code || err.message;
-    const status = err.status || 500;
-    const MESSAGES = {
-      PLAYER_ALREADY_NOMINATED:   'Questo giocatore è già stato nominato da un altro presidente.',
-      PLAYER_ALREADY_CONTRACTED:  'Questo giocatore è già sotto contratto con un fanta-team e non può essere nominato.',
-      MAX_NOMINATIONS_REACHED:  `Hai già raggiunto il limite di ${maxPerAsta} nomination per questa asta.`,
-      INSUFFICIENT_CREDITS:     'Crediti insufficienti per nominare questo giocatore.',
-      PLAYER_NOT_ACTIVE:        'Questo giocatore non è attivo.',
-      NOT_FOUND:                'Giocatore non trovato.',
-      NO_SF:                    'Situazione finanziaria non disponibile.',
-      PRELAZIONE_ATTIVA:        err.prelazioneScadenza
-        ? `Questo giocatore è in prelazione esclusiva fino al ${new Date(err.prelazioneScadenza).toLocaleDateString('it-IT')}. Solo il presidente titolare può nominarlo.`
-        : 'Questo giocatore ha una prelazione esclusiva attiva da un altro presidente.',
-    };
-    return res.status(status).json({
-      error:   code,
-      message: MESSAGES[code] || err.message,
-    });
+    console.error('[nomination] createNomination (carrello) error:', err.message);
+    return res.status(500).json({ error: 'ERROR', message: 'Errore durante l\'aggiunta al carrello.' });
   }
 }
 
@@ -205,13 +165,34 @@ async function showMieNominations(req, res) {
       offersDeadline = getOffersDeadline(getAuctionDayForOffers(new Date(), astaGiorno, oraChiusura, dateOverride), oraChiusura);
     }
 
-    // Current user's nominations for the next auction (for sidebar) — only PENDING
+    // Working list del presidente per la prossima asta (sidebar):
+    // - durante la finestra, se NON ha ancora inviato → il suo carrello PRIVATO;
+    // - altrimenti → le nomination realmente inviate (PENDING).
     const nextKey = nextMonday.toISOString().split('T')[0];
-    const mieNominations = nominations.filter(n => {
+    const _isMinePend = (n) => {
       const k = (n.auctionDate instanceof Date ? n.auctionDate : new Date(n.auctionDate))
         .toISOString().split('T')[0];
       return k === nextKey && n.userId === req.user.id && n.status === 'PENDING';
-    });
+    };
+    const _toView = (n) => ({ id: n.giocatoreId, giocatore: { nome: n.giocatore.nome, ruolo: n.giocatore.ruolo } });
+    let mieNominations = [];
+    if (req.user.fantaTeam && windowOpen) {
+      const lockKey = `nom_inviata_${req.user.id}_${nextKey}`;
+      const lockRow = await prisma.parametro.findUnique({ where: { chiave: lockKey }, select: { valore: true } }).catch(() => null);
+      if (lockRow?.valore === '1') {
+        mieNominations = nominations.filter(_isMinePend).map(_toView);
+      } else {
+        const cartSvc = require('../services/nomination-cart.service');
+        mieNominations = await cartSvc.getCartDetails(req.user.id, nextKey);
+      }
+    } else {
+      mieNominations = nominations.filter(_isMinePend).map(_toView);
+    }
+
+    // Flag: la lista per questa asta è già stata inviata (nomination reali)
+    const nominationsInviate = req.user.fantaTeam && nextKey
+      ? !!(await prisma.parametro.findUnique({ where: { chiave: `nom_inviata_${req.user.id}_${nextKey}` }, select: { valore: true } }).catch(() => null))?.valore
+      : false;
 
     // Calcola il limite nomination effettivo per l'utente corrente
     // (se ha < 15 giocatori in rosa, può fare fino a 3 nomination)
@@ -490,6 +471,7 @@ async function showMieNominations(req, res) {
       nominationDeadline,
       offersDeadline,
       mieNominations,
+      nominationsInviate,
       maxNominationsPerAsta,
       isOfferOpen,
       nominationsForOffers,
@@ -523,6 +505,7 @@ async function showMieNominations(req, res) {
       astaGiorno:           _cal.astaGiorno,
       oraChiusura:          _cal.oraChiusura,
       mieNominations:       [],
+      nominationsInviate:    false,
       maxNominationsPerAsta: _cal.maxPerAsta,
       isOfferOpen:          false,
       nominationsForOffers: [],
@@ -603,90 +586,211 @@ async function annullaNomination(req, res) {
   }
 }
 
-// ── DELETE /api/nominations/:id  (presidente ritira la propria nomination) ───
-// Permette al presidente di cancellare una propria nomination PENDING durante
-// la finestra di nomination aperta. Ripristina la disponibilità del giocatore.
+// ── DELETE /api/nominations/:giocatoreId  (presidente rimuove dal proprio carrello) ──
+// Toglie un giocatore dal CARRELLO privato (prima dell'invio). Non tocca
+// nomination né availability: finché non si clicca "Invia Nomination" non è
+// stata creata alcuna nomination reale.
 async function ritiraNomination(req, res) {
-  const nomId = parseInt(req.params.id, 10);
-  const userId = req.user.id;
+  const gId = parseInt(req.params.id, 10); // è il giocatoreId (elemento del carrello)
+  const userId    = req.user.id;
+  const fantaTeam = req.user.fantaTeam;
 
-  if (isNaN(nomId)) {
+  if (isNaN(gId)) {
     return res.status(400).json({ error: 'INVALID_INPUT', message: 'ID non valido.' });
   }
+  if (!fantaTeam) {
+    return res.status(403).json({ error: 'NO_TEAM', message: 'Nessun fanta-team associato.' });
+  }
 
-  let nomination = null;
+  const { astaGiorno, dateOverride } = await parametriService.getCalendarioNomination();
+  const auctionDate = getNextAstaDay(new Date(), astaGiorno, dateOverride);
+  const auctionKey  = auctionDate.toISOString().split('T')[0];
+  const lockKey = `nom_inviata_${userId}_${auctionKey}`;
+
   try {
-    await prisma.$transaction(async (tx) => {
-      nomination = await tx.nomination.findUnique({ where: { id: nomId } });
-      if (!nomination) throw Object.assign(new Error('Nomination non trovata.'), { status: 404 });
-      if (nomination.userId !== userId) throw Object.assign(new Error('Non puoi ritirare nomination di altri presidenti.'), { status: 403 });
-      if (nomination.status !== 'PENDING') throw Object.assign(new Error('Nomination non modificabile.'), { status: 409 });
+    // Se la lista è già stata inviata → bloccato
+    const lockParam = await prisma.parametro.findUnique({ where: { chiave: lockKey } }).catch(() => null);
+    if (lockParam?.valore === '1') {
+      return res.status(409).json({
+        error:   'NOMINATIONS_LOCKED',
+        message: 'Hai già inviato la lista definitiva. Non puoi più modificare le nomination per questa asta.',
+      });
+    }
 
-      // Controlla il lock usando l'auctionDate della nomination stessa (non getNextAstaDay,
-      // che cambierebbe dopo il lunedì sera puntando già all'asta successiva).
-      const nomAuctionDate = nomination.auctionDate instanceof Date
-        ? nomination.auctionDate
-        : new Date(nomination.auctionDate);
-      const lockKey = `nom_inviata_${userId}_${nomAuctionDate.toISOString().split('T')[0]}`;
-      const lockRows = await tx.$queryRaw`
-        SELECT valore FROM parametri WHERE chiave = ${lockKey} FOR UPDATE
-      `;
-      if (lockRows[0]?.valore === '1') {
-        throw Object.assign(new Error('Hai già inviato la lista definitiva. Non puoi più modificare le nomination per questa asta.'), { status: 409, code: 'NOMINATIONS_LOCKED' });
-      }
-
-      await tx.nomination.update({ where: { id: nomId }, data: { status: 'CANCELLED' } });
-      await tx.giocatore.update({ where: { id: nomination.giocatoreId }, data: { availability: 'available' } });
-    }, { timeout: 10000 });
-
-    await logAction({
-      azione: 'DELETE', entita: 'nomination', entitaId: nomId,
-      adminId: userId,
-      dettaglio: { motivo: 'ritirata dal presidente', giocatoreId: nomination.giocatoreId, auctionDate: nomination.auctionDate },
-    });
-
-    return res.json({ ok: true });
+    const cartSvc  = require('../services/nomination-cart.service');
+    const resRm    = await cartSvc.removeFromCart(userId, auctionKey, gId);
+    return res.json({ ok: true, removed: resRm.removed, count: resRm.ids.length });
   } catch (err) {
-    return res.status(err.status || 500).json({ error: 'ERROR', message: err.message });
+    return res.status(500).json({ error: 'ERROR', message: err.message });
   }
 }
 
 // ── POST /api/nominations/invia ───────────────────────────────────────────────
-// Il presidente conferma la lista definitiva: invia subito la notifica
-// agli altri presidenti (bypassa il debounce del notifier).
+// Il presidente converte il proprio CARRELLO privato in nomination reali (PENDING),
+// visibili a tutti. Prima di questo click non esiste alcuna nomination: il primo
+// che clicca "Invia Nomination" su un giocatore se lo aggiudica come nominator.
+//
+// Tutto-o-niente: se ANCHE UN SOLO giocatore del carrello non è più disponibile
+// (già nominato da chi ha inviato prima, sotto contratto, in prelazione altrui,
+// budget insufficiente, inattivo), l'invio viene BLOCCATO: non viene creata
+// nessuna nomination, non viene impostato il lock, e i giocatori "occupati"
+// vengono rimossi automaticamente dal carrello con un messaggio. Il presidente
+// può scegliere un rimpiazzo e ricliccare "Invia Nomination".
 async function inviaRiepilogoNominations(req, res) {
-  const userId = req.user.id;
+  const userId    = req.user.id;
   const fantaTeam = req.user.fantaTeam;
   if (!fantaTeam) return res.status(403).json({ error: 'NO_TEAM', message: 'Nessun team associato.' });
 
   const { astaGiorno, dateOverride: _do } = await parametriService.getCalendarioNomination();
   const auctionDate = getNextAstaDay(new Date(), astaGiorno, _do);
+  const auctionKey  = auctionDate.toISOString().split('T')[0];
+  const cartSvc     = require('../services/nomination-cart.service');
 
-  const mieNoms = await prisma.nomination.findMany({
-    where: { userId, auctionDate, status: 'PENDING' },
-    include: { giocatore: { select: { nome: true, ruolo: true } } },
-  });
-
-  if (!mieNoms.length) {
-    return res.status(400).json({ error: 'NO_NOMINATIONS', message: 'Nessuna nomination da inviare.' });
+  const cartIds = await cartSvc.getCartIds(userId, auctionKey);
+  if (!cartIds.length) {
+    return res.status(400).json({ error: 'NO_NOMINATIONS', message: 'Nessuna nomination da inviare: il tuo carrello è vuoto.' });
   }
 
-  // Crea il lock PRIMA di inviare l'email: se due richieste arrivano
-  // simultaneamente, la seconda ottiene un errore P2002 (unique) e non invia.
-  const lockKey = `nom_inviata_${userId}_${auctionDate.toISOString().split('T')[0]}`;
+  const lockKey = `nom_inviata_${userId}_${auctionKey}`;
+  const lockPre = await prisma.parametro.findUnique({ where: { chiave: lockKey } }).catch(() => null);
+  if (lockPre?.valore === '1') {
+    return res.status(409).json({ error: 'ALREADY_SENT', message: 'Riepilogo già inviato per questa asta.' });
+  }
+
+  const MOTIVI = {
+    PLAYER_ALREADY_NOMINATED:  'già nominato da un altro presidente',
+    PLAYER_ALREADY_CONTRACTED: 'già sotto contratto con un fanta-team',
+    PLAYER_NOT_ACTIVE:         'non più attivo',
+    PRELAZIONE_ATTIVA:         'in prelazione esclusiva di un altro presidente',
+    INSUFFICIENT_CREDITS:      'non coperto dai tuoi crediti',
+    NOT_FOUND:                 'non più presente',
+    NO_SF:                     'situazione finanziaria non disponibile',
+  };
+  const { getPrelazioneAttiva, esercitaPrelazione } = require('../services/riscatto-rientro.service');
+
+  let createdNominationIds = [];
   try {
-    await prisma.parametro.create({
-      data: { chiave: lockKey, valore: '1', descrizione: `Nomination inviate utente ${userId} asta ${auctionDate.toISOString().split('T')[0]}` },
-    });
-  } catch (e) {
-    if (e.code === 'P2002') {
+    await prisma.$transaction(async (tx) => {
+      const sorted = [...cartIds].sort((a, b) => a - b);
+      const conflicts = [];
+      const toCreate  = [];
+      const toExercise = [];
+
+      for (const gId of sorted) {
+        // Lock della riga giocatore (SELECT FOR UPDATE) → protegge dal doppio invio
+        const players = await tx.$queryRaw`
+          SELECT id, availability, valore, active FROM giocatori WHERE id = ${gId} FOR UPDATE
+        `;
+        const p = players[0];
+        if (!p) { conflicts.push({ giocatoreId: gId, motivo: 'NOT_FOUND' }); continue; }
+        if (!p.active) { conflicts.push({ giocatoreId: gId, motivo: 'PLAYER_NOT_ACTIVE' }); continue; }
+        if (p.availability !== 'available') { conflicts.push({ giocatoreId: gId, motivo: 'PLAYER_ALREADY_NOMINATED' }); continue; }
+
+        const attivoContratto = await tx.contratto.findFirst({ where: { giocatoreId: gId, valido: true }, select: { id: true } });
+        if (attivoContratto) { conflicts.push({ giocatoreId: gId, motivo: 'PLAYER_ALREADY_CONTRACTED' }); continue; }
+
+        const prelazione = await getPrelazioneAttiva(gId, tx);
+        if (prelazione) {
+          if (prelazione.userId !== userId) { conflicts.push({ giocatoreId: gId, motivo: 'PRELAZIONE_ATTIVA' }); continue; }
+          toExercise.push(prelazione.id); // esercitata solo se l'invio va a buon fine
+        }
+
+        const sf = await tx.situazioneFinanziaria.findFirst({
+          where:   { fantaTeamId: fantaTeam.id },
+          orderBy: { updatedAt: 'desc' },
+          select:  { crediti: true },
+        });
+        if (!sf) { conflicts.push({ giocatoreId: gId, motivo: 'NO_SF' }); continue; }
+        if (Number(p.valore || 0) > Number(sf.crediti)) { conflicts.push({ giocatoreId: gId, motivo: 'INSUFFICIENT_CREDITS' }); continue; }
+
+        toCreate.push(gId);
+      }
+
+      // Blocca TUTTO se c'è anche un solo conflitto (nessuna nomination creata)
+      if (conflicts.length > 0) {
+        throw Object.assign(new Error('CONFLICT'), { code: 'CONFLICT', conflicts });
+      }
+
+      // Lock dentro la tx (protegge da TOCTOU su invii concorrenti)
+      const lockRows = await tx.$queryRaw`
+        SELECT valore FROM parametri WHERE chiave = ${lockKey} FOR UPDATE
+      `;
+      if (lockRows[0]?.valore === '1') {
+        throw Object.assign(new Error('ALREADY_SENT'), { status: 409, code: 'ALREADY_SENT' });
+      }
+
+      for (const gId of toCreate) {
+        const nom = await tx.nomination.create({
+          data: { giocatoreId: gId, userId, auctionDate, status: 'PENDING' },
+          select: { id: true },
+        });
+        createdNominationIds.push(nom.id);
+      }
+      for (const gId of toCreate) {
+        await tx.giocatore.update({ where: { id: gId }, data: { availability: 'nominated' } });
+      }
+      for (const prelId of toExercise) {
+        await esercitaPrelazione(prelId, tx);
+      }
+      // Blocca ulteriori modifiche per questa asta
+      await tx.parametro.create({
+        data: { chiave: lockKey, valore: '1', descrizione: `Nomination inviate utente ${userId} asta ${auctionKey}` },
+      });
+      // Il carrello ora è "sparato": svuotalo
+      await tx.parametro.deleteMany({ where: { chiave: cartSvc.cartKey(userId, auctionKey) } });
+    }, { timeout: 20000 });
+  } catch (err) {
+    if (err.code === 'CONFLICT') {
+      const conflictIds = err.conflicts.map(c => c.giocatoreId);
+      // Rimuove automaticamente dal carrello i giocatori non più disponibili
+      const remaining = cartIds.filter(id => !conflictIds.includes(id));
+      await cartSvc.setCartIds(userId, auctionKey, remaining);
+
+      let names = [];
+      if (conflictIds.length) {
+        const players = await prisma.giocatore.findMany({ where: { id: { in: conflictIds } }, select: { id: true, nome: true } });
+        const byId = new Map(err.conflicts.map(c => [c.giocatoreId, c]));
+        names = players.map(p => `${p.nome} (${MOTIVI[byId.get(p.id)?.motivo] || 'non disponibile'})`);
+      }
+      const message = names.length
+        ? `Alcuni giocatori del tuo carrello non sono più disponibili e sono stati rimossi: ${names.join('; ')}. Puoi nominarne un altro e ricliccare "Invia Nomination".`
+        : 'Alcuni giocatori del tuo carrello non sono più disponibili e sono stati rimossi.';
+
+      return res.status(409).json({
+        ok: false,
+        error: 'CONFLICT',
+        conflicts: err.conflicts.map(c => ({ giocatoreId: c.giocatoreId, motivo: c.motivo, motivoTesto: MOTIVI[c.motivo] || 'non disponibile' })),
+        message,
+      });
+    }
+    if (err.code === 'ALREADY_SENT') {
       return res.status(409).json({ error: 'ALREADY_SENT', message: 'Riepilogo già inviato per questa asta.' });
     }
-    return res.status(500).json({ error: 'ERROR', message: e.message });
+    console.error('[inviaRiepilogoNominations] error:', err.message);
+    return res.status(500).json({ error: 'ERROR', message: err.message });
   }
+
   parametriService.invalidateCache();
 
+  // Audit + notifica (solo a invio completo riuscito)
   try {
+    const created = await prisma.nomination.findMany({
+      where:  { id: { in: createdNominationIds } },
+      include: { giocatore: { select: { nome: true, ruolo: true } } },
+    });
+
+    await logAction({
+      azione: 'CREATE', entita: 'nomination', entitaId: null,
+      adminId: userId,
+      dettaglio: {
+        tipo: 'invio-lista-nomination',
+        fantaTeam:   fantaTeam.nome,
+        fantaTeamId: fantaTeam.id,
+        auctionDate,
+        giocatori: created.map(n => ({ giocatoreId: n.giocatoreId, nome: n.giocatore.nome, ruolo: n.giocatore.ruolo })),
+      },
+    });
+
     const { flushNominationNotif } = require('../services/nomination-notifier.service');
     const nomTag = req.user.nickname || req.user.email.split('@')[0];
     await flushNominationNotif({
@@ -694,11 +798,13 @@ async function inviaRiepilogoNominations(req, res) {
       nominatorTag:    nomTag,
       teamNome:        fantaTeam.nome,
       auctionDate,
-      nominations:     mieNoms.map(n => ({ nome: n.giocatore.nome, ruolo: n.giocatore.ruolo })),
+      nominations:     created.map(n => ({ nome: n.giocatore.nome, ruolo: n.giocatore.ruolo })),
     });
-  } catch { /* non blocca */ }
+  } catch (err) {
+    console.error('[inviaRiepilogoNominations] post-invio error:', err.message);
+  }
 
-  return res.json({ ok: true, count: mieNoms.length });
+  return res.json({ ok: true, count: createdNominationIds.length });
 }
 
 module.exports = { createNomination, showMieNominations, annullaNomination, ritiraNomination, inviaRiepilogoNominations };

@@ -73,10 +73,22 @@ const CATALOG = [
     icon:  '🏷️',
   },
   {
+    key:   'cedibile_scaduto',
+    label: 'Annuncio in vendita scaduto',
+    desc:  'Quando i tuoi annunci "in vendita" vengono rimossi alla scadenza (reset periodico): ti ricorda di ripubblicarli se vuoi ancora vendere',
+    icon:  '⏰',
+  },
+  {
     key:   'svincolo_sostituzione',
     label: 'Sostituzione dopo svincolo',
     desc:  'Quando un tuo giocatore esce dalla Serie A (svincolato) e devi sostituirlo con uno dello stesso reparto per non restare sotto il minimo di rosa',
     icon:  '🔁',
+  },
+  {
+    key:   'modifica_rosa',
+    label: 'Apertura finestra Modifica Rosa',
+    desc:  'Quando si apre il periodo (dopo la giornata di campionato parametrizzata) in cui puoi spostare un giocatore da FuoriRosa/U21 in rosa',
+    icon:  '🌿',
   },
 ];
 

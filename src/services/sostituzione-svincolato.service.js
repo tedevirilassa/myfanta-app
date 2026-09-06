@@ -28,6 +28,13 @@ const ROLE_LABEL = { P: "Portieri", D: "Difensori", C: "Centrocampisti", A: "Att
 // Tipo notifica catalog (deve esistere in notifica-preferenze.service.js)
 const TIPO_NOTIFICA = "svincolo_sostituzione";
 
+// ── Finestra sostituzione obbligatoria (scadenza auto) ──
+const DAY_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_GIORNI_SOSTITUZIONE = 7;
+// Minimo InRosa per ruolo: parametri DB `rosa_min_<ruolo>` (fallback qui sotto)
+const RUOLO_MIN_PARAM   = { P: "rosa_min_portieri", D: "rosa_min_difensori", C: "rosa_min_centrocampisti", A: "rosa_min_attaccanti" };
+const RUOLO_MIN_DEFAULT = { P: 3, D: 8, C: 8, A: 6 };
+
 function _baseUrl() {
   return process.env.FRONTEND_BASE_URL || `http://localhost:${process.env.PORT || 3000}`;
 }
@@ -166,6 +173,7 @@ async function getSostituzioniPending(fantaTeamId) {
   const params = await parametriService.getAll();
   const maxInRosa    = parseInt(params.rosa_max_giocatori || "25", 10);
   const minGiocatori = parseInt(params.rosa_min_giocatori || "25", 10);
+  const giorni       = _giorniScadenza(params);
 
   const inRosaCount = await _contaInRosa(fantaTeamId);
 
@@ -174,7 +182,7 @@ async function getSostituzioniPending(fantaTeamId) {
     include: { giocatore: { select: { id: true, nome: true, ruolo: true, squadra: true } } },
     orderBy: { createdAt: "asc" },
   });
-  if (pending.length === 0) return { sostituzioni: [], inRosa: inRosaCount, minGiocatori, maxInRosa, buco: inRosaCount < minGiocatori };
+  if (pending.length === 0) return { sostituzioni: [], inRosa: inRosaCount, minGiocatori, maxInRosa, buco: inRosaCount < minGiocatori, giorni };
 
   // Candidati: giocatori del team in FuoriRosa/U21 con lo stesso ruolo
   const rosa = await prisma.rosaGiocatore.findMany({
@@ -214,6 +222,9 @@ async function getSostituzioniPending(fantaTeamId) {
 
     const ruoloFull  = (countByRuolo[s.ruolo] || 0) >= ROLE_MAX[s.ruolo];
     const inRosaFull = inRosaCount >= maxInRosa;
+    // Scadenza della finestra: createdAt + giorni (stessa soglia usata dal job)
+    const scadenza      = new Date(s.createdAt.getTime() + giorni * DAY_MS);
+    const giorniRimasti = Math.max(0, Math.ceil((scadenza.getTime() - Date.now()) / DAY_MS));
     return {
       id:           s.id,
       giocatore:    s.giocatore,
@@ -223,10 +234,14 @@ async function getSostituzioniPending(fantaTeamId) {
       slotPieno:    ruoloFull,
       inRosaFull,
       creatoIl:     s.createdAt,
+      scadenza,
+      scadenzaFormattata: _formatData(scadenza),
+      giorni,
+      giorniRimasti,
     };
   });
 
-  return { sostituzioni, inRosa: inRosaCount, minGiocatori, maxInRosa, buco: inRosaCount < minGiocatori };
+  return { sostituzioni, inRosa: inRosaCount, minGiocatori, maxInRosa, buco: inRosaCount < minGiocatori, giorni };
 }
 
 /**
@@ -356,6 +371,238 @@ async function ignoraSostituzione({ fantaTeamId, sostituzioneId, userId }) {
   return { ok: true };
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Scadenza finestra: auto-risoluzione delle sostituzioni PENDING scadute
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Giorni di finestra per la sostituzione (parametro
+ * `sostituzione_svincolato_giorni`, default 7).
+ */
+function _giorniScadenza(params) {
+  const g = parseInt(params?.sostituzione_svincolato_giorni ?? DEFAULT_GIORNI_SOSTITUZIONE, 10);
+  return Number.isFinite(g) && g > 0 ? g : DEFAULT_GIORNI_SOSTITUZIONE;
+}
+
+/**
+ * Minimo InRosa per ruolo (parametri `rosa_min_<ruolo>`, fallback P:3 D:8 C:8 A:6).
+ */
+function _minRuolo(params, ruolo) {
+  const key = RUOLO_MIN_PARAM[ruolo];
+  const val = key ? parseInt(params?.[key] ?? RUOLO_MIN_DEFAULT[ruolo], 10) : RUOLO_MIN_DEFAULT[ruolo];
+  return Number.isFinite(val) ? val : RUOLO_MIN_DEFAULT[ruolo];
+}
+
+/**
+ * Candidati promuovibili (FuoriRosa/U21, stesso reparto, slot InRosa liberi),
+ * ordinati per nome — lo stesso ordine mostrato nella Tile UI. Alla scadenza
+ * della finestra viene promosso automaticamente il PRIMO della lista.
+ */
+async function _candidatiPromuovibili(fantaTeamId, ruolo) {
+  const params = await parametriService.getAll();
+  const maxInRosa = parseInt(params.rosa_max_giocatori || "25", 10);
+
+  const [rosa, rosaInRosa] = await Promise.all([
+    prisma.rosaGiocatore.findMany({
+      where:   { fantaTeamId, categoria: { in: ["FuoriRosa", "U21"] } },
+      include: { giocatore: { select: { id: true, nome: true, ruolo: true } } },
+    }),
+    prisma.rosaGiocatore.findMany({
+      where:   { fantaTeamId, categoria: "InRosa" },
+      select:  { giocatore: { select: { ruolo: true } } },
+    }),
+  ]);
+
+  const countByRuolo = {};
+  for (const r of rosaInRosa) {
+    countByRuolo[r.giocatore.ruolo] = (countByRuolo[r.giocatore.ruolo] || 0) + 1;
+  }
+
+  const ruoloFull  = (countByRuolo[ruolo] || 0) >= ROLE_MAX[ruolo];
+  const inRosaFull = rosaInRosa.length >= maxInRosa;
+  if (ruoloFull || inRosaFull) return [];
+
+  return rosa
+    .filter((r) => r.giocatore.ruolo === ruolo)
+    .map((r) => ({ giocatoreId: r.giocatore.id, nome: r.giocatore.nome, categoria: r.categoria }))
+    .sort((a, b) => a.nome.localeCompare(b.nome));
+}
+
+/** Conta gli InRosa del team per un ruolo. */
+function _contaRuoloInRosa(fantaTeamId, ruolo) {
+  return prisma.rosaGiocatore.count({
+    where: { fantaTeamId, categoria: "InRosa", giocatore: { ruolo } },
+  });
+}
+
+function _nomePresidente(sost) {
+  return sost?.fantaTeam?.user?.nickname || sost?.fantaTeam?.user?.email || "un presidente";
+}
+
+function _formatData(d) {
+  const gg = String(d.getDate()).padStart(2, "0");
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  return `${gg}/${mm}/${d.getFullYear()}`;
+}
+
+/**
+ * Promuove automaticamente il sostituto `candidato` al posto dello svincolato e
+ * risolve la SostituzioneSvincolato (stesso identico effetto di promuoviSostituto).
+ */
+async function _autoPromuovi(sost, candidato) {
+  await prisma.$transaction([
+    prisma.rosaGiocatore.update({
+      where: { fantaTeamId_giocatoreId: { fantaTeamId: sost.fantaTeamId, giocatoreId: candidato.giocatoreId } },
+      data:  { categoria: "InRosa" },
+    }),
+    prisma.sostituzioneSvincolato.update({
+      where: { id: sost.id },
+      data:  { stato: "RESOLVED", sostitutoId: candidato.giocatoreId, resolvedAt: new Date() },
+    }),
+  ]);
+
+  await logAction({
+    azione:   "UPDATE",
+    entita:   "sostituzione_svincolato",
+    entitaId: sost.id,
+    dettaglio: {
+      tipo: "promozione-automatica-sostituto-scadenza",
+      fantaTeamId: sost.fantaTeamId,
+      svincolatoId: sost.giocatoreId,
+      svincolatoNome: sost.giocatore.nome,
+      sostitutoId: candidato.giocatoreId,
+      sostitutoNome: candidato.nome,
+      ruolo: sost.ruolo,
+    },
+    adminId: null,
+  });
+}
+
+/** Risolve senza sostituto: il reparto è tornato al minimo (presidente ha comprato). */
+async function _risolviSenzaSostituto(sost) {
+  await prisma.sostituzioneSvincolato.update({
+    where: { id: sost.id },
+    data:  { stato: "RESOLVED", resolvedAt: new Date() },
+  });
+  await logAction({
+    azione:   "UPDATE",
+    entita:   "sostituzione_svincolato",
+    entitaId: sost.id,
+    dettaglio: {
+      tipo: "risoluzione-scadenza-reparto-ok",
+      fantaTeamId: sost.fantaTeamId,
+      giocatoreId: sost.giocatoreId,
+      giocatoreNome: sost.giocatore.nome,
+      ruolo: sost.ruolo,
+      motivo: "reparto tornato al minimo (acquisto del presidente)",
+    },
+    adminId: null,
+  });
+}
+
+/** Marca la sostituzione come ESCALATED: serve l'assegnazione di un giocatore d'ufficio. */
+async function _escala(sost, inRosaRuolo, minRuolo) {
+  await prisma.sostituzioneSvincolato.update({
+    where: { id: sost.id },
+    data:  { stato: "ESCALATED", resolvedAt: new Date() },
+  });
+  await logAction({
+    azione:   "UPDATE",
+    entita:   "sostituzione_svincolato",
+    entitaId: sost.id,
+    dettaglio: {
+      tipo: "assegnazione-ufficio-svincolato",
+      fantaTeamId: sost.fantaTeamId,
+      giocatoreId: sost.giocatoreId,
+      giocatoreNome: sost.giocatore.nome,
+      ruolo: sost.ruolo,
+      inRosaRuolo,
+      minRuolo,
+    },
+    adminId: null,
+  });
+}
+
+/**
+ * Auto-risoluzione delle SostituzioniSvincolato PENDING scadute (finestra
+ * `sostituzione_svincolato_giorni`, default 7 giorni). Chiamata dal job cron
+ * giornaliero. Per ogni sostituzione scaduta:
+ *
+ *  1. Se esiste almeno un sostituto idoneo (FuoriRosa/U21 stesso reparto, slot
+ *     liberi) → promuove automaticamente il PRIMO e risolve (RESOLVED),
+ *     annunciando su WhatsApp (gruppo acquisto P2P).
+ *  2. Se NON ci sono sostituti idonei:
+ *     - se il reparto è ancora sotto il minimo (il presidente non ha comprato)
+ *       → stato ESCALATED + WhatsApp al GRUPPO DI DEFAULT: va assegnato un
+ *       giocatore d'ufficio al presidente.
+ *     - se il reparto ha di nuovo il minimo (ha comprato) → risolve senza
+ *       sostituto (RESOLVED).
+ */
+async function processaSostituzioniScadute() {
+  const params = await parametriService.getAll();
+  const giorni = _giorniScadenza(params);
+  const soglia = new Date(Date.now() - giorni * DAY_MS);
+
+  const pendenti = await prisma.sostituzioneSvincolato.findMany({
+    where:   { stato: "PENDING", createdAt: { lte: soglia } },
+    include: {
+      giocatore: { select: { id: true, nome: true, ruolo: true } },
+      fantaTeam: { include: { user: { select: { nickname: true, email: true } } } },
+    },
+  });
+  if (pendenti.length === 0) return { processate: 0, promosse: 0, risolte: 0, escalate: 0 };
+
+  const whatsapp = require("./whatsapp.service");
+  const risultato = { processate: 0, promosse: 0, risolte: 0, escalate: 0 };
+
+  for (const sost of pendenti) {
+    try {
+      const candidati = await _candidatiPromuovibili(sost.fantaTeamId, sost.ruolo);
+      if (candidati.length > 0) {
+        // 1) Ci sono sostituti idonei → prendi il primo e promuovi automaticamente
+        const primo = candidati[0];
+        await _autoPromuovi(sost, primo);
+        whatsapp.sendToGroup(
+          `🔁 Sostituzione automatica dopo svincolo!\n` +
+          `Il presidente *${_nomePresidente(sost)}* non ha scelto un sostituto entro i ${giorni} giorni previsti: ` +
+          `*${primo.nome}* (${ROLE_LABEL[sost.ruolo] || sost.ruolo}, era ${primo.categoria === "U21" ? "U21" : "FuoriRosa"}) ` +
+          `è stato promosso in rosa al posto dello svincolato *${sost.giocatore.nome}*.`,
+          "acquisto_p2p"
+        ).catch((err) => console.error("[sostituzione-svincolato] wa auto-promozione error:", err?.message));
+        risultato.promosse++;
+      } else {
+        // 2) Nessun sostituto idoneo → il reparto è sotto il minimo?
+        const inRosaRuolo = await _contaRuoloInRosa(sost.fantaTeamId, sost.ruolo);
+        const minRuolo    = _minRuolo(params, sost.ruolo);
+        if (inRosaRuolo < minRuolo) {
+          // Il presidente non ha comprato in quel reparto → assegnazione d'ufficio
+          await _escala(sost, inRosaRuolo, minRuolo);
+          whatsapp.sendToGroup(
+            `⚠️ Assegnazione d'ufficio necessaria!\n` +
+            `Il presidente *${_nomePresidente(sost)}* non ha sostituito lo svincolato *${sost.giocatore.nome}* ` +
+            `(${ROLE_LABEL[sost.ruolo] || sost.ruolo}) entro i ${giorni} giorni previsti.\n` +
+            `Il reparto ${ROLE_LABEL[sost.ruolo] || sost.ruolo} è sotto il minimo (${inRosaRuolo}/${minRuolo}): ` +
+            `è necessario assegnare un giocatore d'ufficio a questo presidente.`
+          ).catch((err) => console.error("[sostituzione-svincolato] wa assegnazione-ufficio error:", err?.message));
+          risultato.escalate++;
+        } else {
+          // Il reparto è tornato al minimo (ha comprato) → risolvi senza sostituto
+          await _risolviSenzaSostituto(sost);
+          risultato.risolte++;
+        }
+      }
+      risultato.processate++;
+    } catch (err) {
+      console.error(`[sostituzione-svincolato] processaSostituzioniScadute error su sostituzione ${sost.id}:`, err.message);
+    }
+  }
+
+  if (risultato.processate > 0) {
+    console.log(`[sostituzione-svincolato] scadute processate: ${risultato.processate} (promosse: ${risultato.promosse}, risolte: ${risultato.risolte}, da assegnare d'ufficio: ${risultato.escalate})`);
+  }
+  return risultato;
+}
+
 module.exports = {
   ROLE_MAX,
   ROLE_LABEL,
@@ -364,4 +611,5 @@ module.exports = {
   getSostituzioniPending,
   promuoviSostituto,
   ignoraSostituzione,
+  processaSostituzioniScadute,
 };

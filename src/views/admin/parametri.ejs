@@ -308,28 +308,111 @@
     <details id="rosa-mod-periodo" style="margin-top: 24px; border: 1.5px solid var(--gray-200); border-radius: 10px; overflow: hidden;">
       <summary style="cursor:pointer; padding:14px 20px; font-size:1rem; font-weight:800; color:var(--green-dark); display:flex; align-items:center; gap:8px; background:#f8fafc; list-style:none;">
         <span>🔀</span> Periodo Modifica Rose
-        <span style="margin-left:auto; font-size:.75rem; font-weight:600; color:var(--gray-400);">date inizio / fine</span>
+        <span style="margin-left:auto; font-size:.75rem; font-weight:600; color:var(--gray-400);">auto dopo la giornata · default 10ª</span>
       </summary>
       <div style="padding:18px 20px; background:#fff;">
         <p style="font-size:.85rem; color:var(--gray-500); margin-bottom:16px;">
-          Intervallo di date in cui ogni presidente può riordinare la propria rosa (InRosa / Fuori Rosa / U21).
-          Lasciare vuoto per disabilitare la funzionalità.
+          Ogni presidente può riordinare la propria rosa (spostare un giocatore da <strong>Fuori Rosa</strong> o
+          <strong>U21</strong> in rosa). La finestra si apre da sola il giorno <strong>dopo la giornata di campionato
+          scelta</strong> (calendario <em>Campionato</em> caricato nel Botteghino) e resta aperta <strong>7 giorni</strong>
+          (parametrizzabile), poi si chiude. Al termine di ogni finestra parte la notifica su <strong>WhatsApp (gruppo P2P)</strong>
+          e <strong>banner/email</strong> ai presidenti secondo le loro preferenze.
         </p>
-        <form action="/admin/parametri/rosa-mod-date" method="POST" style="display:flex; gap:24px; flex-wrap:wrap; align-items:flex-end;">
-          <div style="display:flex; flex-direction:column; gap:6px;">
-            <label style="font-size:.8rem; font-weight:700; color:var(--gray-600);">Data inizio</label>
-            <input type="date" name="rosa_mod_inizio" value="<%= params.rosa_mod_inizio || '' %>"
-              style="padding:8px 12px; border:1.5px solid var(--gray-200); border-radius:8px; font-size:.9rem;">
+
+        <!-- ── Configurazione automatica ── -->
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:14px; margin-bottom:18px;">
+          <div style="padding:14px 16px; border:1.5px solid var(--gray-200); border-radius:10px; background:#fafdfa;">
+            <div style="font-size:.85rem; font-weight:800; color:var(--green-dark); margin-bottom:4px;">⏱️ Apertura automatica (dopo la giornata)</div>
+            <div style="font-size:.78rem; color:var(--gray-500); margin-bottom:12px;">
+              Il job cron (09:00) rileva quando la giornata scelta è stata giocata, apre la finestra per i giorni indicati
+              e notifica WhatsApp + banner/email.
+            </div>
+            <form action="/admin/parametri/rosa-mod-auto" method="POST" style="margin:0;">
+              <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end; margin-bottom:12px;">
+                <div style="display:flex; flex-direction:column; gap:3px;">
+                  <label style="font-size:.72rem; font-weight:700; text-transform:uppercase; letter-spacing:.4px; color:var(--gray-400);">Giornata</label>
+                  <input type="number" name="rosa_mod_giornata" min="1" max="38" value="<%= params.rosa_mod_giornata || 10 %>"
+                         style="padding:8px 12px; border:1.5px solid var(--gray-200); border-radius:8px; font-size:.9rem; width:90px;">
+                </div>
+                <div style="display:flex; flex-direction:column; gap:3px;">
+                  <label style="font-size:.72rem; font-weight:700; text-transform:uppercase; letter-spacing:.4px; color:var(--gray-400);">Giorni aperti</label>
+                  <input type="number" name="rosa_mod_giorni" min="1" max="30" value="<%= params.rosa_mod_giorni || 7 %>"
+                         style="padding:8px 12px; border:1.5px solid var(--gray-200); border-radius:8px; font-size:.9rem; width:90px;">
+                </div>
+                <label style="display:flex; align-items:center; gap:8px; font-size:.85rem; font-weight:700; cursor:pointer;">
+                  <input type="checkbox" name="rosa_mod_auto" value="1" <%= String(params.rosa_mod_auto ?? '1') === '1' || String(params.rosa_mod_auto ?? '1') === 'true' ? 'checked' : '' %>
+                         style="accent-color:var(--green-mid); width:16px; height:16px;">
+                  Auto attiva
+                </label>
+              </div>
+              <button type="submit" style="padding:8px 18px; background:var(--green-dark); color:#fff; border:none; border-radius:8px; font-weight:700; cursor:pointer; font-size:.85rem;">
+                💾 Salva automatica
+              </button>
+            </form>
+            <div style="margin-top:10px; font-size:.75rem; color:var(--gray-400);">
+              I presidenti che hanno già salvato: <strong><%= rosaModSalvati || 0 %></strong>
+              <span title="Il lock viene azzerato a ogni nuova finestra">(lock per finestra)</span>
+            </div>
           </div>
-          <div style="display:flex; flex-direction:column; gap:6px;">
-            <label style="font-size:.8rem; font-weight:700; color:var(--gray-600);">Data fine</label>
-            <input type="date" name="rosa_mod_fine" value="<%= params.rosa_mod_fine || '' %>"
-              style="padding:8px 12px; border:1.5px solid var(--gray-200); border-radius:8px; font-size:.9rem;">
+
+          <!-- ── Stato corrente ── -->
+          <% var fs = (typeof rosaModFinestra !== 'undefined' && rosaModFinestra) ? rosaModFinestra : null; %>
+          <div style="padding:14px 16px; border:1.5px solid var(--gray-200); border-radius:10px; background:#fafdfa;">
+            <div style="font-size:.85rem; font-weight:800; color:var(--green-dark); margin-bottom:10px;">📊 Stato finestra</div>
+            <% if (!fs) { %>
+              <div style="font-size:.82rem; color:var(--gray-400);">Calcolo non disponibile.</div>
+            <% } else if (fs.mode === 'off') { %>
+              <div style="font-size:.82rem; color:var(--gray-500);">Nessuna finestra configurata: attiva l'auto o imposta date manuali.</div>
+            <% } else if (fs.motivo === 'aperta') { %>
+              <div style="font-size:.9rem; font-weight:800; color:#16a34a; margin-bottom:6px;">✅ APERTA</div>
+              <div style="font-size:.8rem; color:var(--gray-600); line-height:1.5;">
+                <%= fs.mode === 'auto' ? 'Dopo la ' + fs.giornata + 'ª giornata giocata (' + (fs.giornataGiocataFormattata||'—') + ')' : 'Periodo manuale' %>.<br>
+                Scade: <strong><%= fs.scadenzaFormattata %></strong><br>
+                Giorni rimasti: <strong><%= fs.giorniRimasti != null ? fs.giorniRimasti : '—' %></strong>
+              </div>
+            <% } else if (fs.motivo === 'non_ancora') { %>
+              <div style="font-size:.9rem; font-weight:800; color:#2563eb; margin-bottom:6px;">🕐 NON ANCORA APERTA</div>
+              <div style="font-size:.8rem; color:var(--gray-600); line-height:1.5;">
+                <%= fs.mode === 'auto' ? 'Giornata ' + fs.giornata + 'ª di campionato (' + stagione + ') ancora in corso.' : 'Le date manuali non sono ancora raggiunte.' %><br>
+                Prossima apertura: <strong><%= fs.prossimaAperturaFormattata || '—' %></strong><br>
+                Scadenza prevista: <strong><%= fs.scadenzaFormattata %></strong>
+              </div>
+            <% } else if (fs.motivo === 'scaduta') { %>
+              <div style="font-size:.9rem; font-weight:800; color:#dc2626; margin-bottom:6px;">⛔ SCADUTA</div>
+              <div style="font-size:.8rem; color:var(--gray-600);">La finestra è terminata il <strong><%= fs.scadenzaFormattata %></strong>. Nessuna modifica più possibile.</div>
+            <% } else if (fs.motivo === 'no_calendario') { %>
+              <div style="font-size:.9rem; font-weight:800; color:#d97706; margin-bottom:6px;">⚠️ GIORNATA NON TROVATA NEL CALENDARIO</div>
+              <div style="font-size:.8rem; color:var(--gray-600); line-height:1.5;">
+                Nessuna partita della giornata <%= fs.giornata %>ª (competizione <em>Campionato</em>, stagione <%= stagione %>)
+                nel calendario del Botteghino. Carica il CSV del campionato per abilitare l'apertura automatica.
+              </div>
+            <% } %>
           </div>
-          <button type="submit" style="padding:8px 20px; background:var(--green-dark); color:#fff; border:none; border-radius:8px; font-weight:700; cursor:pointer; font-size:.9rem;">
-            💾 Salva date
-          </button>
-        </form>
+        </div>
+
+        <!-- ── Override manuale (date) ── -->
+        <div style="border-top:1px dashed var(--gray-200); padding-top:14px;">
+          <div style="font-size:.83rem; font-weight:800; color:var(--green-dark); margin-bottom:6px;">📅 Override manuale (solo se l'auto è disattivata)</div>
+          <div style="font-size:.78rem; color:var(--gray-500); margin-bottom:12px;">
+            Se l'auto è attiva, queste date vengono ignorate. Se invece <strong>Auto attiva</strong> è spento e imposti queste
+            date, la finestra segue l'intervallo qui sotto.
+          </div>
+          <form action="/admin/parametri/rosa-mod-date" method="POST" style="display:flex; gap:24px; flex-wrap:wrap; align-items:flex-end;">
+            <div style="display:flex; flex-direction:column; gap:6px;">
+              <label style="font-size:.8rem; font-weight:700; color:var(--gray-600);">Data inizio</label>
+              <input type="date" name="rosa_mod_inizio" value="<%= params.rosa_mod_inizio || '' %>"
+                style="padding:8px 12px; border:1.5px solid var(--gray-200); border-radius:8px; font-size:.9rem;">
+            </div>
+            <div style="display:flex; flex-direction:column; gap:6px;">
+              <label style="font-size:.8rem; font-weight:700; color:var(--gray-600);">Data fine</label>
+              <input type="date" name="rosa_mod_fine" value="<%= params.rosa_mod_fine || '' %>"
+                style="padding:8px 12px; border:1.5px solid var(--gray-200); border-radius:8px; font-size:.9rem;">
+            </div>
+            <button type="submit" style="padding:8px 20px; background:var(--green-dark); color:#fff; border:none; border-radius:8px; font-weight:700; cursor:pointer; font-size:.9rem;">
+              💾 Salva date
+            </button>
+          </form>
+        </div>
         <div style="margin-top:12px;">
           <a href="/admin/rose_mod_test" target="_blank"
             style="display:inline-flex; align-items:center; gap:6px; font-size:.85rem; color:var(--green-dark); text-decoration:none; font-weight:600;">

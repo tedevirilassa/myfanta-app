@@ -17,8 +17,11 @@ const DEFAULTS = [
   { chiave: "rosa_min_attaccanti",   valore: "6",  descrizione: "Numero minimo di attaccanti per rosa" },
   { chiave: "rosa_max_fuorirosa",   valore: "5",  descrizione: "Numero massimo di giocatori fuori rosa" },
   { chiave: "rosa_max_under21",     valore: "2",  descrizione: "Numero massimo di giocatori Under 21" },
-  { chiave: "rosa_mod_inizio",      valore: "",   descrizione: "Inizio periodo modifica rose (YYYY-MM-DD)" },
-  { chiave: "rosa_mod_fine",        valore: "",   descrizione: "Fine periodo modifica rose (YYYY-MM-DD)" },
+  { chiave: "rosa_mod_inizio",      valore: "",   descrizione: "Inizio periodo modifica rose (YYYY-MM-DD) — override manuale" },
+  { chiave: "rosa_mod_fine",        valore: "",   descrizione: "Fine periodo modifica rose (YYYY-MM-DD) — override manuale" },
+  { chiave: "rosa_mod_auto",        valore: "1",  descrizione: "Apertura automatica modifica rose dopo la giornata di campionato ('1' attivo / '0' usa le date manuali)" },
+  { chiave: "rosa_mod_giornata",    valore: "10", descrizione: "Giornata di campionato (Campionato) dopo cui si apre la modifica rose (default 10)" },
+  { chiave: "rosa_mod_giorni",      valore: "7",  descrizione: "Giorni di durata della finestra modifica rose (default 7)" },
 
   // ── Prestiti ──
   { chiave: "prestiti_max_in",           valore: "3",    descrizione: "Numero massimo di giocatori ricevuti in prestito" },
@@ -50,6 +53,9 @@ const DEFAULTS = [
   // ── Mercato P2P ──
   { chiave: "mercato_p2p_delta",           valore: "0.40", descrizione: "Variazione massima nelle offerte P2P rispetto al valore di mercato (es. 0.40 = ±40%)" },
   { chiave: "mercato_p2p_scadenza_giorni", valore: "7",    descrizione: "Giorni di validità di un'offerta P2P prima della scadenza automatica" },
+
+  // ── Sostituzione obbligatoria dopo svincolo ──
+  { chiave: "sostituzione_svincolato_giorni", valore: "7", descrizione: "Giorni a disposizione del presidente per sostituire uno svincolato che ha creato un buco in rosa (scadenza sostituzione obbligatoria)" },
 
   // ── Rinnovi / Salary cap ──
   { chiave: "rinnovi_salary_cap_pct", valore: "0.25", descrizione: "Percentuale del valore medio rosa usata come base per il salary cap rinnovi (es. 0.25 = 25%)" },

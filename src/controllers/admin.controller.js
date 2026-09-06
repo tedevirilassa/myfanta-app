@@ -1783,39 +1783,45 @@ async function showAdminDashboard(req, res) {
       where: { user: { isActive: true } },
     });
 
-    // ── Presidenti che hanno salvato la modifica rosa ────────────────────────
-    // Il lock `rosa_mod_salvata_<fantaTeamId>` viene impostato su saveModificaRosa.
-    const rosaModParams = await prisma.parametro.findMany({
-      where: { chiave: { startsWith: 'rosa_mod_salvata_' } },
-      select: { chiave: true, valore: true, updatedAt: true },
-      orderBy: { updatedAt: 'desc' },
-    });
-    const rosaModTeamIds = [...new Set(
-      rosaModParams
-        .filter(p => Number(p.valore) === 1)
-        .map(p => parseInt(p.chiave.replace('rosa_mod_salvata_', ''), 10))
-        .filter(id => !isNaN(id))
-    )];
-    const rosaModTeams = rosaModTeamIds.length
-      ? await prisma.fantaTeam.findMany({
-          where: { id: { in: rosaModTeamIds } },
-          select: { id: true, nome: true, user: { select: { nickname: true, email: true } } },
+    // ── Presidenti che hanno salvato la modifica rosa (finestra corrente) ──
+    // Il lock `rosa_mod_salvata_<fantaTeamId>` vale `signature` della finestra:
+    // conta solo chi ha salvato nella finestra attuale.
+    const winSvcRosa = require("../services/modifica-rosa-window.service");
+    const winRosa    = await winSvcRosa.getFinestra();
+    let rosaModSalvati = [];
+    if (winRosa && winRosa.attiva) {
+      const rosaModParams = await prisma.parametro.findMany({
+        where: { chiave: { startsWith: 'rosa_mod_salvata_' } },
+        select: { chiave: true, valore: true, updatedAt: true },
+        orderBy: { updatedAt: 'desc' },
+      });
+      const rosaModTeamIds = [...new Set(
+        rosaModParams
+          .filter(p => p.valore === winRosa.signature)
+          .map(p => parseInt(p.chiave.replace('rosa_mod_salvata_', ''), 10))
+          .filter(id => !isNaN(id))
+      )];
+      const rosaModTeams = rosaModTeamIds.length
+        ? await prisma.fantaTeam.findMany({
+            where: { id: { in: rosaModTeamIds } },
+            select: { id: true, nome: true, user: { select: { nickname: true, email: true } } },
+          })
+        : [];
+      const teamById = Object.fromEntries(rosaModTeams.map(t => [t.id, t]));
+      rosaModSalvati = rosaModParams
+        .filter(p => p.valore === winRosa.signature)
+        .map(p => {
+          const teamId = parseInt(p.chiave.replace('rosa_mod_salvata_', ''), 10);
+          const team = teamById[teamId];
+          return {
+            teamId,
+            teamNome:   team?.nome || null,
+            presidente: team?.user?.nickname || team?.user?.email || '—',
+            savedAt:    p.updatedAt,
+          };
         })
-      : [];
-    const teamById = Object.fromEntries(rosaModTeams.map(t => [t.id, t]));
-    const rosaModSalvati = rosaModParams
-      .filter(p => Number(p.valore) === 1)
-      .map(p => {
-        const teamId = parseInt(p.chiave.replace('rosa_mod_salvata_', ''), 10);
-        const team = teamById[teamId];
-        return {
-          teamId,
-          teamNome:   team?.nome || null,
-          presidente: team?.user?.nickname || team?.user?.email || '—',
-          savedAt:    p.updatedAt,
-        };
-      })
-      .filter(r => r.teamNome); // solo team esistenti
+        .filter(r => r.teamNome); // solo team esistenti
+    }
 
     res.render('admin/dashboard', {
       currentUser: req.user,
@@ -1952,7 +1958,7 @@ async function refreshWhatsappGroups(req, res) {
   res.redirect('/admin/parametri?warefreshed=' + groups.length);
 }
 
-module.exports = { listUsers, toggleActive, resetPassword, showInvite, inviteUser, showEditProfile, saveEditProfile, showPannello, showAdminDashboard, showManualOld, showCronJobs, saveCronExpr, resetCronExpr, runCronJob, inlineEditUser, showNuovoContratto, saveNuovoContratto, listContrattiRiepilogo, showContrattiGhost, saveEditContratto, annullaContratto, listLog, rollbackLog, changeRole, createGiocatore, updateGiocatore, deleteGiocatore, deleteUser, assignFantaTeam, listSituazioneFinanziaria, assignFantaTeamToSituazione, adjustCrediti, saveUserFields, listParametri, saveParametro, saveSerieATeams, addSerieATeam, removeSerieATeam, initRuoliTM, listRosa, showRosa, saveRosa, syncQuotazioni, showSyncTransfermarkt, checkScrapingOggi, runScrapeTransfermarkt, importTransfermarkt, exportQuotazioniCsv, showPremi, savePremi, showPremiCombinati, showPremiClassifica, savePremiClassifica, showRealignRuoli, applyRealignRuoli, listSvincoliInattivi, approveSvincoliInattivi, startImpersonate, stopImpersonate, showCalendarioAzioni, saveCalendarioDate, saveNominationCalendario, listPrelazioni, decadiPrelazione, creaPropostaRiscatto, saveParametroRoseMod, saveBotteghinoConfig, uploadBotteghinoCalendario, showRoseModTest, saveRoseModCategorie, getWhatsappPage, getWhatsappStatus, getWhatsappGroups, reinitWhatsapp, resetWhatsappSession, sendWhatsappTest, refreshWhatsappGroups, resendWhatsapp, showRegolamentoAdmin, uploadRegolamento };
+module.exports = { listUsers, toggleActive, resetPassword, showInvite, inviteUser, showEditProfile, saveEditProfile, showPannello, showAdminDashboard, showManualOld, showCronJobs, saveCronExpr, resetCronExpr, runCronJob, inlineEditUser, showNuovoContratto, saveNuovoContratto, listContrattiRiepilogo, showContrattiGhost, saveEditContratto, annullaContratto, listLog, rollbackLog, changeRole, createGiocatore, updateGiocatore, deleteGiocatore, deleteUser, assignFantaTeam, listSituazioneFinanziaria, assignFantaTeamToSituazione, adjustCrediti, saveUserFields, listParametri, saveParametro, saveSerieATeams, addSerieATeam, removeSerieATeam, initRuoliTM, listRosa, showRosa, saveRosa, syncQuotazioni, showSyncTransfermarkt, checkScrapingOggi, runScrapeTransfermarkt, importTransfermarkt, exportQuotazioniCsv, showPremi, savePremi, showPremiCombinati, showPremiClassifica, savePremiClassifica, showRealignRuoli, applyRealignRuoli, listSvincoliInattivi, approveSvincoliInattivi, startImpersonate, stopImpersonate, showCalendarioAzioni, saveCalendarioDate, saveNominationCalendario, listPrelazioni, decadiPrelazione, creaPropostaRiscatto, saveParametroRoseMod, saveParametroRosaModAuto, saveBotteghinoConfig, uploadBotteghinoCalendario, showRoseModTest, saveRoseModCategorie, getWhatsappPage, getWhatsappStatus, getWhatsappGroups, reinitWhatsapp, resetWhatsappSession, sendWhatsappTest, refreshWhatsappGroups, resendWhatsapp, showRegolamentoAdmin, uploadRegolamento };
 
 // ── GET /admin/cron-jobs ──────────────────────────────────────────────────────
 function showCronJobs(req, res) {
@@ -4124,6 +4130,17 @@ async function listParametri(req, res) {
   botteghino.competizioni = [...compMap.values()];
   botteghino.numCompetizioni = botteghino.competizioni.length;
 
+  // ── Finestra modifica rosa (auto dopo giornata / manuale) per l'admin ──
+  let rosaModFinestra = null;
+  let rosaModSalvati  = 0;
+  try {
+    const winSvc = require("../services/modifica-rosa-window.service");
+    rosaModFinestra = await winSvc.getFinestra();
+    rosaModSalvati  = await winSvc.countSalvati(rosaModFinestra);
+  } catch (e) {
+    console.warn("[listParametri] finestra modifica rosa non calcolabile:", e.message);
+  }
+
   res.render("admin/parametri", {
     parametri, currentUser: req.user, message, error, allTeams, activeTeams, catalogo: resolvedCatalogo,
     params, stagione, stati,
@@ -4134,6 +4151,8 @@ async function listParametri(req, res) {
     whatsappStatus,
     waGroupsList,
     botteghino,
+    rosaModFinestra,
+    rosaModSalvati,
   });
 }
 
@@ -4690,12 +4709,52 @@ async function savePremi(req, res) {
   res.redirect(`/admin/premi?tab=${tipoKey}&success=` + encodeURIComponent(`${tipo.label} erogati con successo.`));
 }
 
+// ── POST /admin/parametri/rosa-mod-auto ──────────────────────────────────────
+// Configurazione della finestra AUTOMATICA di modifica rose: si apre da sola
+// dopo la giornata di campionato scelta (default 10ª) per `giorni` giorni.
+async function saveParametroRosaModAuto(req, res) {
+  const abilitato = req.body.rosa_mod_auto === "1" ? "1" : "0";
+  const gRaw = parseInt(req.body.rosa_mod_giornata, 10);
+  const dRaw = parseInt(req.body.rosa_mod_giorni,   10);
+  const giornata = Number.isFinite(gRaw) && gRaw > 0 ? String(gRaw) : "10";
+  const giorni   = Number.isFinite(dRaw) && dRaw > 0 ? String(dRaw) : "7";
+
+  const entries = [
+    { chiave: "rosa_mod_auto",      valore: abilitato, descrizione: "Apertura automatica modifica rose dopo la giornata di campionato ('1' attivo / '0' usa le date manuali)" },
+    { chiave: "rosa_mod_giornata",  valore: giornata,  descrizione: "Giornata di campionato (Campionato) dopo cui si apre la modifica rose (default 10)" },
+    { chiave: "rosa_mod_giorni",    valore: giorni,    descrizione: "Giorni di durata della finestra modifica rose (default 7)" },
+  ];
+  for (const e of entries) {
+    await prisma.parametro.upsert({
+      where:  { chiave: e.chiave },
+      update: { valore: e.valore, descrizione: e.descrizione },
+      create: { chiave: e.chiave, valore: e.valore, descrizione: e.descrizione },
+    });
+  }
+  // Nuova configurazione = nuova finestra = azzera i lock dei team
+  await prisma.parametro.deleteMany({ where: { chiave: { startsWith: "rosa_mod_salvata_" } } });
+
+  parametriService.invalidateCache();
+  try {
+    const winSvc = require("../services/modifica-rosa-window.service");
+    winSvc.invalidateCache();
+  } catch (_) {}
+  await logAction({
+    azione: "UPDATE", entita: "parametro", entitaId: null,
+    dettaglio: { rosa_mod_auto: abilitato, rosa_mod_giornata: giornata, rosa_mod_giorni: giorni },
+    adminId: req.user.id,
+  });
+  res.redirect("/admin/parametri?saved=1");
+}
+
 // ── POST /admin/parametri/rosa-mod-date ──────────────────────────────────────
 async function saveParametroRoseMod(req, res) {
   const { rosa_mod_inizio, rosa_mod_fine } = req.body;
   const entries = [
-    { chiave: "rosa_mod_inizio", valore: rosa_mod_inizio || "", descrizione: "Inizio periodo modifica rose (YYYY-MM-DD)" },
-    { chiave: "rosa_mod_fine",   valore: rosa_mod_fine   || "", descrizione: "Fine periodo modifica rose (YYYY-MM-DD)" },
+    { chiave: "rosa_mod_inizio", valore: rosa_mod_inizio || "", descrizione: "Inizio periodo modifica rose (YYYY-MM-DD) — override manuale" },
+    { chiave: "rosa_mod_fine",   valore: rosa_mod_fine   || "", descrizione: "Fine periodo modifica rose (YYYY-MM-DD) — override manuale" },
+    // Salvare date manuali = scegliere esplicitamente la modalità manuale
+    { chiave: "rosa_mod_auto",   valore: "0", descrizione: "Apertura automatica modifica rose dopo la giornata di campionato ('1' attivo / '0' usa le date manuali)" },
   ];
   for (const e of entries) {
     await prisma.parametro.upsert({
@@ -4708,9 +4767,13 @@ async function saveParametroRoseMod(req, res) {
   await prisma.parametro.deleteMany({ where: { chiave: { startsWith: "rosa_mod_salvata_" } } });
 
   parametriService.invalidateCache();
+  try {
+    const winSvc = require("../services/modifica-rosa-window.service");
+    winSvc.invalidateCache();
+  } catch (_) {}
   await logAction({
     azione: "UPDATE", entita: "parametro", entitaId: null,
-    dettaglio: { rosa_mod_inizio, rosa_mod_fine },
+    dettaglio: { rosa_mod_inizio, rosa_mod_fine, rosa_mod_auto: "0" },
     adminId: req.user.id,
   });
   res.redirect("/admin/parametri?saved=1");

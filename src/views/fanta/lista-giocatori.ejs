@@ -746,7 +746,7 @@
     </div>
     <ul class="nom-drawer-list" id="nom-drawer-list">
       <% if (mieNominations.length === 0) { %>
-        <li class="nom-drawer-empty">Nessuna nomination ancora</li>
+        <li class="nom-drawer-empty">Carrello vuoto — scegli i giocatori con 🎯 Nomina</li>
       <% } %>
       <% mieNominations.forEach(function(n) { %>
       <li class="nom-drawer-item" data-nom-id="<%= n.id %>">
@@ -754,7 +754,7 @@
           <span class="nom-drawer-nome"><%= n.giocatore.nome %></span>
           <span class="nom-drawer-ruolo">(<%= n.giocatore.ruolo %>)</span>
         </span>
-        <button class="btn-ritira" title="Rimuovi nomination" data-nom-id="<%= n.id %>">✕</button>
+        <button class="btn-ritira" title="Rimuovi dal carrello" data-nom-id="<%= n.id %>">✕</button>
       </li>
       <% }) %>
     </ul>
@@ -853,10 +853,10 @@
       if (!_drawerList) return;
       var item = _drawerList.querySelector('[data-nom-id="' + nomId + '"]');
       if (item) item.remove();
-      if (_drawerList.children.length === 0) {
+        if (_drawerList.children.length === 0) {
         var li = document.createElement('li');
         li.className = 'nom-drawer-empty';
-        li.textContent = 'Nessuna nomination ancora';
+        li.textContent = 'Carrello vuoto — scegli i giocatori con 🎯 Nomina';
         _drawerList.appendChild(li);
       }
     }
@@ -870,10 +870,35 @@
       }
     }
 
-    // ── Ritira nomination ─────────────────────────────────────────
+    // ── Ritira nomination (rimuove dal CARRELLO privato) ──────────
+    function _nominaBtnFor(gid) {
+      var found = null;
+      document.querySelectorAll('.btn-nomina').forEach(function(b) {
+        if (String(b.dataset.id) === String(gid)) found = b;
+      });
+      return found;
+    }
+
+    // Marca un bottone Nomina come "in carrello" (o lo ripristina)
+    function _setBtnInCart(btn, inCart) {
+      if (!btn) return;
+      if (inCart) {
+        btn.dataset.inCart = '1';
+        btn.disabled = true;
+        btn.textContent = '🗳 Nel carrello';
+        btn.title = 'Giocatore già nel tuo carrello (non è ancora una nomination)';
+      } else {
+        delete btn.dataset.inCart;
+        btn.disabled = false;
+        btn.textContent = '🎯 Nomina';
+        btn.title = '';
+        _refreshNomButtons();
+      }
+    }
+
     function _attachRitiraHandler(btn) {
       btn.addEventListener('click', async function() {
-        var nomId = this.dataset.nomId;
+        var nomId = this.dataset.nomId; // giocatoreId
         this.disabled = true;
         try {
           var resp = await fetch('/api/nominations/' + nomId, { method: 'DELETE' });
@@ -882,8 +907,8 @@
             _drawerRemoveItem(nomId);
             _nomCount = Math.max(0, _nomCount - 1);
             _updateDrawerCounter();
-            _refreshNomButtons();
-            showToast('↩ Nomination rimossa', 'success');
+            _setBtnInCart(_nominaBtnFor(nomId), false);
+            showToast('↩ Rimosso dal carrello (non era ancora una nomination)', 'success');
           } else {
             showToast('❌ ' + (data.message || 'Errore'), 'error');
             this.disabled = false;
@@ -897,6 +922,13 @@
 
     // Attacca handler ai pulsanti ritira pre-esistenti (SSR)
     document.querySelectorAll('.btn-ritira').forEach(function(b) { _attachRitiraHandler(b); });
+
+    // Marca come "nel carrello" i giocatori già presenti all'apertura della pagina
+    if (!_nominationsInviate) {
+      document.querySelectorAll('#nom-drawer-list .nom-drawer-item').forEach(function(li) {
+        _setBtnInCart(_nominaBtnFor(li.dataset.nomId), true);
+      });
+    }
 
     // ── Lock nomination (dopo invio) ─────────────────────────────
     function _lockNominations() {
@@ -915,14 +947,14 @@
     function _refreshNomButtons() {
       var maxReached = _nomCount >= _nomMax;
       document.querySelectorAll('.btn-nomina').forEach(function(b) {
-        if (!b.dataset.nominated) {
+        if (!b.dataset.nominated && !b.dataset.inCart) {
           b.disabled = maxReached;
           if (maxReached) b.title = 'Hai già ' + _nomMax + ' nomination per questa asta';
         }
       });
     }
 
-    // ── Nomination handler ────────────────────────────────────────
+    // ── Nomination handler (aggiunge al CARRELLO privato) ────────
     document.querySelectorAll('.btn-nomina').forEach(function(btn) {
       btn.addEventListener('click', async function () {
         var giocatoreId = this.dataset.id;
@@ -942,22 +974,35 @@
           var data = await resp.json();
 
           if (resp.ok) {
-            showToast('✅ ' + nome + ' aggiunto alle nomination!', 'success');
-            // Update DOM: replace button with badge
-            var td = self.parentElement;
-            td.innerHTML = '<span class="badge badge-nominated">🔒 Nominato</span>';
-            // Update row's data attribute
-            var row = td.closest('tr');
-            if (row) row.dataset.nomination = 'nominated';
-            // Increment count, update drawer, refresh buttons
-            _nomCount++;
-            _drawerAddItem(data.nomination.id, nome, data.nomination.giocatore?.ruolo || '');
-            _updateDrawerCounter();
-            _refreshNomButtons();
+            var g = (data && data.giocatore) || {};
+            if (data.already) {
+              showToast('ℹ️ ' + nome + ' è già nel tuo carrello.', 'error');
+              _setBtnInCart(self, true);
+            } else {
+              showToast('🗳 ' + nome + ' aggiunto al carrello. Non è ancora una nomination: clicca "Invia Nominations" quando sei pronto.', 'success');
+              _setBtnInCart(self, true);
+              _nomCount++;
+              _drawerAddItem(g.id || giocatoreId, g.nome || nome, g.ruolo || '');
+              _updateDrawerCounter();
+              _refreshNomButtons();
+            }
           } else {
-            showToast('❌ ' + (data.message || 'Errore nomination'), 'error');
-            self.disabled    = false;
-            self.textContent = '🎯 Nomina';
+            if (data && (data.error === 'PLAYER_ALREADY_NOMINATED' || data.error === 'PLAYER_ALREADY_CONTRACTED' || data.error === 'PLAYER_NOT_ACTIVE')) {
+              // Non più disponibile: il server ha già rimosso l'eventuale voce dal carrello
+              self.disabled = true;
+              self.textContent = '🔒 Occupato';
+              self.title = data.message || 'Non più disponibile';
+              if (_drawerList && _drawerList.querySelector('[data-nom-id="' + giocatoreId + '"]')) {
+                _drawerRemoveItem(giocatoreId);
+                _nomCount = Math.max(0, _nomCount - 1);
+                _updateDrawerCounter();
+                _refreshNomButtons();
+              }
+            } else {
+              showToast('❌ ' + (data.message || 'Errore nomination'), 'error');
+              self.disabled    = false;
+              self.textContent = '🎯 Nomina';
+            }
           }
         } catch (err) {
           showToast('❌ Errore di rete. Riprova.', 'error');
@@ -967,18 +1012,18 @@
       });
     });
 
-    // ── Invia Nominations ─────────────────────────────────────────
+    // ── Invia Nominations (→ nomination reali, tutto-o-niente) ──
     var _btnInvia = document.getElementById('btn-invia-nominations');
     if (_btnInvia) {
       _btnInvia.addEventListener('click', async function() {
-        if (_nomCount === 0) { showToast('Nessuna nomination da inviare.', 'error'); return; }
+        if (_nomCount === 0) { showToast('Nessuna nomination da inviare: il carrello è vuoto.', 'error'); return; }
         _btnInvia.disabled = true;
         _btnInvia.textContent = '⏳ Invio…';
         try {
           var resp = await fetch('/api/nominations/invia', { method: 'POST' });
           var data = await resp.json();
           if (resp.ok) {
-            showToast('✅ Lista nomination inviata (' + data.count + ' giocatori)!', 'success');
+            showToast('✅ Lista nomination inviata (' + data.count + ' giocatori)! Ora sono visibili a tutti.', 'success');
             _btnInvia.textContent = '✅ Inviato!';
             // Salva in sessionStorage: non rimostrare il drawer per questa asta
             if (_auctionKey) sessionStorage.setItem(_ssKey, '1');
@@ -987,6 +1032,21 @@
             setTimeout(function() {
               if (_drawer) _drawer.classList.add('hidden');
             }, 1200);
+          } else if (data && data.error === 'CONFLICT' && Array.isArray(data.conflicts)) {
+            // Tutto-o-niente: nessun giocatore è stato inviato. Il server ha già
+            // rimosso dal carrello i non più disponibili: aggiorniamo il drawer
+            // così il presidente può scegliere un rimpiazzo e reinviare.
+            data.conflicts.forEach(function(c) {
+              _drawerRemoveItem(c.giocatoreId);
+              _nomCount = Math.max(0, _nomCount - 1);
+              var b = _nominaBtnFor(c.giocatoreId);
+              if (b) { b.disabled = true; b.textContent = '🔒 Occupato'; b.title = 'Non più disponibile (rimosso dal carrello)'; }
+            });
+            _updateDrawerCounter();
+            _refreshNomButtons();
+            showToast('⚠️ ' + (data.message || 'Giocatori non più disponibili'), 'error');
+            _btnInvia.disabled = false;
+            _btnInvia.textContent = '✅ Invia Nominations';
           } else {
             showToast('❌ ' + (data.message || 'Errore'), 'error');
             _btnInvia.disabled = false;

@@ -159,8 +159,16 @@ function playerItem(g) {
         🏆 <%= fantaTeam.nome %>
       </span>
       <% } %>
+      <% var _rmf = (typeof finestra !== 'undefined' && finestra) ? finestra : null; %>
       <span style="margin-left:auto; font-size:.78rem; color:var(--gray-400);">
-        Periodo: <%= rosaModInizio %> → <%= rosaModFine %>
+        <% if (_rmf && _rmf.motivo === 'aperta') { %>
+          Aperta fino al <strong style="color:#166534;"><%= _rmf.scadenzaFormattata %></strong>
+          <%= _rmf.giorniRimasti != null ? '· ' + _rmf.giorniRimasti + ' gg rimasti' : '' %>
+        <% } else if (_rmf && _rmf.scadenzaFormattata && _rmf.scadenzaFormattata !== '—') { %>
+          Scadenza prevista: <%= _rmf.scadenzaFormattata %>
+        <% } else { %>
+          Periodo: <%= rosaModInizio %> → <%= rosaModFine %>
+        <% } %>
       </span>
     </div>
 
