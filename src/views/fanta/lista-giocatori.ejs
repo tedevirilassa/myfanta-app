@@ -790,20 +790,26 @@
     // ── Nomination counter (live) ─────────────────────────────────
     var _nomCount = <%= typeof mieNominations !== 'undefined' ? mieNominations.length : 0 %>;
     var _nomMax   = <%= typeof maxNominationsPerAsta !== 'undefined' ? maxNominationsPerAsta : 2 %>;
-    var _auctionKey = '<%= typeof nextMonday !== "undefined" && nextMonday ? new Date(nextMonday).toISOString().split("T")[0] : "" %>';
-    var _ssKey = 'nom_inviato_' + _auctionKey;
     var _nominationsInviate = <%= (typeof nominationsInviate !== 'undefined' && nominationsInviate) ? 'true' : 'false' %>;
 
     // ── Drawer helpers ────────────────────────────────────────────
     var _drawer    = document.getElementById('nom-drawer');
     var _drawerList = document.getElementById('nom-drawer-list');
 
-    // Blocca nomination se già inviate (lato server o sessione corrente).
-    // Il flag server-side è la fonte di verità: persiste anche in nuove tab/browser.
-    if (_drawer && (_nominationsInviate || (_auctionKey && sessionStorage.getItem(_ssKey) === '1'))) {
+    // Blocca nomination SOLO se inviate davvero (flag server-side = fonte di
+    // verità, persiste anche in nuove tab/browser). Niente sessionStorage:
+    // un valore rimasto da una sessione/tab precedente nascondeva il carrello
+    // anche quando l'invio non era mai avvenuto.
+    if (_drawer && _nominationsInviate) {
       _drawer.classList.add('hidden');
       _lockNominations();
-      if (_nominationsInviate && _auctionKey) sessionStorage.setItem(_ssKey, '1');
+    }
+
+    // Apre il drawer del carrello (usato dal click su "Nel carrello")
+    function _openDrawer() {
+      if (!_drawer) return;
+      _drawerManuallyClosed = false;
+      _drawer.classList.remove('hidden');
     }
 
     // Pulsante × per chiudere manualmente (solo nasconde, non rimuove nomination)
@@ -884,9 +890,9 @@
       if (!btn) return;
       if (inCart) {
         btn.dataset.inCart = '1';
-        btn.disabled = true;
+        btn.disabled = false;
         btn.textContent = '🗳 Nel carrello';
-        btn.title = 'Giocatore già nel tuo carrello (non è ancora una nomination)';
+        btn.title = 'Apri il carrello: puoi rimuovere il giocatore o inviare le nomination';
       } else {
         delete btn.dataset.inCart;
         btn.disabled = false;
@@ -961,6 +967,14 @@
         var nome        = this.dataset.nome;
         var self        = this;
 
+        // Già nel carrello: il click apre il pannello carrello
+        // (per rimuovere il giocatore con ✕ o premere "Invia Nominations")
+        if (this.dataset.inCart) {
+          _openDrawer();
+          showToast('🗳 ' + nome + ' è nel tuo carrello: rimuovilo con ✕ o invia dal pannello.', 'success');
+          return;
+        }
+
         // Show loading state
         self.disabled     = true;
         self.textContent  = '⏳';
@@ -1025,8 +1039,6 @@
           if (resp.ok) {
             showToast('✅ Lista nomination inviata (' + data.count + ' giocatori)! Ora sono visibili a tutti.', 'success');
             _btnInvia.textContent = '✅ Inviato!';
-            // Salva in sessionStorage: non rimostrare il drawer per questa asta
-            if (_auctionKey) sessionStorage.setItem(_ssKey, '1');
             // Blocca modifiche: disabilita Nomina e rimuovi × dal drawer
             _lockNominations();
             setTimeout(function() {
