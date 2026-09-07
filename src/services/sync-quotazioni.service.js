@@ -75,6 +75,18 @@ function toDate(s) {
  *
  * @returns {Set<number>} IDs trovati in questa squadra
  */
+let _idTesseratiCache = null;
+async function _getIdTesserati() {
+  if (!_idTesseratiCache) {
+    const rows = await prisma.contratto.findMany({
+      where:  { valido: true },
+      select: { giocatoreId: true },
+    });
+    _idTesseratiCache = new Set(rows.map(c => c.giocatoreId));
+  }
+  return _idTesseratiCache;
+}
+
 async function _processTeamPlayers({
   teamNome, giocatori, playerByTmId, playerByNome,
   skipUnchanged, adminId, onEvent, stats,
@@ -83,6 +95,8 @@ async function _processTeamPlayers({
   const toUpdate   = [];
   const toCreate   = [];
   const logEntries = [];
+  // Tesserati (contratto valido attivo) → ruolo congelato: 1 sola query per sync
+  const idTesserati = await _getIdTesserati();
 
   for (const g of giocatori) {
     try {
@@ -94,12 +108,16 @@ async function _processTeamPlayers({
         const addTmId = g.transfermarktId && !existing.transfermarktId
           ? { transfermarktId: g.transfermarktId }
           : {};
+        // Ruolo congelato per i TESSERATI: se il giocatore ha un contratto
+        // valido attivo, lo scraping non tocca ruolo/ruoloEsteso (i presidenti
+        // contano su ruoli/slot stabili in stagione). I liberi seguono TM.
+        const ruoloLibero = !idTesserati.has(existing.id);
         const updateData = {
           squadra: g.squadra,
           valore:  g.valore,
           active:  true,
-          ...(g.ruoloEsteso && { ruoloEsteso: g.ruoloEsteso }),
-          ...(g.ruolo       && { ruolo:       g.ruolo }),
+          ...(ruoloLibero && g.ruoloEsteso && { ruoloEsteso: g.ruoloEsteso }),
+          ...(ruoloLibero && g.ruolo       && { ruolo:       g.ruolo }),
           ...(toDate(g.dataNascita) && { dataNascita: toDate(g.dataNascita) }),
           ...(g.eta != null  && { eta:         g.eta }),
           ...addTmId,
@@ -112,10 +130,11 @@ async function _processTeamPlayers({
         const dnTm = g.dataNascita ? String(g.dataNascita).slice(0, 10) : null;
 
         // dataCambiata = criteri reportistica: dati tecnici del giocatore variati
+        // (per i tesserati i ruoli non contano: restano quelli attuali)
         const dataCambiata =
           vDb !== vTm ||
-          (g.ruolo       && existing.ruolo      !== g.ruolo) ||
-          (g.ruoloEsteso && existing.ruoloEsteso !== g.ruoloEsteso) ||
+          (ruoloLibero && g.ruolo       && existing.ruolo      !== g.ruolo) ||
+          (ruoloLibero && g.ruoloEsteso && existing.ruoloEsteso !== g.ruoloEsteso) ||
           (g.eta != null && existing.eta        !== g.eta) ||
           (dnTm          && dnDb               !== dnTm);
 
@@ -137,10 +156,10 @@ async function _processTeamPlayers({
         existing.squadra = g.squadra;
         existing.valore  = g.valore;
         existing.active  = true;
-        if (g.ruolo)           existing.ruolo       = g.ruolo;
-        if (g.ruoloEsteso)     existing.ruoloEsteso = g.ruoloEsteso;
-        if (g.eta != null)     existing.eta         = g.eta;
-        if (dnTm)              existing.dataNascita = toDate(g.dataNascita);
+        if (ruoloLibero && g.ruolo)       existing.ruolo       = g.ruolo;
+        if (ruoloLibero && g.ruoloEsteso) existing.ruoloEsteso = g.ruoloEsteso;
+        if (g.eta != null)                existing.eta         = g.eta;
+        if (dnTm)                         existing.dataNascita = toDate(g.dataNascita);
         if (addTmId.transfermarktId) {
           existing.transfermarktId = g.transfermarktId;
           playerByTmId.set(g.transfermarktId, existing);
@@ -239,6 +258,7 @@ async function _processTeamPlayers({
  */
 async function syncQuotazioni(onEvent = console.log, squadraFiltro = null, adminId = null, opts = {}) {
   const { skipUnchanged = false } = opts;
+  _idTesseratiCache = null; // ricalcola i tesserati (ruoli congelati) a ogni sync
   const useCheckpoint = !squadraFiltro; // checkpoint solo per sync completo
 
   const stats = {
