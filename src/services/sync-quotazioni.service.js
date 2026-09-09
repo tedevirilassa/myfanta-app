@@ -89,12 +89,15 @@ async function _getIdTesserati() {
 
 async function _processTeamPlayers({
   teamNome, giocatori, playerByTmId, playerByNome,
-  skipUnchanged, adminId, onEvent, stats,
+  skipUnchanged, adminId, onEvent, stats, rientratiById,
 }) {
   const idScrapati = new Set();
   const toUpdate   = [];
   const toCreate   = [];
   const logEntries = [];
+  // Giocatori di questa squadra che da inattivi tornano attivi (rientro in Serie A):
+  // vengono registrati SOLO dopo che la scrittura in DB è andata a buon fine.
+  const rientratiTeam = [];
   // Tesserati (contratto valido attivo) → ruolo congelato: 1 sola query per sync
   const idTesserati = await _getIdTesserati();
 
@@ -105,6 +108,11 @@ async function _processTeamPlayers({
       if (!existing) existing = playerByNome.get(normalizeName(g.nome)) || null;
 
       if (existing) {
+        // Rientro in Serie A: era inattivo nel DB e ora è in una rosa di Serie A
+        if (!existing.active) {
+          rientratiTeam.push({ id: existing.id, nome: existing.nome, squadra: g.squadra });
+        }
+
         const addTmId = g.transfermarktId && !existing.transfermarktId
           ? { transfermarktId: g.transfermarktId }
           : {};
@@ -203,6 +211,11 @@ async function _processTeamPlayers({
         createdPlayers.push({ g, id: nuovo.id });
       }
     });
+  }
+
+  // Registra i rientrati (inattivi → attivi) solo a scrittura riuscita
+  for (const r of rientratiTeam) {
+    if (!rientratiById.has(r.id)) rientratiById.set(r.id, r);
   }
 
   // Post-transaction: aggiorna cache e stats per i giocatori creati
@@ -306,6 +319,8 @@ async function syncQuotazioni(onEvent = console.log, squadraFiltro = null, admin
   const allIdScrapati = new Set(); // tutti gli ID trovati in qualsiasi squadra (questo run)
   const squadreOkSet  = new Set(); // squadre elaborate con successo
   const squadreKoList = [];        // {nome, slug} delle squadre fallite
+  // Rientrati: giocatori inattivi ritrovati in Serie A (inattivi → attivi) in questo run
+  const rientratiById = new Map(); // id → { id, nome, squadra }
 
   let teamsProcessed = checkpointSet.size;
   const totalTeams   = lista.length;
@@ -373,7 +388,7 @@ async function syncQuotazioni(onEvent = console.log, squadraFiltro = null, admin
       try {
         const idScrapati = await _processTeamPlayers({
           teamNome: team.nome, giocatori: players, playerByTmId, playerByNome,
-          skipUnchanged, adminId, onEvent, stats,
+          skipUnchanged, adminId, onEvent, stats, rientratiById,
         });
         idScrapati.forEach(id => allIdScrapati.add(id));
         squadreOkSet.add(team.nome);
@@ -421,7 +436,7 @@ async function syncQuotazioni(onEvent = console.log, squadraFiltro = null, admin
         try {
           const idScrapati = await _processTeamPlayers({
             teamNome: team.nome, giocatori: players, playerByTmId, playerByNome,
-            skipUnchanged, adminId, onEvent, stats,
+            skipUnchanged, adminId, onEvent, stats, rientratiById,
           });
           idScrapati.forEach(id => allIdScrapati.add(id));
           squadreOkSet.add(team.nome);
@@ -477,6 +492,9 @@ async function syncQuotazioni(onEvent = console.log, squadraFiltro = null, admin
 
   // G1: Cancella stato live
   await _clearStatus();
+
+  // Espone i rientrati rilevati (il chiamante può scatenare la logica prelazioni)
+  stats.rientrati = Array.from(rientratiById.values());
 
   return stats;
 }

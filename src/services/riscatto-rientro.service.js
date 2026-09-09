@@ -50,11 +50,16 @@ function _getStipendioParam(oggi, params) {
 
 const GIORNI_PRELAZIONE = 7;
 
+// Prelazione al rientro: il contratto INATTIVO (valido=false) deve avere ancora
+// una durata residua di almeno questi mesi per dare diritto di prelazione.
+const MESI_RESIDUI_MIN = 4;
+
 /**
  * Per ogni giocatore nella lista `rientrati`, controlla se esiste un
- * contratto fanta ancora "vivo" (valido=false ma dataFine futura) e, in caso
- * positivo e se c'è una finestra di mercato aperta, crea una Prelazione e una
- * PropostaRiscatto, poi notifica il presidente con link diretto.
+ * contratto fanta INATTIVO (valido=false) con scadenza ancora ad almeno
+ * MESI_RESIDUI_MIN mesi da oggi, purché il giocatore non sia di proprietà di
+ * un altro presidente; se c'è una finestra di mercato aperta crea una
+ * Prelazione e una PropostaRiscatto, poi notifica il presidente con link.
  *
  * @param {Array<{id:number, nome:string, squadra:string}>} rientrati
  */
@@ -69,27 +74,34 @@ async function checkRientriAndNotify(rientrati) {
   const stipendioPct = _getStipendioParam(oggi, params);
 
   const { createNotificaBanner } = require('./notifiche.service');
-  const { sendNotifEmailToMany }  = require('./email.service');
+  const { sendNotifEmail }  = require('./email.service');
 
   for (const g of rientrati) {
-    // Se il giocatore ha già un contratto valido (è in rosa a qualcuno),
-    // significa che il suo rientro non richiede nessuna prelazione:
-    // è già di proprietà del team corrente.
+    // Regola prelazione al rientro in Serie A:
+    //  1. il giocatore è rientrato (è nella lista `rientrati`);
+    //  2. il contratto è INATTIVO (valido=false);
+    //  3. NON esiste un altro contratto in essere con un altro presidente
+    //     (il giocatore non è stato venduto/ad oggi non è di proprietà di
+    //     nessuno): se c'è un contratto valido=true è già tesserato → niente
+    //     prelazione;
+    //  4. la data di scadenza del contratto è successiva ad oggi di almeno
+    //     MESI_RESIDUI_MIN (4 mesi).
     const contrattoAttivo = await prisma.contratto.findFirst({
-      where: { giocatoreId: g.id, valido: true, tipo: 'Acquisto' },
+      where: { giocatoreId: g.id, valido: true },
     });
-    if (contrattoAttivo) continue;
+    if (contrattoAttivo) continue; // già di proprietà (es. venduto ad altro presidente)
 
-    // Cerca contratti con valido=false e dataFine ancora futura.
-    // Esclude i contratti invalidati per cessione (destinazione = nome team)
-    // o per taglio (destinazione = 'Svincolato'): solo i contratti scaduti
-    // naturalmente (destinazione null o 'Scaduto') danno diritto di prelazione.
+    // Cerca i contratti INATTIVI (valido=false) con scadenza ancora
+    // ≥ oggi + MESI_RESIDUI_MIN. NESSUN filtro su `destinazione`: ciò che conta
+    // è solo che il giocatore non sia di un altro presidente (check sopra) e
+    // che il contratto abbia una durata residua sufficiente.
+    const sogliaFine = new Date();
+    sogliaFine.setMonth(sogliaFine.getMonth() + MESI_RESIDUI_MIN);
     const contratti = await prisma.contratto.findMany({
       where: {
         giocatoreId: g.id,
         valido:      false,
-        dataFine:    { gt: new Date() },
-        destinazione: { in: [null, 'Scaduto'] },
+        dataFine:    { gte: sogliaFine },
       },
       include: {
         fantaTeam: {
@@ -187,11 +199,22 @@ async function checkRientriAndNotify(rientrati) {
         </p>
       `;
 
-      // Banner persistente
-      createNotificaBanner(user.id, bannerMsg, '/fanta/proposte-riscatto').catch(() => {});
+      // Banner persistente (atteso: garantisce la creazione; rispetta notifBanner)
+      try {
+        await createNotificaBanner(user.id, bannerMsg, '/fanta/proposte-riscatto');
+      } catch (err) {
+        console.error(`[riscatto-rientro] Banner fallito per ${user.email} su ${g.nome}: ${err.message}`);
+      }
 
-      // Email
-      sendNotifEmailToMany([user.id], subject, html);
+      // Email (attesa: garantisce l'invio; rispetta notifEmail)
+      try {
+        const res = await sendNotifEmail(user.id, subject, html);
+        if (res && res.skipped) {
+          console.log(`[riscatto-rientro] Email saltata (preferenza) per ${user.email}`);
+        }
+      } catch (err) {
+        console.error(`[riscatto-rientro] Email fallita per ${user.email} su ${g.nome}: ${err.message}`);
+      }
 
       console.log(`[riscatto-rientro] Prelazione + PropostaRiscatto create per ${user.email} su ${g.nome} (scade ${scadenzaStr})`);
     }

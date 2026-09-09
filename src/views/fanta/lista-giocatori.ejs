@@ -522,26 +522,37 @@
                 <td>
                   <% if (g.active && g.availability === 'available' && g.contratti.length === 0) { %>
                     <%
+                      // Prelazione attiva: solo il titolare può nominare il giocatore
+                      // (esercitando il diritto); per gli altri il tasto è disabilitato
+                      // fino alla scadenza della prelazione.
+                      const _prel = (typeof prelazioniByGiocatore !== 'undefined' && prelazioniByGiocatore) ? prelazioniByGiocatore[g.id] : null;
+                      const _prelBlocco = !!(_prel && _prel.userId !== currentUser.id);
                       const _nominaDisabled = !windowOpen
                         || (typeof nominationsInviate !== 'undefined' && nominationsInviate)
-                        || (typeof mieNominations !== 'undefined' && mieNominations.length >= maxNominationsPerAsta);
+                        || (typeof mieNominations !== 'undefined' && mieNominations.length >= maxNominationsPerAsta)
+                        || _prelBlocco;
                       const _nominaTitle = !windowOpen
                         ? 'Finestra nomination chiusa'
                         : (typeof nominationsInviate !== 'undefined' && nominationsInviate)
                           ? 'Hai già inviato la lista definitiva per questa asta'
                           : (typeof mieNominations !== 'undefined' && mieNominations.length >= maxNominationsPerAsta)
                             ? `Hai già ${maxNominationsPerAsta} nomination per questa asta`
-                            : 'Nomina questo giocatore per l\'asta';
+                            : _prelBlocco
+                              ? `🔒 In prelazione esclusiva di ${_prel.nickname || 'un altro presidente'} (${_prel.teamNome || ''}) fino al ${_prel.scadenzaStr} — non puoi nominarlo`
+                              : _prel
+                                ? `Hai la prelazione su questo giocatore: nominandolo eserciterai il diritto (fino al ${_prel.scadenzaStr})`
+                                : 'Nomina questo giocatore per l\'asta';
                       const _valore = g.valore !== null ? Number(g.valore) : 0;
                     %>
                     <button
-                      class="btn btn-primary btn-sm btn-nomina"
+                      class="btn btn-primary btn-sm btn-nomina<%= _prelBlocco ? ' btn-prelazione-altrui' : '' %>"
                       data-id="<%= g.id %>"
                       data-nome="<%= g.nome.replace(/'/g, '&#39;').replace(/"/g, '&quot;') %>"
                       data-valore="<%= _valore %>"
+                      <%= _prelBlocco ? 'data-prel-other="1"' : '' %>
                       <%= _nominaDisabled ? 'disabled' : '' %>
                       title="<%= _nominaTitle %>"
-                    >🎯 Nomina</button>
+                    >🎯 <%= _prelBlocco ? 'In prelazione' : 'Nomina' %></button>
                   <% } else if (g.availability === 'nominated') { %>
                     <span class="badge badge-nominated">🔒 Nominato</span>
                   <% } else { %>
@@ -953,6 +964,8 @@
     function _refreshNomButtons() {
       var maxReached = _nomCount >= _nomMax;
       document.querySelectorAll('.btn-nomina').forEach(function(b) {
+        // Prelazione altrui: resta SEMPRE disabilitato (non nominabile da questo utente)
+        if (b.dataset.prelOther) { b.disabled = true; return; }
         if (!b.dataset.nominated && !b.dataset.inCart) {
           b.disabled = maxReached;
           if (maxReached) b.title = 'Hai già ' + _nomMax + ' nomination per questa asta';
