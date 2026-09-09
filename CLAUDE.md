@@ -113,11 +113,30 @@ Tramite script SSH2 in `scripts/`. DB su Render (PostgreSQL Frankfurt).
 
 ### Prelazione / riscatto-rientro
 - `checkRientriAndNotify` in `src/services/riscatto-rientro.service.js` notifica i presidenti
-  con contratti `valido=false, dataFine > now` quando un giocatore torna in Serie A.
-- **Bug corretto (2026-07-26)**: il vecchio proprietario riceveva notifica di prelazione anche se
-  aveva VENDUTO il giocatore (contratto invalidato con `destinazione = nome_team`).
-  Fix: skip se il giocatore ha un contratto `valido=true` da qualsiasi team (è già di proprietà);
-  filtro aggiuntivo su `destinazione IN (null, 'Scaduto')`.
+  quando un giocatore torna in Serie A.
+- **Regola prelazione (aggiornata 2026-09-08)**: la prelazione scatta se valgono TUTTE queste
+  condizioni:
+  1. il giocatore rientra in Serie A (inattivo → attivo, rilevato dallo scraping);
+  2. il contratto è INATTIVO (`valido=false`);
+  3. NON esiste un altro contratto in essere (`valido=true`) con un altro presidente
+     (cioè il giocatore non è stato venduto/ad oggi non è di proprietà di nessuno);
+  4. la scadenza del contratto (`dataFine`) è successiva ad oggi di **almeno 4 mesi**
+     (`MESI_RESIDUI_MIN`, costante nel service; filtro a livello DB `dataFine >= oggi + 4 mesi`).
+  **NON si filtra su `destinazione`**: quel campo non è rilevante per il diritto di prelazione.
+- **Bug validazione Prisma (2026-09-08)**: `destinazione: { in: [null, 'Scaduto'] }` (e anche
+  `OR: [{destinazione: null}, …]`) non sono validi per il client Prisma del progetto → la query
+  lanciava sempre e la prelazione al rientro NON veniva MAI creata (errori ingoiati dai `.catch`).
+  Con la regola sopra il filtro per destinazione è stato rimosso del tutto.
+- **Auto-sync (2026-09-08)**: `checkRientriAndNotify` ora viene chiamato anche dallo scraping
+  automatico. `sync-quotazioni.service.js` accumula i "rientrati" (inattivi→attivi,
+  `!existing.active`) e li espone in `stats.rientrati`; il job `cron-sync-tm.job.js` dopo il sync
+  chiama `checkRientriAndNotify(stats.rientrati)`. Prima il rientro era gestito solo dal sync manuale
+  `importTransfermarkt`. Nota: si rileva solo nel run della transizione inattivo→attivo (i già attivi
+  non vengono ri-rilevati).
+- **Caso reale (2026-09-08)**: Belghali (#712, Torino) è rientrato il 02/09/2026. Il suo contratto
+  #231 (Giulio, BOrdello e PEcorina) era stato svincolato-inattivo il 04/07/2026 (rimborso 7M) ma ha
+  `dataFine` 01/07/2027 (≥ +4 mesi) e nessun altro contratto attivo → PRELAZIONE valida. Create
+  prelazione #4 + proposta #2 PENDING (scadenza 15/09/2026, prezzo riscatto 12 = valTM).
 
 ### Nomi tabelle DB (raw SQL)
 | Modello Prisma        | Tabella reale              |

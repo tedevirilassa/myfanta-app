@@ -152,6 +152,20 @@ async function _run() {
       }
     }
 
+    // Rientro in Serie A → Prelazione/PropostaRiscatto ai presidenti con contratto
+    // ancora "vivo" (stessa logica del sync manuale importTransfermarkt, ora anche
+    // con lo scraping automatico). No-op se fuori finestra di mercato.
+    const rientrati = (stats && stats.rientrati) || [];
+    if (rientrati.length > 0) {
+      log('info', `🔁 Rientrati in Serie A rilevati (${rientrati.length}): ${rientrati.map(r => r.nome).join(', ')}`);
+      try {
+        const { checkRientriAndNotify } = require('../services/riscatto-rientro.service');
+        await checkRientriAndNotify(rientrati);
+      } catch (err) {
+        log('error', `Check rientri/prelazioni fallito: ${err.message}`);
+      }
+    }
+
     if ((stats.squadreKo || 0) > 0)  log('warn',  `Squadre con errori scraping: ${stats.squadreKo}`);
     if ((stats.erroriRiga || 0) > 0) log('warn',  `Errori singoli giocatori: ${stats.erroriRiga}`);
 

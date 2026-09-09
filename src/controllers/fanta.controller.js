@@ -480,8 +480,42 @@ async function showListaGiocatori(req, res) {
       squadre = [...new Set(giocatori.map(g => g.squadra).filter(Boolean))].sort();
     }
 
+    // Prelazioni attive (PENDING non scadute): finché esiste una prelazione il
+    // giocatore NON è nominabile dagli altri presidenti (solo il titolare può
+    // nominarlo, esercitando così il diritto). Esposta alla view per disabilitare
+    // il tasto Nomina di chi non è il titolare.
+    // NB: il modello Prelazione non ha relazioni a FantaTeam/User (solo scalar id),
+    // quindi titolare/team si risolvono con query separate.
+    const prelazioniByGiocatore = {};
+    {
+      const oraAtt = new Date();
+      const prelAttive = await prisma.prelazione.findMany({
+        where: { stato: 'PENDING', scadenzaAt: { gte: oraAtt } },
+        select: { giocatoreId: true, userId: true, fantaTeamId: true, scadenzaAt: true },
+      });
+      const userIds = [...new Set(prelAttive.map((p) => p.userId))];
+      const holderMap = new Map();
+      if (userIds.length > 0) {
+        const holders = await prisma.user.findMany({
+          where: { id: { in: userIds } },
+          select: { id: true, nickname: true, fantaTeam: { select: { nome: true } } },
+        });
+        for (const h of holders) holderMap.set(h.id, h);
+      }
+      for (const p of prelAttive) {
+        const holder = holderMap.get(p.userId);
+        prelazioniByGiocatore[p.giocatoreId] = {
+          userId:      p.userId,
+          nickname:    holder?.nickname || null,
+          teamNome:    holder?.fantaTeam?.nome || null,
+          scadenzaAt:  p.scadenzaAt,
+          scadenzaStr: p.scadenzaAt.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' }),
+        };
+      }
+    }
+
     res.render("fanta/lista-giocatori", {
-      giocatori, ruoliEstesi, squadre,
+      giocatori, ruoliEstesi, squadre, prelazioniByGiocatore,
       currentUser: req.user,
       gSaved:   req.query.gSaved === "1",
       gDeleted: req.query.gDeleted === "1",
@@ -506,6 +540,7 @@ async function showListaGiocatori(req, res) {
       error: err.message,
       dateDisponibili: [], dataFiltro: null, valoriStorici: null,
       nextMonday: null, windowOpen: false, mieNominations: [], maxNominationsPerAsta: 2, nominationsInviate: false, userCrediti: 0,
+      prelazioniByGiocatore: {},
     });
   }
 }
