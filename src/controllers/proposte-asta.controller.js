@@ -199,6 +199,67 @@ async function showProposte(req, res) {
   }
 }
 
+// ── WhatsApp (gruppo di DEFAULT): posizioni di rosa cambiate dopo la conferma ─
+const WA_CAT_LABEL = { InRosa: '✅ In rosa', FuoriRosa: '🚫 Fuori rosa', U21: '👶 U21' };
+
+/**
+ * Dopo la conferma di un acquisto dall'asta annuncia sul gruppo WhatsApp di
+ * default (whatsapp_group_id) i giocatori che hanno CAMBIATO posizione in rosa:
+ * il nuovo acquisto (inserito nella categoria scelta) e, se c'è stato, lo
+ * spostamento di un InRosa dello stesso ruolo in FuoriRosa/U21. Il messaggio
+ * specifica la squadra e chi va in rosa / fuori rosa / U21.
+ * Fire-and-forget: non blocca il redirect e non lancia errori.
+ */
+async function _inviaWaPosizioniRosaAsta({ fantaTeamId, nuovo, spostato }) {
+  const whatsapp = require('../services/whatsapp.service');
+
+  const [team, gNuovo, gSpostato] = await Promise.all([
+    prisma.fantaTeam.findUnique({
+      where:   { id: fantaTeamId },
+      include: { user: { select: { nickname: true, email: true } } },
+    }),
+    prisma.giocatore.findUnique({
+      where:  { id: nuovo.giocatoreId },
+      select: { nome: true, ruolo: true, squadra: true },
+    }),
+    spostato
+      ? prisma.giocatore.findUnique({
+          where:  { id: spostato.giocatoreId },
+          select: { nome: true, ruolo: true, squadra: true },
+        })
+      : Promise.resolve(null),
+  ]);
+  if (!team || !gNuovo) return;
+
+  const teamNome   = team.nome || `Team #${fantaTeamId}`;
+  const presidente = team.user?.nickname || team.user?.email || '';
+
+  // Raggruppa per destinazione i giocatori che hanno cambiato posizione
+  const perCat = { InRosa: [], FuoriRosa: [], U21: [] };
+  if (nuovo.categoria && perCat[nuovo.categoria]) perCat[nuovo.categoria].push(gNuovo);
+  if (spostato && spostato.categoria && perCat[spostato.categoria] && gSpostato) {
+    perCat[spostato.categoria].push(gSpostato);
+  }
+
+  const righe = [];
+  for (const cat of ['InRosa', 'FuoriRosa', 'U21']) {
+    if (!perCat[cat].length) continue;
+    const dettagli = perCat[cat].map((g) => `*${g.nome}* (${g.ruolo})`).join(', ');
+    righe.push(`• ${WA_CAT_LABEL[cat]}: ${dettagli}`);
+  }
+  if (!righe.length) return;
+
+  const msg = [
+    `🛒 *${teamNome}* conferma l'acquisto di *${gNuovo.nome}* (${gNuovo.ruolo}${gNuovo.squadra ? `, ${gNuovo.squadra}` : ''}) dall'asta.`,
+    `🔀 Posizioni di rosa aggiornate${presidente ? ` da *${presidente}*` : ''}:`,
+    ...righe,
+  ].join('\n');
+
+  whatsapp.sendToGroup(msg).catch((err) => {
+    console.error('[proposte-asta] WA posizioni rosa error:', err?.message);
+  });
+}
+
 // ── POST /fanta/proposte-asta/:id/conferma ────────────────────────────────────
 async function confermaProposta(req, res) {
   const id = parseInt(req.params.id, 10);
@@ -383,6 +444,15 @@ async function confermaProposta(req, res) {
         },
       });
     });
+
+    // WhatsApp al gruppo di default: annuncia chi ha cambiato posizione in rosa
+    _inviaWaPosizioniRosaAsta({
+      fantaTeamId,
+      nuovo:   { giocatoreId, categoria },
+      spostato: giocatoreDaSpostare
+        ? { giocatoreId: giocatoreDaSpostare.giocatoreId, categoria: spostamentoU21Id ? 'U21' : 'FuoriRosa' }
+        : null,
+    }).catch((err) => console.error('[proposte-asta] WA posizioni rosa error:', err?.message));
 
     return res.redirect('/fanta/proposte-asta?message=' + encodeURIComponent(
       `${proposta.giocatore.nome} aggiunto alla rosa — ${durata} ann${durata === 1 ? 'o' : 'i'}, posizione: ${categoria}.`

@@ -212,17 +212,22 @@
     <% } %>
 
     <!-- ── Pulsante conferma ── -->
-    <% if (!giaApplicata || risultati.some(r => r.assegnato)) { %>
+    <% if (typeof daApplicare !== 'undefined' ? daApplicare > 0 : risultati.some(r => r.assegnato)) { %>
     <div class="card" style="padding:20px;">
       <p style="margin:0 0 12px;font-size:.9rem;color:var(--gray-500);">
-        Confermando, verranno create <strong><%= risultati.filter(r => r.assegnato).length %></strong> proposte di contratto
-        (SF scalata subito) — i presidenti avranno 7 giorni per scegliere durata e posizione in rosa.
-        Le proposte sono <strong>annullabili</strong> da qui fino a quando il presidente non le accetta.
+        <% if (giaApplicata) { %>
+          Verranno create <strong><%= daApplicare %></strong> proposta<%= daApplicare === 1 ? '' : 'e' %> di contratto per i giocatori ancora senza assegnazione.
+          I giocatori già assegnati non verranno toccati.
+        <% } else { %>
+          Confermando, verranno create <strong><%= daApplicare %></strong> proposte di contratto
+          (SF scalata subito) — i presidenti avranno 7 giorni per scegliere durata e posizione in rosa.
+          Le proposte sono <strong>annullabili</strong> da qui fino a quando il presidente non le accetta.
+        <% } %>
       </p>
       <form method="POST" action="/admin/asta/<%= auctionDateISO %>/assegna"
-            onsubmit="return confirm('Creare <%= risultati.filter(r => r.assegnato).length %> proposte di contratto? La SF dei presidenti verrà aggiornata subito.')">
+            onsubmit="return confirm('Creare <%= daApplicare %> proposte di contratto? La SF dei presidenti verrà aggiornata subito.')">
         <button type="submit" class="btn-apply">
-          ✅ Applica assegnazioni (<%= risultati.filter(r => r.assegnato).length %>)
+          ✅ Applica assegnazioni (<%= daApplicare %>)
         </button>
       </form>
     </div>

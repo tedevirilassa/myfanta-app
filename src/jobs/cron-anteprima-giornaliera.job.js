@@ -6,6 +6,7 @@
 const cron             = require('node-cron');
 const prisma           = require('../lib/prisma');
 const parametriService = require('../services/parametri.service');
+const syncTmCadence    = require('../services/sync-tm-cadence.service');
 const { sendEmailTo }  = require('../services/email.service');
 const fineStagione     = require('../controllers/fine-stagione.controller');
 
@@ -162,12 +163,21 @@ async function _run() {
 
     const sezioni = [];
 
-    // ── 1. Sync TM (ogni 2 giorni alle 03:00: ddDomani dispari del mese) ───
-    if (ddDomani % 2 === 1) {
+    // ── 1. Sync TM (cron ogni giorno alle 03:00: esegue solo se la cadenza scaduta) ───
+    // Cadenza: ogni `sync_tm_giorni_mercato` gg in finestra di mercato (default 1),
+    // ogni `sync_tm_giorni_fuori` gg fuori finestra (default 4).
+    {
       const params = await parametriService.getAll();
       if (params['sync_tm_auto_enabled'] !== 'false' && params['sync_tm_auto_enabled'] !== '0') {
-        const html = await _previewSyncTM();
-        sezioni.push({ titolo: '🔄 Sync Transfermarkt (domani ore 03:00)', ora: '03:00', html });
+        const stato = await syncTmCadence.getStato(domani);
+        if (stato.esegui) {
+          const html = await _previewSyncTM();
+          sezioni.push({
+            titolo: `🔄 Sync Transfermarkt (domani ore 03:00 · ogni ${stato.cadenzaGiorni} gg — ${stato.finestreEtichetta})`,
+            ora: '03:00',
+            html,
+          });
+        }
       }
     }
 

@@ -127,6 +127,8 @@ router.post("/parametri/init-ruoli-tm", ctrl.initRuoliTM);
 router.post("/parametri/nomination-calendario", ctrl.saveNominationCalendario);
 router.post("/parametri/rosa-mod-date", ctrl.saveParametroRoseMod);
 router.post("/parametri/rosa-mod-auto", ctrl.saveParametroRosaModAuto);
+router.post("/parametri/sync-tm-cadenza", ctrl.saveParametroSyncTmCadenza);
+router.post("/parametri/sync-tm-reset-timer", ctrl.resetSyncTmTimer);
 router.post("/parametri/botteghino/config", ctrl.saveBotteghinoConfig);
 router.post("/parametri/botteghino/upload", _upload.single('csv'), ctrl.uploadBotteghinoCalendario);
 router.post("/parametri/:id", ctrl.saveParametro);

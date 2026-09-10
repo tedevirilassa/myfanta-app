@@ -111,6 +111,18 @@ Tramite script SSH2 in `scripts/`. DB su Render (PostgreSQL Frankfurt).
 - Lato UI: `src/views/mercato/invia-offerta.ejs` sezione `sposta-section` con doppia opzione;
   il server risponde `roleFull: true` + `u21Libero` quando serve lo spostamento.
 
+### Cadenza scraping Transfermarkt (feature 2026-09-10)
+- Il job `cron-sync-tm.job.js` gira **ogni giorno alle 03:00** (`0 3 * * *`) ma esegue lo scraping solo
+  se è trascorso l'intervallo configurato: servizio `src/services/sync-tm-cadence.service.js`.
+- Parametri DB: `sync_tm_giorni_mercato` (default **1**, in finestra estivo/invernale),
+  `sync_tm_giorni_fuori` (default **4**, fuori finestra), `sync_tm_last_run` (timer ISO, gestito dal job).
+- In finestra = mercato ESTIVO o INVERNALE aperto (`mercato_estivo_*` / `mercato_invernale_*`, confronto
+  GG-MM). Quando la cadenza non è soddisfatta il job esce **senza** scraping, email e WhatsApp.
+- Esecuzione manuale (“Avvia ora” in `/admin/cron-jobs`) → `runNow(id, { ignoraCadenza: true })`:
+  bypassa il guard e aggiorna il timer. (Non usare `force`: `rosa-mod-alert.job.js` usa già `force`.)
+- Config in **Admin → Parametri → “Cadenza Scraping Quotazioni”**; l'anteprima giornaliera delle 09:00
+  (`cron-anteprima-giornaliera.job.js`) usa lo stesso `getStato(domani)` per mostrare il sync di domani.
+
 ### Prelazione / riscatto-rientro
 - `checkRientriAndNotify` in `src/services/riscatto-rientro.service.js` notifica i presidenti
   quando un giocatore torna in Serie A.

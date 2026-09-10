@@ -695,6 +695,67 @@ async function creaOfferta(req, res) {
 // ═══════════════════════════════════════════════════════════════════════════════
 // HELPER PRIVATO: esegue il trasferimento (usato da rispondiOfferta e finalizzaTransferimento)
 // ═══════════════════════════════════════════════════════════════════════════════
+
+// ── WhatsApp (gruppo di DEFAULT): posizioni di rosa cambiate in un acquisto P2P ─
+const P2P_WA_CAT_LABEL = { InRosa: '✅ In rosa', FuoriRosa: '🚫 Fuori rosa', U21: '👶 U21' };
+
+/**
+ * Solo per trasferimenti P2P IMMEDIATI in cui l'acquirente mette subito il
+ * giocatore InRosa (categoria === "InRosa"). Annuncia sul gruppo WhatsApp di
+ * default (whatsapp_group_id) chi ha cambiato posizione in rosa: il nuovo
+ * acquisto e, se c'è stato, lo spostamento di un InRosa dello stesso ruolo in
+ * FuoriRosa/U21 per fargli posto. Fire-and-forget: non blocca e non lancia errori.
+ */
+async function _inviaWaPosizioniRosaP2P(trattativa) {
+  const whatsapp = require('../services/whatsapp.service');
+
+  const buyerTeam = await prisma.fantaTeam.findUnique({
+    where:   { id: trattativa.fantaTeamMittenteId },
+    include: { user: { select: { nickname: true, email: true } } },
+  });
+  if (!buyerTeam) return;
+
+  const ids = [trattativa.giocatoreId];
+  if (trattativa.spostamentoFuoriRosaId) ids.push(trattativa.spostamentoFuoriRosaId);
+  if (trattativa.spostamentoU21Id)       ids.push(trattativa.spostamentoU21Id);
+
+  const giocatori = await prisma.giocatore.findMany({
+    where:  { id: { in: ids } },
+    select: { id: true, nome: true, ruolo: true, squadra: true },
+  });
+  const mappa = new Map(giocatori.map((g) => [g.id, g]));
+  const nuovo  = mappa.get(trattativa.giocatoreId);
+  if (!nuovo) return;
+
+  const teamNome   = buyerTeam.nome || `Team #${trattativa.fantaTeamMittenteId}`;
+  const presidente = buyerTeam.user?.nickname || buyerTeam.user?.email || '';
+  const venditore  = trattativa.fantaTeamRicevente?.nome || '';
+
+  // Raggruppa per destinazione i giocatori che hanno cambiato posizione
+  const perCat = { InRosa: [], FuoriRosa: [], U21: [] };
+  perCat.InRosa.push(nuovo);
+  if (trattativa.spostamentoFuoriRosaId) { const s = mappa.get(trattativa.spostamentoFuoriRosaId); if (s) perCat.FuoriRosa.push(s); }
+  if (trattativa.spostamentoU21Id)       { const s = mappa.get(trattativa.spostamentoU21Id);       if (s) perCat.U21.push(s); }
+
+  const righe = [];
+  for (const cat of ['InRosa', 'FuoriRosa', 'U21']) {
+    if (!perCat[cat].length) continue;
+    const dettagli = perCat[cat].map((g) => `*${g.nome}* (${g.ruolo})`).join(', ');
+    righe.push(`• ${P2P_WA_CAT_LABEL[cat]}: ${dettagli}`);
+  }
+  if (!righe.length) return;
+
+  const msg = [
+    `🛒 *${teamNome}* acquista *${nuovo.nome}* (${nuovo.ruolo}${nuovo.squadra ? `, ${nuovo.squadra}` : ''}) dal mercato privato${venditore ? ` (da *${venditore}*)` : ''}.`,
+    `🔀 Posizioni di rosa aggiornate${presidente ? ` da *${presidente}*` : ''}:`,
+    ...righe,
+  ].join('\n');
+
+  whatsapp.sendToGroup(msg).catch((err) => {
+    console.error('[mercato] WA posizioni rosa p2p error:', err?.message);
+  });
+}
+
 async function _eseguiTransferimento(trattativa, anniContratto, categoria, userId, params) {
   const id             = trattativa.id;
   const importo        = Number(trattativa.importoOfferta);
@@ -1045,6 +1106,14 @@ async function _eseguiTransferimento(trattativa, anniContratto, categoria, userI
   const _pool  = immediato ? _msgsImmediati : _msgsSchedati;
   const _msgWa = _pool[Math.floor(Math.random() * _pool.length)] + _clausolaSuffix;
   require('../services/whatsapp.service').sendToGroup(_msgWa, 'acquisto_p2p').catch(() => {});
+
+  // WhatsApp al gruppo di default: solo trasferimenti IMMEDIATI con giocatore
+  // messo subito InRosa (con eventuale spostamento di un InRosa in FuoriRosa/U21)
+  if (immediato && categoria === "InRosa") {
+    _inviaWaPosizioniRosaP2P(trattativa).catch((err) => {
+      console.error('[mercato] WA posizioni rosa p2p error:', err?.message);
+    });
+  }
 
   return { contrattoNuovoId: nuovoContratto?.id, differito: !immediato };
 }

@@ -1958,7 +1958,7 @@ async function refreshWhatsappGroups(req, res) {
   res.redirect('/admin/parametri?warefreshed=' + groups.length);
 }
 
-module.exports = { listUsers, toggleActive, resetPassword, showInvite, inviteUser, showEditProfile, saveEditProfile, showPannello, showAdminDashboard, showManualOld, showCronJobs, saveCronExpr, resetCronExpr, runCronJob, inlineEditUser, showNuovoContratto, saveNuovoContratto, listContrattiRiepilogo, showContrattiGhost, saveEditContratto, annullaContratto, listLog, rollbackLog, changeRole, createGiocatore, updateGiocatore, deleteGiocatore, deleteUser, assignFantaTeam, listSituazioneFinanziaria, assignFantaTeamToSituazione, adjustCrediti, saveUserFields, listParametri, saveParametro, saveSerieATeams, addSerieATeam, removeSerieATeam, initRuoliTM, listRosa, showRosa, saveRosa, syncQuotazioni, showSyncTransfermarkt, checkScrapingOggi, runScrapeTransfermarkt, importTransfermarkt, exportQuotazioniCsv, showPremi, savePremi, showPremiCombinati, showPremiClassifica, savePremiClassifica, showRealignRuoli, applyRealignRuoli, listSvincoliInattivi, approveSvincoliInattivi, startImpersonate, stopImpersonate, showCalendarioAzioni, saveCalendarioDate, saveNominationCalendario, listPrelazioni, decadiPrelazione, creaPropostaRiscatto, saveParametroRoseMod, saveParametroRosaModAuto, saveBotteghinoConfig, uploadBotteghinoCalendario, showRoseModTest, saveRoseModCategorie, getWhatsappPage, getWhatsappStatus, getWhatsappGroups, reinitWhatsapp, resetWhatsappSession, sendWhatsappTest, refreshWhatsappGroups, resendWhatsapp, showRegolamentoAdmin, uploadRegolamento };
+module.exports = { listUsers, toggleActive, resetPassword, showInvite, inviteUser, showEditProfile, saveEditProfile, showPannello, showAdminDashboard, showManualOld, showCronJobs, saveCronExpr, resetCronExpr, runCronJob, inlineEditUser, showNuovoContratto, saveNuovoContratto, listContrattiRiepilogo, showContrattiGhost, saveEditContratto, annullaContratto, listLog, rollbackLog, changeRole, createGiocatore, updateGiocatore, deleteGiocatore, deleteUser, assignFantaTeam, listSituazioneFinanziaria, assignFantaTeamToSituazione, adjustCrediti, saveUserFields, listParametri, saveParametro, saveSerieATeams, addSerieATeam, removeSerieATeam, initRuoliTM, listRosa, showRosa, saveRosa, syncQuotazioni, showSyncTransfermarkt, checkScrapingOggi, runScrapeTransfermarkt, importTransfermarkt, exportQuotazioniCsv, showPremi, savePremi, showPremiCombinati, showPremiClassifica, savePremiClassifica, showRealignRuoli, applyRealignRuoli, listSvincoliInattivi, approveSvincoliInattivi, startImpersonate, stopImpersonate, showCalendarioAzioni, saveCalendarioDate, saveNominationCalendario, listPrelazioni, decadiPrelazione, creaPropostaRiscatto, saveParametroRoseMod, saveParametroRosaModAuto, saveParametroSyncTmCadenza, resetSyncTmTimer, saveBotteghinoConfig, uploadBotteghinoCalendario, showRoseModTest, saveRoseModCategorie, getWhatsappPage, getWhatsappStatus, getWhatsappGroups, reinitWhatsapp, resetWhatsappSession, sendWhatsappTest, refreshWhatsappGroups, resendWhatsapp, showRegolamentoAdmin, uploadRegolamento };
 
 // ── GET /admin/cron-jobs ──────────────────────────────────────────────────────
 function showCronJobs(req, res) {
@@ -2030,7 +2030,9 @@ async function runCronJob(req, res) {
       result = await step2b.runAuto({ source: 'http-manual', adminId: req.user.id });
     } else {
       const cronManager = require('../lib/cron-manager');
-      result = await cronManager.runNow(id, { adminId: req.user.id });
+      // `ignoraCadenza`: l'esecuzione manuale del sync quotazioni bypassa il guard
+      // di cadenza (in finestra 1 gg / fuori finestra 4 gg). Altri job lo ignorano.
+      result = await cronManager.runNow(id, { adminId: req.user.id, ignoraCadenza: true });
     }
 
     await logAction({
@@ -4141,6 +4143,15 @@ async function listParametri(req, res) {
     console.warn("[listParametri] finestra modifica rosa non calcolabile:", e.message);
   }
 
+  // ── Cadenza scraping Transfermarkt (in finestra di mercato / fuori finestra) ──
+  let syncTmStato = null;
+  try {
+    const cadenceSvc = require("../services/sync-tm-cadence.service");
+    syncTmStato = await cadenceSvc.getStato();
+  } catch (e) {
+    console.warn("[listParametri] cadenza sync TM non calcolabile:", e.message);
+  }
+
   res.render("admin/parametri", {
     parametri, currentUser: req.user, message, error, allTeams, activeTeams, catalogo: resolvedCatalogo,
     params, stagione, stati,
@@ -4153,6 +4164,7 @@ async function listParametri(req, res) {
     botteghino,
     rosaModFinestra,
     rosaModSalvati,
+    syncTmStato,
   });
 }
 
@@ -4707,6 +4719,57 @@ async function savePremi(req, res) {
   } catch (e) { console.error('[snapshot] Errore premi:', e.message); }
 
   res.redirect(`/admin/premi?tab=${tipoKey}&success=` + encodeURIComponent(`${tipo.label} erogati con successo.`));
+}
+
+// ── POST /admin/parametri/sync-tm-cadenza ────────────────────────────────────
+// Cadenza dello scraping Transfermarkt automatico:
+//   - in finestra di mercato (estivo/invernale aperti) → ogni N giorni (default 1);
+//   - fuori finestra → ogni M giorni (default 4).
+// Il cron del job gira ogni giorno alle 03:00 e usa questi intervalli come guard.
+async function saveParametroSyncTmCadenza(req, res) {
+  const gMercato = parseInt(req.body.sync_tm_giorni_mercato, 10);
+  const gFuori   = parseInt(req.body.sync_tm_giorni_fuori,   10);
+  const giorniMercato = Number.isFinite(gMercato) && gMercato > 0 ? String(gMercato) : "1";
+  const giorniFuori   = Number.isFinite(gFuori)   && gFuori   > 0 ? String(gFuori)   : "4";
+  const abilitato     = req.body.sync_tm_auto_enabled === "1" ? "true" : "false";
+
+  const entries = [
+    { chiave: "sync_tm_giorni_mercato", valore: giorniMercato,
+      descrizione: "Giorni tra due sync Transfermarkt automatici quando è aperta la finestra di mercato (default 1)" },
+    { chiave: "sync_tm_giorni_fuori", valore: giorniFuori,
+      descrizione: "Giorni tra due sync Transfermarkt automatici fuori dalla finestra di mercato (default 4)" },
+    { chiave: "sync_tm_auto_enabled", valore: abilitato,
+      descrizione: "Abilita sync Transfermarkt automatico (cron giornaliero 03:00, cadenza da sync_tm_giorni_*) — 'false' o '0' per disabilitare" },
+  ];
+  for (const e of entries) {
+    await prisma.parametro.upsert({
+      where:  { chiave: e.chiave },
+      update: { valore: e.valore, descrizione: e.descrizione },
+      create: { chiave: e.chiave, valore: e.valore, descrizione: e.descrizione },
+    });
+  }
+
+  parametriService.invalidateCache();
+  await logAction({
+    azione: "UPDATE", entita: "parametro", entitaId: null,
+    dettaglio: { sync_tm_giorni_mercato: giorniMercato, sync_tm_giorni_fuori: giorniFuori, sync_tm_auto_enabled: abilitato },
+    adminId: req.user.id,
+  });
+  res.redirect("/admin/parametri?saved=1");
+}
+
+// ── POST /admin/parametri/sync-tm-reset-timer ────────────────────────────────
+// Azzera il timer di cadenza: il prossimo giro schedulato (03:00) esegue subito.
+async function resetSyncTmTimer(req, res) {
+  const cadenceSvc = require("../services/sync-tm-cadence.service");
+  await cadenceSvc.resetTimer();
+  parametriService.invalidateCache();
+  await logAction({
+    azione: "DELETE", entita: "parametro", entitaId: null,
+    dettaglio: { chiave: cadenceSvc.P_LAST_RUN, azione: "reset timer cadenza sync TM" },
+    adminId: req.user.id,
+  });
+  res.redirect("/admin/parametri?saved=1");
 }
 
 // ── POST /admin/parametri/rosa-mod-auto ──────────────────────────────────────
