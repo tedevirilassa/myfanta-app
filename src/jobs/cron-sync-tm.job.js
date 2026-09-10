@@ -1,5 +1,12 @@
 // src/jobs/cron-sync-tm.job.js
-// Ogni 2 giorni alle 03:00 (Europe/Rome): sync Transfermarkt automatico.
+// Ogni giorno alle 03:00 (Europe/Rome): sync Transfermarkt automatico, ma eseguito
+// solo quando la CADENZA configurata lo richiede (vedi sync-tm-cadence.service.js):
+//   - dentro la finestra di mercato (estivo o invernale) → ogni `sync_tm_giorni_mercato`
+//     giorni (default 1 = ogni giorno);
+//   - fuori finestra → ogni `sync_tm_giorni_fuori` giorni (default 4).
+// Quando la cadenza non è soddisfatta il job esce subito: nessuno scraping, nessuna
+// email di riepilogo e nessun WhatsApp. Esecuzione manuale ("Avvia ora" da
+// /admin/cron-jobs) → `force: true` bypassa il guard.
 // Scrive nel DB SOLO se ci sono variazioni reali (prezzo, squadra, ruolo, nuovi, inattivi).
 // Al termine: riallinea i ruoli dei giocatori LIBERI (senza contratto valido attivo).
 // Invia sempre un riepilogo via email a REPORT_EMAIL con tutti gli eventi/errori occorsi.
@@ -8,6 +15,7 @@
 const cron             = require('node-cron');
 const prisma           = require('../lib/prisma');
 const parametriService = require('../services/parametri.service');
+const syncTmCadence    = require('../services/sync-tm-cadence.service');
 const { syncQuotazioni }       = require('../services/sync-quotazioni.service');
 const { createNotificaBanner } = require('../services/notifiche.service');
 const { sendEmailTo }          = require('../services/email.service');
@@ -98,7 +106,8 @@ async function _riallineaRuoliLiberi(logLines) {
 }
 
 // ── Job principale ────────────────────────────────────────────────────────────
-async function _run() {
+// opts.ignoraCadenza = true (esecuzione manuale admin) → ignora il guard di cadenza.
+async function _run(opts = {}) {
   const startedAt  = Date.now();
   const logLines   = []; // { level: 'info'|'warn'|'error'|'success', msg: string }
   let   stats      = null;
@@ -115,6 +124,20 @@ async function _run() {
     if (params[PARAM_ENABLED] === 'false' || params[PARAM_ENABLED] === '0') {
       console.log('[sync-tm-auto] Disabilitato via parametro — skip');
       return; // nessuna email se job disabilitato
+    }
+
+    // ── Guard cadenza ────────────────────────────────────────────────────────
+    // Il cron gira ogni giorno, ma lo scraping parte solo se è trascorso
+    // l'intervallo configurato (in finestra di mercato / fuori finestra).
+    if (!(opts && opts.ignoraCadenza)) {
+      const stato = await syncTmCadence.getStato();
+      if (!stato.esegui) {
+        console.log(`[sync-tm-auto] Skip per cadenza — ${syncTmCadence.motivoSkip(stato)}`);
+        return; // nessuno scraping, nessuna email, nessun WhatsApp
+      }
+      console.log(`[sync-tm-auto] Cadenza OK (${stato.finestreEtichetta} · ogni ${stato.cadenzaGiorni} gg) — avvio`);
+    } else {
+      console.log('[sync-tm-auto] Esecuzione forzata (manuale) — guard cadenza ignorato');
     }
 
     log('info', 'Avvio sync Transfermarkt automatico…');
@@ -175,6 +198,17 @@ async function _run() {
     logLines.push({ level: 'error', msg: `Errore fatale: ${err.message}` });
   }
 
+  // ── Timer cadenza ─────────────────────────────────────────────────────────
+  // Solo un run NON fatale aggiorna l'ultimo sync: se lo scraping è fallito il job
+  // riprova al prossimo giro (ogni giorno alle 03:00).
+  if (!fatalError) {
+    try {
+      await syncTmCadence.segnaEseguito();
+    } catch (err) {
+      logLines.push({ level: 'warn', msg: `Aggiornamento timer cadenza fallito: ${err.message}` });
+    }
+  }
+
   // ── Email di riepilogo ────────────────────────────────────────────────────
   try {
     const hasErrors = fatalError || (stats?.squadreKo || 0) > 0 || (stats?.erroriRiga || 0) > 0;
@@ -214,8 +248,16 @@ async function _run() {
 
 function scheduleSyncTM() {
   const cronManager = require('../lib/cron-manager');
-  cronManager.schedule('sync-tm', '0 3 */2 * *', 'Sync Transfermarkt', 'Aggiornamento quotazioni e ruoli ogni 2 giorni alle 03:00', _run);
-  console.log('[sync-tm-auto] Job registrato (ogni 2 giorni alle 03:00, Europe/Rome)');
+  // Il cron gira OGNI giorno: la cadenza effettiva (1 gg in finestra di mercato,
+  // 4 gg fuori) è applicata dal guard interno al job → vedi /admin/parametri.
+  cronManager.schedule(
+    'sync-tm',
+    '0 3 * * *',
+    'Sync Transfermarkt',
+    'Ogni giorno alle 03:00: esegue ogni N giorni secondo la cadenza configurata (default 1 in finestra di mercato · 4 fuori finestra)',
+    _run,
+  );
+  console.log('[sync-tm-auto] Job registrato (check giornaliero alle 03:00, Europe/Rome — cadenza da parametri)');
 }
 
 module.exports = { scheduleSyncTM };

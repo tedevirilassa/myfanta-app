@@ -422,6 +422,119 @@
       </div>
     </details>
 
+    <!-- ══ CADENZA SCRAPING TRANSFERMARKT ═══════════════════════════════════ -->
+    <%
+      var s = (typeof syncTmStato !== 'undefined' && syncTmStato) ? syncTmStato : null;
+      var _tmMercato = Number(params.sync_tm_giorni_mercato) > 0 ? Number(params.sync_tm_giorni_mercato) : 1;
+      var _tmFuori   = Number(params.sync_tm_giorni_fuori)   > 0 ? Number(params.sync_tm_giorni_fuori)   : 4;
+      var _tmEnabled = !['false', '0'].includes(String(params.sync_tm_auto_enabled != null ? params.sync_tm_auto_enabled : 'true').toLowerCase());
+    %>
+    <details id="sync-tm-cadenza" style="margin-top: 24px; border: 1.5px solid var(--gray-200); border-radius: 10px; overflow: hidden;">
+      <summary style="cursor:pointer; padding:14px 20px; font-size:1rem; font-weight:800; color:var(--green-dark); display:flex; align-items:center; gap:8px; background:#f8fafc; list-style:none;">
+        <span>📈</span> Cadenza Scraping Quotazioni
+        <span style="margin-left:auto; font-size:.75rem; font-weight:600; color:var(--gray-400);">
+          in finestra ogni <%= _tmMercato %> gg · fuori finestra ogni <%= _tmFuori %> gg
+          <%= _tmEnabled ? '' : ' · ⛔ disabilitato' %>
+        </span>
+      </summary>
+      <div style="padding:18px 20px; background:#fff;">
+        <p style="font-size:.85rem; color:var(--gray-500); margin-bottom:16px;">
+          Lo scraping Transfermarkt gira con un <strong>check giornaliero alle 03:00</strong>
+          (espressione modificabile in <a href="/admin/cron-jobs" style="color:var(--green-dark);">Admin → Cron Jobs</a>),
+          ma esegue davvero solo quando è trascorso l'intervallo configurato qui:
+          <strong>dentro</strong> la finestra di mercato (estivo o invernale) ogni
+          <strong><%= _tmMercato %></strong> giorni, <strong>fuori</strong> finestra ogni
+          <strong><%= _tmFuori %></strong> giorni. Negli intervalli non soddisfatti il job esce senza
+          scraping, senza email di riepilogo e senza WhatsApp.
+        </p>
+
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:14px; margin-bottom:18px;">
+          <!-- ── Configurazione ── -->
+          <div style="padding:14px 16px; border:1.5px solid var(--gray-200); border-radius:10px; background:#fafdfa;">
+            <div style="font-size:.85rem; font-weight:800; color:var(--green-dark); margin-bottom:4px;">⏱️ Intervalli tra due sync</div>
+            <div style="font-size:.78rem; color:var(--gray-500); margin-bottom:12px;">
+              Giorni minimi tra due esecuzioni consecutive. Fuori finestra le quotazioni cambiano poco:
+              il default è <strong>4 giorni</strong>.
+            </div>
+            <form action="/admin/parametri/sync-tm-cadenza" method="POST" style="margin:0;">
+              <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end; margin-bottom:12px;">
+                <div style="display:flex; flex-direction:column; gap:3px;">
+                  <label style="font-size:.72rem; font-weight:700; text-transform:uppercase; letter-spacing:.4px; color:var(--gray-400);">In finestra (gg)</label>
+                  <input type="number" name="sync_tm_giorni_mercato" min="1" max="30" value="<%= _tmMercato %>"
+                         style="padding:8px 12px; border:1.5px solid var(--gray-200); border-radius:8px; font-size:.9rem; width:90px;">
+                </div>
+                <div style="display:flex; flex-direction:column; gap:3px;">
+                  <label style="font-size:.72rem; font-weight:700; text-transform:uppercase; letter-spacing:.4px; color:var(--gray-400);">Fuori finestra (gg)</label>
+                  <input type="number" name="sync_tm_giorni_fuori" min="1" max="30" value="<%= _tmFuori %>"
+                         style="padding:8px 12px; border:1.5px solid var(--gray-200); border-radius:8px; font-size:.9rem; width:90px;">
+                </div>
+                <label style="display:flex; align-items:center; gap:8px; font-size:.85rem; font-weight:700; cursor:pointer;">
+                  <input type="checkbox" name="sync_tm_auto_enabled" value="1" <%= _tmEnabled ? 'checked' : '' %>
+                         style="accent-color:var(--green-mid); width:16px; height:16px;">
+                  Sync automatico attivo
+                </label>
+              </div>
+              <button type="submit" style="padding:8px 18px; background:var(--green-dark); color:#fff; border:none; border-radius:8px; font-weight:700; cursor:pointer; font-size:.85rem;">
+                💾 Salva cadenza
+              </button>
+            </form>
+          </div>
+
+          <!-- ── Stato corrente ── -->
+          <div style="padding:14px 16px; border:1.5px solid var(--gray-200); border-radius:10px; background:#fafdfa;">
+            <div style="font-size:.85rem; font-weight:800; color:var(--green-dark); margin-bottom:10px;">📊 Stato cadenza</div>
+            <% if (!s) { %>
+              <div style="font-size:.82rem; color:var(--gray-400);">Calcolo non disponibile.</div>
+            <% } else { %>
+              <div style="font-size:.8rem; color:var(--gray-600); line-height:1.7;">
+                <% if (!s.abilitato) { %>
+                  <div style="font-size:.85rem; font-weight:800; color:#dc2626; margin-bottom:6px;">⛔ SYNC AUTOMATICO DISABILITATO</div>
+                <% } %>
+                Finestra di mercato oggi:
+                <% if (s.finestre.estivo || s.finestre.invernale) { %>
+                  <strong style="color:#16a34a;">🟢 <%= s.finestreEtichetta %></strong>
+                <% } else { %>
+                  <strong style="color:#dc2626;">🔴 <%= s.finestreEtichetta %></strong>
+                <% } %>
+                <br>
+                <span style="color:var(--gray-400); font-size:.75rem;">
+                  estivo <%= s.finestre.estivoDa %><%= s.finestre.estivo ? ' (aperto)' : '' %> ·
+                  invernale <%= s.finestre.invernaleDa %><%= s.finestre.invernale ? ' (aperto)' : '' %>
+                </span><br>
+                Cadenza in vigore: <strong>ogni <%= s.cadenzaGiorni %> gg</strong><br>
+                Ultimo sync reale:
+                <% if (s.ultimoRunKey) { %>
+                  <strong><%= s.ultimoRunFormattato %></strong>
+                  <span style="color:var(--gray-400);">(<%= s.giorniDallUltimo %> gg fa)</span>
+                <% } else { %>
+                  <strong style="color:#d97706;">mai registrato</strong>
+                <% } %><br>
+                Prossima esecuzione:
+                <% if (s.esegui) { %>
+                  <strong style="color:#16a34a;">al prossimo giro (03:00)</strong>
+                <% } else { %>
+                  <strong><%= s.prossimoRunFormattato %></strong>
+                  <span style="color:var(--gray-400);">(tra <%= s.giorniAlProssimoRun %> gg)</span>
+                <% } %>
+              </div>
+              <form action="/admin/parametri/sync-tm-reset-timer" method="POST" style="margin:14px 0 0;"
+                    onsubmit="return confirm('Azzerare il timer di cadenza?\n\nIl prossimo giro delle 03:00 eseguirà subito lo scraping.');">
+                <button type="submit" style="padding:6px 14px; background:#fff; color:var(--green-dark); border:1.5px solid var(--green-light); border-radius:8px; font-weight:700; cursor:pointer; font-size:.78rem;">
+                  ♻️ Azzera timer (forza al prossimo giro)
+                </button>
+              </form>
+            <% } %>
+          </div>
+        </div>
+
+        <div style="font-size:.75rem; color:var(--gray-400); border-top:1px dashed var(--gray-200); padding-top:12px;">
+          ℹ️ L'esecuzione manuale (<em>Admin → Cron Jobs → Avvia ora</em>) ignora la cadenza e aggiorna il timer.
+          Se in <a href="/admin/cron-jobs" style="color:var(--green-dark);">Cron Jobs</a> è impostata un'espressione
+          personalizzata meno frequente del check giornaliero, il job non può girare più spesso di quella.
+        </div>
+      </div>
+    </details>
+
     <!-- ══ BOTTEGHINO ═══════════════════════════════════════════════════════ -->
     <%
       // btg è definito anche se il controller non passa `botteghino` (es. server non riavviato)

@@ -82,8 +82,10 @@ const DEFAULTS = [
   { chiave: "botteghino_abilitato",   valore: "1", descrizione: "Abilita l'accredito automatico del botteghino (job cron alle 23:00) — '1' = attivo, '0' = disattivo" },
   { chiave: "botteghino_stagione",    valore: "",  descrizione: "Stagione del calendario botteghino caricato (es. 2026-2027)" },
 
-  // ── Job automatici ──
-  { chiave: "sync_tm_auto_enabled", valore: "true", descrizione: "Abilita sync Transfermarkt automatico (cron ogni 2 giorni 03:00) — 'false' o '0' per disabilitare" },
+  // ── Job automatici / Scraping Transfermarkt ──
+  { chiave: "sync_tm_auto_enabled", valore: "true", descrizione: "Abilita sync Transfermarkt automatico (cron giornaliero 03:00, cadenza da sync_tm_giorni_*) — 'false' o '0' per disabilitare" },
+  { chiave: "sync_tm_giorni_mercato", valore: "1", descrizione: "Giorni tra due sync Transfermarkt automatici quando è aperta la finestra di mercato (estivo/invernale) — default 1" },
+  { chiave: "sync_tm_giorni_fuori",   valore: "4", descrizione: "Giorni tra due sync Transfermarkt automatici fuori dalla finestra di mercato — default 4" },
 ];
 
 async function main() {

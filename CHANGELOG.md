@@ -2,6 +2,81 @@
 
 ---
 
+## [2026-09-10] `task/notificaMovimenti` (cadenza scraping)
+
+### Scraping Transfermarkt: ogni 4 giorni fuori dalla finestra di mercato
+
+- Nuova sezione **Admin → Parametri → “Cadenza Scraping Quotazioni”** con intervalli configurabili tra
+  due sync consecutivi: **in finestra di mercato** (estivo o invernale aperto) default **1 giorno**
+  (comportamento attuale, il cron gira già ogni giorno) e **fuori finestra** default **4 giorni**.
+  Include il toggle “Sync automatico attivo” (`sync_tm_auto_enabled`) e un pannello di stato live
+  (finestra attiva oggi, cadenza in vigore, ultimo sync reale, prossima esecuzione, pulsante
+  “Azzera timer”).
+- Nuovo servizio `src/services/sync-tm-cadence.service.js`: stato finestre di mercato (`isInFinestra`,
+  confronto GG-MM indipendente dall'anno), calcolo cadenza (`getStato`), `motivoSkip`, `segnaEseguito`
+  e `resetTimer`. Timer persistito nel parametro `sync_tm_last_run` (ISO dell'ultima esecuzione reale).
+- `src/jobs/cron-sync-tm.job.js`: espressione di default da `0 3 */2 * *` a **`0 3 * * *`** (check
+  giornaliero) + **guard di cadenza**: se l'intervallo non è trascorso il job esce senza scraping,
+  senza email di riepilogo e senza WhatsApp. Un run con errore fatale **non** aggiorna il timer
+  (ritenta al giro successivo). “Avvia ora” da `/admin/cron-jobs` passa `ignoraCadenza: true`
+  → esegue sempre e riallinea il timer.
+- `src/jobs/cron-anteprima-giornaliera.job.js`: la preview delle 09:00 mostra il sync di domani solo se
+  la cadenza lo prevede (non più “giorni dispari del mese”) e riporta la cadenza in vigore.
+- Route nuove: `POST /admin/parametri/sync-tm-cadenza` (`saveParametroSyncTmCadenza`) e
+  `POST /admin/parametri/sync-tm-reset-timer` (`resetSyncTmTimer`).
+- `prisma/seed-parametri.js`: default `sync_tm_giorni_mercato = 1`, `sync_tm_giorni_fuori = 4`.
+  **Nessuna migration.**
+
+## [2026-09-09] `task/notificaMovimenti`
+
+### WhatsApp gruppo default — posizioni rosa cambiate alla conferma acquisto asta
+
+- Quando un presidente conferma un acquisto dall'asta (`confermaProposta` in
+  `src/controllers/proposte-asta.controller.js`) e il giocatore entra in rosa con una
+  posizione scelta (InRosa/FuoriRosa/U21) — eventualmente spostando un InRosa dello
+  stesso ruolo in FuoriRosa/U21 per liberare lo slot — viene inviato un messaggio al
+  **gruppo WhatsApp di default** (`whatsapp_group_id`, `sendToGroup` senza tipo).
+- Il messaggio specifica: la squadra (`*Team*`), chi è stato acquistato e la lista dei
+  giocatori che hanno **cambiato posizione**, raggruppati per destinazione
+  (`✅ In rosa` / `🚫 Fuori rosa` / `👶 U21`). Fire-and-forget, non blocca il redirect.
+- Helper `_inviaWaPosizioniRosaAsta` + `WA_CAT_LABEL` nel controller. Nessuna migration.
+
+### WhatsApp gruppo default — posizioni rosa cambiate negli acquisti P2P (mercato privato)
+
+- Quando un acquisto **P2P immediato** viene completato (`_eseguiTransferimento` in
+  `src/controllers/mercato.controller.js`) e l'acquirente **mette subito il giocatore
+  InRosa** (categoria = "InRosa") — con l'eventuale spostamento di un suo InRosa dello
+  stesso ruolo in FuoriRosa/U21 per fargli posto — viene inviato un messaggio al
+  **gruppo WhatsApp di default** (`whatsapp_group_id`, `sendToGroup` senza tipo).
+- Il messaggio specifica: la squadra acquirente (`*Team*`), chi è stato acquistato (e da
+  quale team) e i giocatori che hanno **cambiato posizione** (`✅ In rosa` / `🚫 Fuori rosa`
+  / `👶 U21`). Fire-and-forget, dopo il commit del trasferimento.
+- **NON** scatta per: trasferimenti con decorrenza futura (differiti — la rosa cambia solo
+  all'attivazione in `attivaTrattativeDifferite`, fuori scope) e acquisti messi subito in
+  FuoriRosa/U21. Il messaggio esistente sul gruppo `acquisto_p2p` resta invariato.
+- Helper `_inviaWaPosizioniRosaP2P` + `P2P_WA_CAT_LABEL` nel controller. Nessuna migration.
+
+---
+
+## [2026-09-09] Fix riepilogo assegnazione asta — falsi "supera budget / non assegnata"
+
+- **Problema**: riaperta DOPO l'applicazione, la pagina `/admin/asta/:data/assegna` ricalcolava la
+  simulazione con i **crediti attuali**, che però erano già stati **scalati/impegnati all'applicazione**
+  (SF aggiornate alle 22:25 per l'asta del 07/09). Risultato: presidenti che avevano appena "pagato" i
+  propri acquisti venivano dichiarati `supera budget` e i loro giocatori mostrati come `non assegnata`,
+  in contrasto con le assegnazioni reali (12/12, come da WhatsApp). Es.: BOrdello (crediti ora 4.17M,
+  dopo aver prenotato Mastantuono 45M) risultava "rilasciato".
+- **Fix** in `src/controllers/asta-assignment.controller.js` (`showAssegna`): se l'asta è **già applicata**
+  (esistono proposte non CANCELLED) la pagina mostra le assegnazioni **REALI** lette dalle
+  `proposta_contratto_asta` (vincitore = fantaTeam della proposta, importo/stipendio/costo reale),
+  nasconde la cascata (log vuoto) e nel riepilogo budget ripristina i crediti "prima dell'impegno"
+  (`attuali + impegno` → residuo = attuali). La simulazione con cascata resta solo per aste NON applicate.
+- `daApplicare` = proposte ancora da creare: per asta applicata conta solo i giocatori senza proposta
+  (pulsante "Applica" nascosto quando tutti sono già assegnati). View `admin/asta-assegna.ejs` aggiornata.
+- Nessuna migration (solo controller + view).
+
+---
+
 ## [2026-08-26] `task/fix_svincolati`
 
 ### Svincoli giocatori inattivi — rosa_giocatori non ripulita

@@ -169,29 +169,78 @@ async function showAssegna(req, res) {
     const sfMap     = new Map(sfRecords.map(sf => [sf.fantaTeamId, sf]));
     const sfCrediti = new Map(sfRecords.map(sf => [sf.fantaTeamId, Number(sf.crediti)]));
 
-    // Esegui algoritmo
-    const { assignments, cascadeLog } = computeAssignments(
-      nominationsWithUser, offertePerGiocatore, sfCrediti, stipendioPct
-    );
+    // Proposte già esistenti per questa asta (→ asta già applicata)
+    const proposteTutte = await prisma.propostaContrattoAsta.findMany({
+      where:   { auctionDate, status: { not: 'CANCELLED' } },
+      include: {
+        giocatore: { select: { id: true, nome: true, ruolo: true, squadra: true } },
+        fantaTeam: { include: { user: { select: { nickname: true, email: true } } } },
+      },
+      orderBy: { createdAt: 'asc' },
+    }).catch(() => []);
+    const proposteAttive = proposteTutte.filter(p => p.status === 'PENDING');
+    const giaApplicata   = proposteTutte.length > 0;
+
+    // Simulazione a cascata (rilevante SOLO per aste non ancora applicate)
+    const sim = computeAssignments(nominationsWithUser, offertePerGiocatore, sfCrediti, stipendioPct);
+
+    // Se l'asta è GIÀ applicata le assegnazioni si leggono dalle proposte REALI.
+    // Rilanciare la simulazione sarebbe fuorviante: i crediti sono già stati
+    // scalati/impegnati all'applicazione → la cascata produrrebbe falsi
+    // "supera budget" e giocatori assegnati mostrati come "non assegnati".
+    const realByGid = new Map(proposteTutte.map(p => [p.giocatoreId, p]));
 
     // Arricchisci risultati per la view
     const risultati = nominationsWithUser.map(nom => {
       const gId   = nom.giocatoreId;
-      const asgn  = assignments.get(gId);
-      const valTM     = nom.giocatore.valore ? Number(nom.giocatore.valore) : (asgn?.valoreGiocatore ?? 0);
-      const stipendio = asgn ? Math.round(valTM * stipendioPct * 100) / 100 : 0;
-      const cTot      = asgn ? Math.round((asgn.importo + stipendio) * 100) / 100 : 0;
-      const pool      = offertePerGiocatore.get(gId) || [];
+      let asgn, stipendio, cTot;
+
+      if (giaApplicata) {
+        const p = realByGid.get(gId);
+        if (!p) {
+          return {
+            nomination: nom,
+            giocatore:  nom.giocatore,
+            asgn:       null,
+            stipendio:  0,
+            cTot:       0,
+            pool:       offertePerGiocatore.get(gId) || [],
+            assegnato:  false,
+          };
+        }
+        asgn = {
+          giocatoreId:     gId,
+          fantaTeamId:     p.fantaTeamId,
+          userId:          p.userId,
+          importo:         Number(p.offerta),
+          valoreGiocatore: nom.giocatore.valore ? Number(nom.giocatore.valore) : 0,
+          presidenteNome:  p.fantaTeam?.user?.nickname || p.fantaTeam?.user?.email || '?',
+          teamNome:        p.fantaTeam?.nome || '?',
+          giocatoreNome:   nom.giocatore.nome,
+          _isReal:         true,
+        };
+        stipendio = p.stipendio != null ? Number(p.stipendio) : Math.round(asgn.valoreGiocatore * stipendioPct * 100) / 100;
+        cTot      = p.costoTotale != null ? Number(p.costoTotale) : Math.round((asgn.importo + stipendio) * 100) / 100;
+      } else {
+        asgn        = sim.assignments.get(gId);
+        const valTM = nom.giocatore.valore ? Number(nom.giocatore.valore) : (asgn?.valoreGiocatore ?? 0);
+        stipendio   = asgn ? Math.round(valTM * stipendioPct * 100) / 100 : 0;
+        cTot        = asgn ? Math.round((asgn.importo + stipendio) * 100) / 100 : 0;
+      }
+
       return {
         nomination: nom,
         giocatore:  nom.giocatore,
         asgn,          // offerta vincente (o null)
         stipendio,
         cTot,
-        pool,          // tutte le offerte ordinate
-        assegnato: !!asgn,
+        pool:          offertePerGiocatore.get(gId) || [],
+        assegnato:     !!asgn,
       };
     });
+
+    // Log cascata significativo solo per la simulazione (asta non applicata)
+    const cascadeLog = giaApplicata ? [] : sim.cascadeLog;
 
     // Riepilogo budget per presidente
     const budgetMap = new Map(); // fantaTeamId -> { presidenteNome, teamNome, crediti, impegno, wins }
@@ -212,17 +261,18 @@ async function showAssegna(req, res) {
       b.wins.push(ris.giocatore.nome);
     }
 
-    // Verifica se l'asta è già stata applicata (proposte pending presenti)
-    const proposteAttive = await prisma.propostaContrattoAsta.findMany({
-      where:   { auctionDate, status: 'PENDING' },
-      include: { giocatore: { select: { id: true, nome: true } }, fantaTeam: { select: { nome: true } } },
-      orderBy: { createdAt: 'asc' },
-    }).catch(() => []);
+    // Per un'asta GIÀ applicata l'addebito è già avvenuto: mostriamo i crediti
+    // disponibili PRIMA dell'impegno (così residuo = crediti attuali reali).
+    if (giaApplicata) {
+      for (const b of budgetMap.values()) {
+        b.crediti = Math.round((b.crediti + b.impegno) * 100) / 100;
+      }
+    }
 
-    const giaApplicata = proposteAttive.length > 0 ||
-      !!(await prisma.propostaContrattoAsta.findFirst({
-        where: { auctionDate, status: { not: 'PENDING' } },
-      }).catch(() => null));
+    // Proposte ancora da creare (ri-applicabili) per il pulsante di conferma
+    const daApplicare = giaApplicata
+      ? nominationsWithUser.filter(n => !realByGid.has(n.giocatoreId)).length
+      : risultati.filter(r => r.assegnato).length;
 
     const auctionDateISO = encodeURIComponent(auctionDate.toISOString());
 
@@ -241,6 +291,7 @@ async function showAssegna(req, res) {
       stipendioPct,
       risultati,
       cascadeLog,
+      daApplicare,
       budgetSummary: [...budgetMap.values()],
       giaApplicata,
       proposteAttive,
