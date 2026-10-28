@@ -250,6 +250,18 @@ Tramite script SSH2 in `scripts/`. DB su Render (PostgreSQL Frankfurt).
   `--dry-run` esegue e fa ROLLBACK, `--force` riapplica. La migration è idempotente rispetto al
   registro: se già presente esce senza fare nulla.
 
+### Svincolo automatico giocatori inattivi — U21 eleggibili (2026-10-28)
+- `/admin/svincoli-inattivi` (`listSvincoliInattivi` + `approveSvincoliInattivi` in `admin.controller.js`)
+  considera **tutti** i contratti `valido=true` su giocatori `active=false`: il filtro che escludeva gli
+  slot U21 e il guard "contratto protetto" sono stati rimossi. Lo svincolo di un U21 libera lo slot U21
+  e **non** crea un buco nei 25 InRosa (quindi nessuna `SostituzioneSvincolato`). È una scelta
+  dell'admin: il presidente può anche lasciare il giocatore inattivo nel suo slot U21.
+- **Rimborso = ultima quotazione disponibile**: si usa `giocatori.valore` (lo scraping inattiva il
+  giocatore con `active=false` ma **non azzera** il valore) con fallback sulla riga più recente di
+  `quotazioni` se `valore` è null/0; si somma lo stipendio annuale (`contratto.importoOperazione`).
+  Solo i contratti `Acquisto` generano rimborso.
+- La pagina mostra la colonna **Categoria** (In Rosa / Fuori Rosa / U21) per distinguere i casi.
+
 ### Esuberi / slot rosa — slot "in arrivo" dall'asta
 - **Bug corretto (2026-09-16)**: con rosa esattamente piena (32/32) e un acquisto vinto all'asta
   in attesa di conferma, `/fanta/esuberi` diceva "Nessun esubero" (vicolo cieco): l'esubero era

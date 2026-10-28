@@ -38,8 +38,11 @@
       Giocatori marcati <code>active=false</code> dopo l'ultimo scraping Transfermarkt (non più in alcuna rosa di Serie A)
       ma ancora sotto contratto <code>valido=true</code> con un FantaTeam.
       <br>
-      Solo contratti di tipo <strong>Acquisto</strong> generano rimborso crediti pari all'ultimo valore Transfermarkt del giocatore.
-      Contratti <strong>Prestito</strong> vengono chiusi senza movimenti finanziari.
+      Solo contratti di tipo <strong>Acquisto</strong> generano rimborso crediti pari all'ultimo valore Transfermarkt del giocatore
+      (+ lo stipendio annuale). Contratti <strong>Prestito</strong> vengono chiusi senza movimenti finanziari.
+      <br>
+      Anche i giocatori in slot <strong>U21</strong> sono svincolabili: lo svincolo libera lo slot U21 e non crea un "buco"
+      nei 25 in rosa. Se preferisci, puoi semplicemente non selezionarli e lasciarli nel loro slot.
       <br>
       Seleziona i contratti da approvare e premi <strong>Applica selezionati</strong>. L'operazione è atomica per ciascun contratto e tracciata in log.
     </div>
@@ -70,6 +73,7 @@
               <th>Squadra TM</th>
               <th>Ruolo</th>
               <th>FantaTeam</th>
+              <th>Categoria</th>
               <th>Tipo</th>
               <th>Scadenza contratto</th>
               <th style="text-align:right;">Ultimo valore</th>
@@ -93,6 +97,17 @@
               <td style="color:var(--gray-700);"><%= c.giocatore.squadra || '—' %></td>
               <td><%= c.giocatore.ruolo %></td>
               <td><strong><%= c.fantaTeam.nome %></strong></td>
+              <td>
+                <% if (cand.categoria === 'U21') { %>
+                  <span style="background:#e0f2fe;color:#075985;font-size:.72rem;font-weight:800;padding:2px 8px;border-radius:10px;">U21</span>
+                <% } else if (cand.categoria === 'FuoriRosa') { %>
+                  <span style="background:#f3f4f6;color:#374151;font-size:.72rem;font-weight:700;padding:2px 8px;border-radius:10px;">Fuori Rosa</span>
+                <% } else if (cand.categoria === 'InRosa') { %>
+                  <span style="background:#ecfdf5;color:#065f46;font-size:.72rem;font-weight:700;padding:2px 8px;border-radius:10px;">In Rosa</span>
+                <% } else { %>
+                  <span style="color:var(--gray-400);">—</span>
+                <% } %>
+              </td>
               <td><span class="pill-tipo pill-<%= c.tipo.toLowerCase() %>"><%= c.tipo %></span></td>
               <td><%= c.dataFine || '—' %></td>
               <td style="text-align:right;"><%= c.giocatore.valore ? Number(c.giocatore.valore).toFixed(2) : '—' %> M</td>

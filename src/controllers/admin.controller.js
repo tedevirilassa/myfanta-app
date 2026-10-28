@@ -2167,22 +2167,42 @@ async function listSvincoliInattivi(req, res) {
     orderBy: [{ fantaTeamId: "asc" }, { id: "asc" }],
   });
 
-  // Escludi giocatori in slot U21 (regola: U21 congela il contratto)
-  const u21Rows = await prisma.rosaGiocatore.findMany({
-    where: { categoria: "U21" },
-    select: { fantaTeamId: true, giocatoreId: true },
-  });
-  const u21Keys = new Set(u21Rows.map((r) => `${r.fantaTeamId}:${r.giocatoreId}`));
-  const contrattiFiltrati = contratti.filter(
-    (c) => !u21Keys.has(`${c.fantaTeam.id}:${c.giocatore.id}`)
-  );
+  // Categoria di rosa di ogni contratto: un giocatore in slot U21 è svincolabile
+  // come gli altri (l'admin decide caso per caso) e lo svincolo libera lo slot
+  // U21 senza creare un "buco" nei 25 InRosa.
+  const teamIdsContratti = [...new Set(contratti.map((c) => c.fantaTeam.id))];
+  const rosaRows = teamIdsContratti.length
+    ? await prisma.rosaGiocatore.findMany({
+        where: { fantaTeamId: { in: teamIdsContratti } },
+        select: { fantaTeamId: true, giocatoreId: true, categoria: true },
+      })
+    : [];
+  const catByKey = new Map(rosaRows.map((r) => [`${r.fantaTeamId}:${r.giocatoreId}`, r.categoria]));
+
+  // Ultima quotazione disponibile: fallback se `giocatori.valore` è null
+  // (regola: il rimborso è l'ultima quotazione TM, non zero).
+  const senzaValore = contratti
+    .filter((c) => c.tipo === "Acquisto" && (c.giocatore.valore == null || Number(c.giocatore.valore) === 0))
+    .map((c) => c.giocatore.id);
+  const ultimeQuot = new Map();
+  if (senzaValore.length) {
+    const quotazioni = await prisma.quotazione.findMany({
+      where: { giocatoreId: { in: senzaValore } },
+      orderBy: { createdAt: "desc" },
+      select: { giocatoreId: true, valore: true },
+    });
+    for (const q of quotazioni) {
+      if (!ultimeQuot.has(q.giocatoreId)) ultimeQuot.set(q.giocatoreId, Number(q.valore));
+    }
+  }
 
   // Annota rimborso preview e SF target
   const candidati = [];
-  for (const c of contrattiFiltrati) {
-    const rimborso = (c.tipo === "Acquisto" && c.giocatore.valore)
+  for (const c of contratti) {
+    const valoreDisponibile = (c.giocatore.valore != null && Number(c.giocatore.valore) > 0)
       ? Number(c.giocatore.valore)
-      : 0;
+      : (ultimeQuot.get(c.giocatore.id) ?? null);
+    const rimborso = (c.tipo === "Acquisto" && valoreDisponibile) ? valoreDisponibile : 0;
     const presNome = c.fantaTeam.user ? (c.fantaTeam.user.nickname || c.fantaTeam.user.email) : null;
     let sf = await prisma.situazioneFinanziaria.findFirst({
       where: { fantaTeamId: c.fantaTeam.id },
@@ -2194,6 +2214,7 @@ async function listSvincoliInattivi(req, res) {
     }
     candidati.push({
       contratto: c,
+      categoria: catByKey.get(`${c.fantaTeam.id}:${c.giocatore.id}`) || null,
       rimborso,
       sfTarget: sf,
       sfMancante: !sf,
@@ -2253,22 +2274,29 @@ async function approveSvincoliInattivi(req, res) {
       if (!c.valido)        { errori.push(`#${cid}: già scaduto`); continue; }
       if (c.giocatore.active) { errori.push(`#${cid}: giocatore tornato attivo`); continue; }
 
-      // Protezione U21: non svincolabile anche se selezionato manualmente
-      const isU21 = await prisma.rosaGiocatore.findFirst({
-        where: { fantaTeamId: c.fantaTeamId, giocatoreId: c.giocatoreId, categoria: "U21" },
-      });
-      if (isU21) { errori.push(`#${cid}: ${c.giocatore.nome} è in slot U21, contratto protetto`); continue; }
-
       // Categoria rosa PRIMA dello svincolo: il "buco" nei 25 si crea solo se il
-      // giocatore era in uno slot InRosa (in rosa). Se era FuoriRosa nessun buco.
+      // giocatore era in uno slot InRosa. FuoriRosa e U21 sono svincolabili come
+      // gli altri (scelta dell'admin): liberano il proprio slot, nessun buco.
       const rosaPre = await prisma.rosaGiocatore.findFirst({
         where: { fantaTeamId: c.fantaTeamId, giocatoreId: c.giocatoreId },
         select: { categoria: true },
       });
-      const eraInRosa = rosaPre?.categoria === "InRosa";
+      const categoriaPre = rosaPre?.categoria || null;
+      const eraInRosa = categoriaPre === "InRosa";
 
       const isAcquisto = c.tipo === "Acquisto";
-      const rimborso = isAcquisto && c.giocatore.valore ? Number(c.giocatore.valore) : 0;
+      // Rimborso = ultima quotazione disponibile (fallback sulla tabella quotazioni
+      // se `giocatori.valore` è null/0, così l'ultimo valore TM non va perso)
+      let valoreRimborso = c.giocatore.valore != null ? Number(c.giocatore.valore) : 0;
+      if (isAcquisto && !valoreRimborso) {
+        const ultimaQuot = await prisma.quotazione.findFirst({
+          where: { giocatoreId: c.giocatoreId },
+          orderBy: { createdAt: "desc" },
+          select: { valore: true },
+        });
+        valoreRimborso = ultimaQuot?.valore ? Number(ultimaQuot.valore) : 0;
+      }
+      const rimborso = isAcquisto ? valoreRimborso : 0;
 
       const presNome = c.fantaTeam.user ? (c.fantaTeam.user.nickname || c.fantaTeam.user.email) : null;
       let sf = await prisma.situazioneFinanziaria.findFirst({
@@ -2327,6 +2355,7 @@ async function approveSvincoliInattivi(req, res) {
             tipo: "svincolo-giocatore-inattivo",
             stagione,
             contrattoTipo: c.tipo,
+            categoriaRosa: categoriaPre,
             giocatoreId:   c.giocatoreId,
             giocatoreNome: c.giocatore.nome,
             fantaTeamId:   c.fantaTeamId,
