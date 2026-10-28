@@ -66,6 +66,13 @@ async function getNotifiche(user) {
       }).then(n => ({ key: 'mercato_accepted', label: 'Da finalizzare', count: n, href: '/mercato/inbox' }))
     );
 
+    // 2b. Scambi P2P ricevuti in attesa di risposta → richiede azione
+    tasks.push(
+      prisma.scambio.count({
+        where: { controparteId: teamId, stato: 'PENDING' },
+      }).then(n => ({ key: 'scambi_pending', label: '🔄 Scambi da rispondere', count: n, href: '/mercato/inbox' }))
+    );
+
     // 3. Contratti in scadenza senza proposta rinnovo → richiede azione (solo da maggio)
     // Mostrato solo se non già visto dall'utente nella sessione di mercato corrente.
     tasks.push((async () => {

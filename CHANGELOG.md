@@ -2,6 +2,33 @@
 
 ---
 
+## [2026-10-28] `task/scambioP2P` (scambio di giocatori con rose piene)
+
+### Feature: permuta P2P fra due presidenti
+
+Con entrambe le rose a 32/32 lo scambio era **impossibile**: una cessione qualsiasi portava
+l'acquirente a 33 giocatori e l'unica via prevista era il taglio di un giocatore (con penale di lega
+e approvazione admin). Ora due presidenti possono scambiarsi un giocatore.
+
+- **Pagina `/mercato/scambio`**: scegli la squadra, il giocatore che cedi, quello che ricevi, il prezzo
+  che paghi per lui (60–140% del valore di mercato), durata e categoria di destinazione.
+- **Inbox**: nuova sezione **🔄 Scambi P2P** con la proposta, l'anteprima delle mosse di assestamento e
+  il form per accettare (prezzo, anni e categoria del giocatore che ricevi) o rifiutare.
+- **Esecuzione atomica**: le due cessioni avvengono in un'unica transazione — o si chiudono entrambe o
+  nessuna. Nessuna penale, nessun taglio, nessuna approvazione admin.
+- **Assestamento rosa**: quando i ruoli dei due giocatori sono diversi serve sistemare gli slot
+  (es. cedi un attaccante e ricevi un difensore → promuovi un attaccante da FuoriRosa/U21 e retrocedi
+  un difensore). Le mosse le dichiara il presidente e vengono validate sul **risultato finale** della rosa:
+  a rosa piena i ruoli in Rosa devono tornare 3/8/8/6.
+- **Economia invariata**: restano due cessioni indipendenti, ciascuna con il suo prezzo, stipendio e
+  rimborso. La capienza crediti è verificata sul saldo netto dei due trasferimenti.
+- **Notifiche**: email e banner alla controparte alla proposta, email ai due presidenti e un messaggio
+  al gruppo WhatsApp `acquisto_p2p` a scambio concluso.
+- **Nuovi modelli**: `Scambio`, `ScambioLato`, `ScambioMovimento`; a esecuzione avvenuta vengono create
+  due righe `trattative_mercato` `COMPLETED` per mantenere storico, riepiloghi e statistiche.
+- **Nuovo servizio** `services/rosa-slots.service.js`: limiti slot e validazione dello stato finale della
+  rosa, riutilizzabile da altri flussi (movimenti di rosa, aste, tagli).
+
 ## [2026-09-24] `task/nominationIssue` (visibilità degli acquisti a mercato chiuso)
 
 ### Feature: i giocatori "in arrivo" ora si vedono a colpo d'occhio

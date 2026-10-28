@@ -384,3 +384,36 @@ Tramite script SSH2 in `scripts/`. DB su Render (PostgreSQL Frankfurt).
 - Test read-only della pagina: chiamare il controller con `req`/`res` finti e catturare `res.render`
   (i GET handler di `nomination.controller.js` non scrivono su DB), poi render EJS + mini server
   statico con mount `/public`.
+
+### Scambio P2P — permuta con rose piene (feature 2026-10-28, branch `task/scambioP2P`)
+
+- **Problema**: due presidenti con 32/32 non potevano scambiarsi un giocatore. `creaOfferta` a rosa piena
+  impone sempre `_validaTaglioDichiarato` → l'unica via era **tagliare** un giocatore (penale di lega)
+  e aspettare l'approvazione admin; la permuta non era esprimibile nel modello dati.
+- **Nuovo flusso**: `/mercato/scambio` (pagina) + `POST /mercato/scambio` (proposta) +
+  `PATCH /mercato/scambio/:id/risposta` (accetta/rifiuta). L'accettazione esegue **due cessioni opposte
+  in un'unica transazione**, ognuna con prezzo/durata/stipendio propri (stesse regole dell'acquisto P2P,
+  range 60–140% del valore TM).
+- **Modelli**: `Scambio`, `ScambioLato` (una riga per cessione), `ScambioMovimento` (mosse interne).
+  `FantaTeam`/`Giocatore` sono riferimenti **scalari** (nessuna `@relation`, nessun back-relation sui team).
+- **Storico**: a esecuzione avvenuta si creano due righe `trattative_mercato` in stato `COMPLETED`, quindi
+  inbox, notifiche, riepiloghi settimanali e statistiche continuano a funzionare senza filtri sui nuovi campi.
+- **Regola dura a 32/32**: 25+5+2 = 32 e ogni categoria è già al massimo → la categoria del giocatore
+  **ricevuto** deve coincidere con quella del **ceduto**. Il vincolo reale è la distribuzione dei ruoli
+  dentro InRosa (3/8/8/6 = 25): uno scambio fra ruoli diversi richiede un **assestamento**, cioè
+  promuovere da FuoriRosa/U21 un giocatore del ruolo **ceduto** e retrocedere un giocatore del ruolo **ricevuto**.
+- **Assestamento**: mosse dichiarate dai presidenti (N mosse, selezione manuale), validate sullo
+  **stato finale** della rosa (`src/services/rosa-slots.service.js`: `applicaOperazioni` + `validaStatoFinale`),
+  applicate nella stessa transazione. Validare solo il risultato evita il falso problema "InRosa a 26"
+  durante una promozione+retrocessione simultanea.
+- **Nessun flusso preesistente permetteva il cross-role**: `movimentoRosa` (INFORTUNIO e MERCATO_RT),
+  `spostamentoFuoriRosaId`, `promozioneFuoriRosaId` e `sostituzione-svincolato` sono tutti same-role.
+- **Crediti**: la capienza si valida sul **netto** dei due lati (i trasferimenti sono simultanei) e le due
+  gambe girano con `_eseguiTransferimentoTx(..., { skipCreditiCheck: true })`.
+- **Refactor**: `_eseguiTransferimento` è ora un wrapper (log/email/WhatsApp) attorno a
+  `_eseguiTransferimentoTx(tx, …)`, stesso pattern di `eseguiTaglioCore` con `opts.tx`. Le due
+  `trattative_mercato.update` sono protette da `if (id)` perché le gambe dello scambio non hanno riga propria.
+- `calcolaStipendio`, `isDecorrenzaEstiva` e `calcolaRimborsoStipendio` sono in **`src/utils/contractUtils.js`**
+  (fonte unica): non duplicarle nei controller.
+- Migration `prisma/migrations/20261028150000_scambio_p2p` (storia migrations locale rotta: applicare con
+  `prisma db execute --file`, `prisma migrate resolve --applied`, poi `prisma generate`).

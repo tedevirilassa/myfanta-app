@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <%- include('../partials/head', { title: 'Scambio P2P' }) %>
+  <style>
+    .form-card { background:#fff; border-radius:10px; padding:26px 30px; box-shadow:0 2px 10px rgba(92,15,15,.08); }
+    label { display:block; font-weight:700; font-size:.82rem; color:var(--gray-700); margin-bottom:5px; margin-top:14px; }
+    select, input[type=number], input[type=text], textarea {
+      width:100%; padding:10px 12px; border:1.5px solid var(--gray-200);
+      border-radius:8px; font-size:.9rem; background:#fafdfa; outline:none; box-sizing:border-box;
+    }
+    select:focus, input:focus, textarea:focus { border-color:var(--green-mid); box-shadow:0 0 0 2px rgba(140,26,26,.15); }
+    .range-bar { background:#f0fdf4; border:1.5px solid var(--green-light); border-radius:8px; padding:10px 14px; margin-top:10px; font-size:.84rem; }
+    .hint { font-size:.8rem; color:var(--gray-500); margin-top:6px; line-height:1.45; }
+    .mossa-row { display:flex; gap:8px; align-items:flex-end; margin-bottom:8px; }
+    .mossa-row > div { flex:1; }
+    .mossa-row select { font-size:.85rem; }
+    .btn-mini { background:var(--gray-100); border:1.5px solid var(--gray-200); border-radius:8px; padding:9px 12px; font-weight:700; cursor:pointer; }
+    .btn-del { background:#fee2e2; border-color:#fecaca; color:#991b1b; }
+    .swap-arrow { text-align:center; font-size:1.4rem; color:var(--green-mid); margin:6px 0; }
+    .scambio-card { border:1.5px solid var(--gray-200); border-radius:10px; padding:14px 16px; margin-bottom:10px; background:#fff; }
+    .scambio-card .riga { font-size:.86rem; margin:3px 0; }
+    .preview { background:#f8fafc; border:1.5px dashed var(--gray-300); border-radius:8px; padding:10px 14px; font-size:.82rem; margin-top:12px; white-space:pre-line; }
+  </style>
+</head>
+<body>
+  <%- include('../partials/nav') %>
+
+  <div class="container" style="max-width:760px;">
+    <div class="page-header">
+      <h1>🔄 Scambio P2P</h1>
+      <a href="/mercato/inbox" class="btn btn-sm" style="background:var(--gray-200);color:var(--gray-700);">📬 Inbox</a>
+    </div>
+
+    <% if (error) { %><div class="alert alert-error">❌ <%= error %></div><% } %>
+    <% if (success) { %><div class="alert alert-success">✅ <%= success %></div><% } %>
+
+    <div class="form-card" style="margin-bottom:18px;">
+      <h3 style="margin:0 0 8px;">Come funziona</h3>
+      <p class="hint" style="margin:0;">
+        Lo scambio serve quando entrambe le rose sono piene: cedi un tuo giocatore e ne ricevi uno
+        dell'altro presidente. Sono <strong>due cessioni</strong>, ognuna con il suo prezzo
+        (tra <%= Math.round(minPct*100) %>% e <%= Math.round(maxPct*100) %>% del valore di mercato),
+        la sua durata e il suo stipendio. Se i due giocatori hanno <strong>ruoli diversi</strong>
+        dovrai sistemare la rosa con delle mosse di <em>assestamento</em> (es. promuovi un attaccante
+        da FuoriRosa e retrocedi un difensore), perché gli slot per ruolo in Rosa devono restare
+        entro i limiti.
+      </p>
+      <p class="hint" style="margin:8px 0 0;">
+        Limiti attuali: In Rosa max <strong><%= caps.InRosa %></strong>
+        (P <%= caps.perRuolo.P %> · D <%= caps.perRuolo.D %> · C <%= caps.perRuolo.C %> · A <%= caps.perRuolo.A %>),
+        Fuori Rosa max <strong><%= caps.FuoriRosa %></strong>, U21 max <strong><%= caps.U21 %></strong>.
+      </p>
+    </div>
+
+    <div class="form-card">
+      <h3 style="margin:0 0 6px;">Nuova proposta</h3>
+
+      <label>Squadra avversaria</label>
+      <select id="sel-team" onchange="if(this.value){window.location='/mercato/scambio?teamId='+this.value;}">
+        <option value="">— seleziona —</option>
+        <% altriTeam.forEach(t => { %>
+          <option value="<%= t.id %>" <%= preselTeamId === t.id ? 'selected' : '' %>><%= t.nome %><%= t.user ? ' · ' + (t.user.nickname || '') : '' %></option>
+        <% }) %>
+      </select>
+
+      <% if (preselTeamId) { %>
+      <div class="swap-arrow">⇅</div>
+
+      <label>1) Il giocatore che <strong>cedi</strong> (dalla tua rosa)</label>
+      <select id="sel-cedo">
+        <option value="">— seleziona —</option>
+        <% mieiGiocatori.forEach(g => { %>
+          <option value="<%= g.giocatoreId %>" data-ruolo="<%= g.ruolo %>" data-cat="<%= g.categoria %>" data-valore="<%= g.valore %>">
+            [<%= g.ruolo %>] <%= g.nome %> · <%= g.categoria %> · <%= g.valore != null ? g.valore.toFixed(2) + ' M' : '—' %>
+          </option>
+        <% }) %>
+      </select>
+
+      <label>2) Il giocatore che <strong>ricevi</strong></label>
+      <select id="sel-ricevo">
+        <option value="">— seleziona —</option>
+        <% avversari.forEach(g => { %>
+          <option value="<%= g.giocatoreId %>" data-ruolo="<%= g.ruolo %>" data-cat="<%= g.categoria %>" data-valore="<%= g.valore %>">
+            [<%= g.ruolo %>] <%= g.nome %> · <%= g.categoria %> · <%= g.valore != null ? g.valore.toFixed(2) + ' M' : '—' %>
+          </option>
+        <% }) %>
+      </select>
+
+      <label>Prezzo che paghi per il giocatore che ricevi (M)</label>
+      <input type="number" id="inp-importo" step="0.01" min="0">
+      <div class="range-bar" id="range-bar">Seleziona il giocatore che ricevi per vedere il range ammesso.</div>
+
+      <label>Durata del contratto che ricevi (anni)</label>
+      <input type="number" id="inp-anni" min="<%= durataMin %>" max="<%= durataMax %>" value="<%= durataMin %>">
+
+      <label>In quale categoria della tua rosa vuoi metterlo</label>
+      <select id="sel-categoria">
+        <option value="InRosa">In Rosa</option>
+        <option value="FuoriRosa">Fuori Rosa</option>
+        <option value="U21">U21</option>
+      </select>
+
+      <label>Assestamento rosa (mosse interne)</label>
+      <p class="hint" style="margin:0 0 8px;">
+        Servono quando i ruoli dei due giocatori sono diversi o quando gli slot della categoria non tornano.
+        Esempio: cedi un attaccante e ricevi un difensore → promuovi un attaccante da FuoriRosa/U21 e
+        retrocedi un difensore. Le mosse vengono validate sul risultato finale.
+      </p>
+      <div id="mosse-container"></div>
+      <button type="button" class="btn-mini" onclick="aggiungiMossa()">＋ Aggiungi mossa</button>
+
+      <label>Nota per l'altro presidente (facoltativa)</label>
+      <textarea id="inp-nota" rows="2" placeholder="Motivazione, accordi…"></textarea>
+
+      <div class="preview" id="preview">Anteprima: —</div>
+
+      <div id="form-error" class="alert alert-error" style="display:none;margin-top:12px;"></div>
+
+      <div style="display:flex;gap:10px;margin-top:18px;">
+        <button class="btn btn-success" id="btn-invia" onclick="inviaScambio()">🔄 Invia proposta di scambio</button>
+        <a href="/mercato/inbox" class="btn btn-sm" style="background:var(--gray-200);color:var(--gray-700);">Annulla</a>
+      </div>
+      <% } %>
+    </div>
+
+    <% if (typeof scambiAperti !== 'undefined' && scambiAperti.length > 0) { %>
+    <div class="form-card" style="margin-top:18px;">
+      <h3 style="margin:0 0 10px;">Scambi in corso (<%= scambiAperti.length %>)</h3>
+      <% scambiAperti.forEach(s => { %>
+        <div class="scambio-card">
+          <div class="riga">
+            <strong><%= s.proponente ? s.proponente.nome : '—' %></strong> ↔ <strong><%= s.controparte ? s.controparte.nome : '—' %></strong>
+            · <span class="badge-stato stato-<%= s.stato %>"><%= s.stato %></span>
+          </div>
+          <% s.lati.forEach(l => { %>
+            <div class="riga">
+              <%= l.daTeam ? l.daTeam.nome : '—' %> cede <strong><%= l.giocatore ? l.giocatore.nome : '—' %></strong>
+              a <%= l.aTeam ? l.aTeam.nome : '—' %>
+              · <%= l.importoOfferta != null ? l.importoOfferta.toFixed(2) + ' M' : 'prezzo da definire' %>
+              <% if (l.categoriaProposta) { %> · <%= l.categoriaProposta %><% } %>
+            </div>
+          <% }) %>
+          <% if (s.movimenti.length) { %>
+            <div class="riga" style="color:var(--gray-500);">
+              Assestamento:
+              <% s.movimenti.forEach(m => { %>
+                <%= m.giocatore ? m.giocatore.nome : '—' %> <%= m.daCategoria %> → <%= m.aCategoria %>;
+              <% }) %>
+            </div>
+          <% } %>
+          <% if (s.stato === 'PENDING' && s.controparteId === myTeamId) { %>
+            <div class="hint">In attesa della tua risposta nell'<a href="/mercato/inbox">Inbox</a>.</div>
+          <% } else if (s.stato === 'PENDING') { %>
+            <div class="hint">In attesa di risposta.</div>
+          <% } %>
+        </div>
+      <% }) %>
+    </div>
+    <% } %>
+  </div>
+
+<script>
+  const MIN_PCT = <%= minPct %>;
+  const MAX_PCT = <%= maxPct %>;
+  const MIEI = <%- JSON.stringify(mieiGiocatori) %>;
+  const CAT_LABEL = { InRosa: 'In Rosa', FuoriRosa: 'Fuori Rosa', U21: 'U21' };
+
+  const elRicevuto = document.getElementById('sel-ricevo');
+  const elCeduto   = document.getElementById('sel-cedo');
+
+  function selectedData(sel) {
+    if (!sel || !sel.value) return null;
+    const opt = sel.selectedOptions[0];
+    return {
+      giocatoreId: parseInt(sel.value, 10),
+      nome:  opt.textContent.trim(),
+      ruolo: opt.dataset.ruolo,
+      cat:   opt.dataset.cat,
+      valore: opt.dataset.valore && opt.dataset.valore !== 'null' ? parseFloat(opt.dataset.valore) : null,
+    };
+  }
+
+  function aggiornaRange() {
+    const g = selectedData(elRicevuto);
+    const bar = document.getElementById('range-bar');
+    if (!g || g.valore == null) {
+      bar.textContent = 'Seleziona il giocatore che ricevi per vedere il range ammesso.';
+      return;
+    }
+    const min = Math.round(g.valore * MIN_PCT * 100) / 100;
+    const max = Math.round(g.valore * MAX_PCT * 100) / 100;
+    bar.innerHTML = 'Valore di mercato <strong>' + g.valore.toFixed(2) + ' M</strong> → offerta ammessa tra <strong>'
+      + min.toFixed(2) + ' M</strong> e <strong>' + max.toFixed(2) + ' M</strong>.';
+    const inp = document.getElementById('inp-importo');
+    if (inp) { inp.min = min; inp.max = max; if (!inp.value) inp.value = g.valore.toFixed(2); }
+  }
+
+  function aggiornaPreview() {
+    const cedo = selectedData(elCeduto);
+    const ricevo = selectedData(elRicevuto);
+    const cat = document.getElementById('sel-categoria');
+    const movs = leggiMosse();
+    const lines = [];
+    if (cedo && ricevo) {
+      lines.push('Cedi ' + cedo.nome + ' (' + cedo.cat + ') e ricevi ' + ricevo.nome + ' (' + ricevo.ruolo + ') in ' + CAT_LABEL[document.getElementById('sel-categoria').value] + '.');
+      if (cedo.ruolo !== ricevo.ruolo) {
+        lines.push('Ruoli diversi: servirà un assestamento (promuovi un ' + cedo.ruolo + ' da FuoriRosa/U21 e retrocedi un ' + ricevo.ruolo + ').');
+      }
+    } else {
+      lines.push('Seleziona i due giocatori.');
+    }
+    if (movs.length) lines.push('Mosse: ' + movs.map(m => {
+      const g = MIEI.find(x => x.giocatoreId === m.giocatoreId);
+      return (g ? g.nome : '#' + m.giocatoreId) + ' ' + CAT_LABEL[m.aCategoria];
+    }).join(', ') + '.');
+    const prev = document.getElementById('preview');
+    if (prev) prev.textContent = lines.join('\n');
+  }
+
+  // ── Mosse di assestamento (righe dinamiche) ────────────────────────────────
+  function opzioniGiocatori() {
+    return MIEI.map(g => '<option value="' + g.giocatoreId + '" data-cat="' + g.categoria + '">'
+      + '[' + g.ruolo + '] ' + g.nome + ' · ' + g.categoria + '</option>').join('');
+  }
+
+  function aggiungiMossa() {
+    const cont = document.getElementById('mosse-container');
+    if (!cont) return;
+    const row = document.createElement('div');
+    row.className = 'mossa-row';
+    row.innerHTML =
+      '<div><label style="margin-top:0;">Giocatore da spostare</label>' +
+      '<select class="mossa-giocatore" onchange="aggiornaPreview()"><option value="">—</option>' + opzioniGiocatori() + '</select></div>' +
+      '<div><label style="margin-top:0;">Nuova categoria</label>' +
+      '<select class="mossa-categoria" onchange="aggiornaPreview()">' +
+      '<option value="InRosa">In Rosa</option><option value="FuoriRosa">Fuori Rosa</option><option value="U21">U21</option>' +
+      '</select></div>' +
+      '<button type="button" class="btn-mini btn-del" onclick="this.parentNode.remove();aggiornaPreview();">✕</button>';
+    cont.appendChild(row);
+  }
+
+  function leggiMosse() {
+    return [...document.querySelectorAll('#mosse-container .mossa-row')]
+      .map(row => {
+        const g = row.querySelector('.mossa-giocatore');
+        const c = row.querySelector('.mossa-categoria');
+        if (!g || !g.value || !c || !c.value) return null;
+        return { giocatoreId: parseInt(g.value, 10), aCategoria: c.value };
+      })
+      .filter(Boolean);
+  }
+
+  async function inviaScambio() {
+    const btn = document.getElementById('btn-invia');
+    const errBox = document.getElementById('form-error');
+    errBox.style.display = 'none';
+
+    const payload = {
+      fantaTeamControparteId: <%= preselTeamId || 'null' %>,
+      giocatoreCedutoId:      elCeduto && elCeduto.value ? parseInt(elCeduto.value, 10) : null,
+      giocatoreRicevutoId:    elRicevuto && elRicevuto.value ? parseInt(elRicevuto.value, 10) : null,
+      importoOfferta:         parseFloat(document.getElementById('inp-importo').value),
+      anniContratto:          parseInt(document.getElementById('inp-anni').value, 10),
+      categoriaProposta:      document.getElementById('sel-categoria').value,
+      nota:                   document.getElementById('inp-nota').value,
+      movimenti:              leggiMosse(),
+    };
+
+    btn.disabled = true; btn.textContent = 'Invio…';
+    try {
+      const r = await fetch('/mercato/scambio', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await r.json();
+      if (data.ok) {
+        window.location.href = '/mercato/scambio?success=' + encodeURIComponent('Proposta di scambio inviata!') + '&teamId=' + payload.fantaTeamControparteId;
+      } else {
+        errBox.textContent = (data.errori && data.errori.length > 1) ? data.errori.join(' • ') : (data.error || 'Errore sconosciuto.');
+        errBox.style.display = 'block';
+      }
+    } catch (err) {
+      errBox.textContent = 'Errore di rete: ' + err.message;
+      errBox.style.display = 'block';
+    } finally {
+      btn.disabled = false; btn.textContent = '🔄 Invia proposta di scambio';
+    }
+  }
+
+  if (elRicevuto)  elRicevuto.addEventListener('change', () => { aggiornaRange(); aggiornaPreview(); });
+  if (elCeduto)    elCeduto.addEventListener('change', aggiornaPreview);
+  const elCat = document.getElementById('sel-categoria');
+  if (elCat) elCat.addEventListener('change', aggiornaPreview);
+  aggiornaRange();
+  aggiornaPreview();
+</script>
+</body>
+</html>

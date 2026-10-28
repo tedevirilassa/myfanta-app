@@ -668,3 +668,73 @@ model SostituzioneSvincolato {
   @@index([fantaTeamId, stato])
   @@map("sostituzioni_svincolato")
 }
+
+// ─── Scambio P2P ──────────────────────────────────────────────────────────────
+// Permuta tra due presidenti (tipicamente entrambi con la rosa piena): due
+// cessioni opposte eseguite in un'unica transazione, così lo slot liberato da
+// una delle due è quello occupato dall'altra. Le mosse di "assestamento"
+// (promozioni/retrocessioni interne a InRosa/FuoriRosa/U21) sono dichiarate dai
+// presidenti e validate sullo STATO FINALE della rosa.
+//
+// FantaTeam e Giocatore sono riferimenti scalari (senza @relation): lo scambio
+// non fa parte del grafo contratti e non necessita di back-relation sui team.
+
+enum StatoScambio {
+  PENDING
+  COMPLETED
+  REJECTED
+  CANCELLED
+  EXPIRED
+}
+
+model Scambio {
+  id            Int           @id @default(autoincrement())
+  proponenteId  Int                                // FantaTeam che propone
+  controparteId Int                                // FantaTeam che accetta/rifiuta
+  stato         StatoScambio  @default(PENDING)
+  nota          String?
+  motivoRifiuto String?
+  scadenzaAt    DateTime?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  lati      ScambioLato[]
+  movimenti ScambioMovimento[]
+
+  @@index([controparteId, stato])
+  @@index([proponenteId, stato])
+  @@map("scambi")
+}
+
+model ScambioLato {
+  id                Int            @id @default(autoincrement())
+  scambioId         Int
+  daTeamId          Int                                // chi cede (venditore)
+  aTeamId           Int                                // chi riceve (acquirente) e paga
+  giocatoreId       Int
+  importoOfferta    Decimal?       @db.Decimal(10, 2)  // null finché la controparte non fissa il prezzo
+  valoreRiferimento Decimal        @db.Decimal(10, 2)  // quotazione TM al momento della proposta
+  anniContratto     Int?                               // null finché la controparte non accetta
+  categoriaProposta CategoriaRosa?                     // dove va il giocatore nel team aTeamId
+  contrattoNuovoId  Int?
+  createdAt         DateTime       @default(now())
+
+  scambio Scambio @relation(fields: [scambioId], references: [id], onDelete: Cascade)
+
+  @@unique([scambioId, aTeamId])
+  @@map("scambio_lati")
+}
+
+model ScambioMovimento {
+  id          Int    @id @default(autoincrement())
+  scambioId   Int
+  fantaTeamId Int                                    // squadra che fa la mossa interna
+  giocatoreId Int
+  daCategoria String                                 // InRosa | FuoriRosa | U21
+  aCategoria  String
+
+  scambio Scambio @relation(fields: [scambioId], references: [id], onDelete: Cascade)
+
+  @@index([scambioId, fantaTeamId])
+  @@map("scambio_movimenti")
+}

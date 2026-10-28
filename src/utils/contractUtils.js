@@ -92,7 +92,38 @@ function calcolaPenaleTaglio(contratto = {}, today = new Date()) {
   return { anniRim, stipendio, penale };
 }
 
+/**
+ * STIPENDIO = quotazione × percentuale, arrotondato a 2 decimali.
+ * Usato da tutti i flussi che creano un contratto (P2P, scambi, asta differita).
+ */
+function calcolaStipendio(quotazioneValore, pct) {
+  return Math.round(Number(quotazioneValore) * Number(pct) * 100) / 100;
+}
+
+/**
+ * true se la decorrenza (formato "MM-YYYY") cade nel periodo estivo (lug–dic).
+ * Senza decorrenza (trasferimento immediato) usa il mese corrente.
+ */
+function isDecorrenzaEstiva(dataDecorrenza) {
+  const mm = parseInt((dataDecorrenza || "").split("-")[0], 10);
+  if (!mm) return (new Date().getMonth() + 1) >= 7;
+  return mm >= 7;
+}
+
+/**
+ * Rimborso stipendio al venditore in un trasferimento P2P:
+ * 100% della vecchia annualità in sessione estiva, 50% in quella invernale.
+ */
+function calcolaRimborsoStipendio(stipendioVecchio, dataDecorrenza) {
+  return isDecorrenzaEstiva(dataDecorrenza)
+    ? Math.round(Number(stipendioVecchio) * 100) / 100
+    : Math.round(Number(stipendioVecchio) * 0.5 * 100) / 100;
+}
+
 module.exports = {
   getRemainingContractYears,
   calcolaPenaleTaglio,
+  calcolaStipendio,
+  isDecorrenzaEstiva,
+  calcolaRimborsoStipendio,
 };
