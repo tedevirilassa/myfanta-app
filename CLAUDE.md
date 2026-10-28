@@ -241,6 +241,14 @@ Tramite script SSH2 in `scripts/`. DB su Render (PostgreSQL Frankfurt).
   `trattative_mercato` (le ALTER la referenziano). `prisma migrate dev` fallisce sulla shadow DB.
   Workaround: creare la cartella migration a mano, applicare il SQL con `prisma db execute --file`,
   marcare con `prisma migrate resolve --applied <name>` e poi `prisma generate`.
+- **Applicare una migration da qui (2026-10-28)**: in questa cartella `DATABASE_URL` punta a
+  `localhost:5432`, che esiste **solo sul server** → da qui non si connette. Il DB di produzione è su
+  `fantaserver` (PostgreSQL 18) raggiungibile via SSH. Usare:
+  `node scripts/db-exec-prod.js prisma/migrations/<nome>/migration.sql --migration-name <nome>`
+  (apre il tunnel SSH come `backup-db.js`, applica lo SQL in transazione e registra la riga in
+  `_prisma_migrations` con `applied_steps_count = 0`, cioè come `migrate resolve --applied`).
+  `--dry-run` esegue e fa ROLLBACK, `--force` riapplica. La migration è idempotente rispetto al
+  registro: se già presente esce senza fare nulla.
 
 ### Esuberi / slot rosa — slot "in arrivo" dall'asta
 - **Bug corretto (2026-09-16)**: con rosa esattamente piena (32/32) e un acquisto vinto all'asta
