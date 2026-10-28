@@ -47,12 +47,28 @@
       <div style="display:flex;align-items:center;gap:14px;margin-bottom:18px;">
         <div>
           <div style="font-size:1.1rem;font-weight:700;color:var(--green-dark);">
-            <%= myTeam.nome %> — Rosa: <%= totale %> / <%= maxTotale %>
+            <%= myTeam.nome %> — Rosa: <%= totale %> / <%= maxTotale %><% if (slotInArrivo > 0) { %> <span style="font-size:.85rem;color:#b45309;">+<%= slotInArrivo %> in arrivo</span><% } %>
           </div>
-          <% if (esubero > 0) { %>
+
+          <% if (slotInArrivo > 0) { %>
+            <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:12px 16px;margin-top:10px;font-size:.85rem;color:#1e40af;">
+              🎯 Hai <strong><%= slotInArrivo %></strong> acquisto/i vinto/i all'asta in attesa di conferma:
+              ognuno occuperà uno slot non appena lo confermi.
+            </div>
+          <% } %>
+
+          <% if (esubero > 0 && esuberoDaRichiedere > 0) { %>
             <div class="alert-esubero" style="margin-top:10px;margin-bottom:0;">
-              Rosa in esubero di <strong><%= esubero %> giocatore/i</strong>.
+              Devi liberare <strong><%= esubero %> slot</strong> per rientrare nel limite di <%= maxTotale %>:
+              hai <%= totale %> giocatori in rosa<% if (slotInArrivo > 0) { %> e <%= slotInArrivo %> acquisto/i dall'asta in attesa di conferma<% } %>.
+              <% if (slotInArrivo > 0) { %>
+                La rosa è già piena: l'acquisto all'asta non può essere confermato finché non liberi uno slot.
+              <% } %>
               Seleziona i giocatori da tagliare e invia la richiesta all'admin (scadenza 7 giorni).
+            </div>
+          <% } else if (esubero > 0) { %>
+            <div style="color:#b45309;font-weight:600;margin-top:8px;">
+              ⏳ Slot già richiesti: in attesa di approvazione admin. Nessuna nuova richiesta necessaria.
             </div>
           <% } else { %>
             <div style="color:#16a34a;font-weight:600;margin-top:8px;">✅ Nessun esubero. La rosa è nei limiti.</div>
@@ -70,12 +86,12 @@
         </div>
       <% } %>
 
-      <% if (esubero > 0) { %>
+      <% if (esuberoDaRichiedere > 0) { %>
       <form method="POST" action="/fanta/esuberi"
             onsubmit="return _validaForm(this)">
 
         <p style="font-size:.85rem;color:#6b7280;margin-bottom:12px;">
-          Seleziona esattamente <strong><%= esubero %></strong> giocatore/i da tagliare.
+          Seleziona esattamente <strong><%= esuberoDaRichiedere %></strong> giocatore/i da tagliare.
           I giocatori già con richiesta pendente sono disabilitati.
         </p>
 
@@ -118,7 +134,7 @@
         </div>
 
         <div style="margin-top:16px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
-          <span id="conto-sel" style="font-size:.87rem;color:#6b7280;">0 / <%= esubero %> selezionati</span>
+          <span id="conto-sel" style="font-size:.87rem;color:#6b7280;">0 / <%= esuberoDaRichiedere %> selezionati</span>
           <button type="submit" id="btn-invia"
             style="padding:10px 22px;background:var(--green-dark);color:#fff;border:none;border-radius:8px;font-weight:700;cursor:pointer;font-size:.9rem;">
             ✂️ Invia richiesta di taglio all'admin
@@ -130,7 +146,7 @@
   </div>
 
   <script>
-    const ESUBERO = <%= esubero %>;
+    const ESUBERO = <%= esuberoDaRichiedere %>;
     function _aggiornaConto() {
       const sel = document.querySelectorAll('.chk-taglio:checked:not(:disabled)').length;
       document.getElementById('conto-sel').textContent = sel + ' / ' + ESUBERO + ' selezionati';

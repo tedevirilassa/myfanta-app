@@ -6,6 +6,9 @@
 //
 // Idempotenza: parametro DB `chiusura_offerte_ultimo_invio` = ISO date
 // dell'asta processata. Non invia una seconda volta per la stessa asta.
+//
+// Se l'asta non ha nessuna nomination non invia nulla (né email né WhatsApp):
+// non c'è niente da chiudere e niente da rivelare.
 'use strict';
 
 const cron            = require('node-cron');
@@ -66,6 +69,18 @@ async function _run() {
     const numNom = await prisma.nomination.count({
       where: { auctionDate, status: { not: 'CANCELLED' } },
     });
+
+    // Nessuna nomination per questa asta: niente da chiudere, nessuna notifica
+    if (numNom === 0) {
+      await prisma.parametro.upsert({
+        where:  { chiave: PARAM_KEY },
+        update: { valore: auctionKey },
+        create: { chiave: PARAM_KEY, valore: auctionKey, descrizione: 'Data ultima asta per cui è stata inviata la notifica chiusura offerte' },
+      }).catch(() => {});
+      parametriService.invalidateCache();
+      console.log(`[chiusura-offerte] Nessuna nomination per l'asta ${auctionKey}: nessuna notifica inviata`);
+      return;
+    }
 
     const scadenzaRivelazioneGiorno = dateOverride ? GIORNI_IT[day] : GIORNI_IT[(astaGiorno + 1) % 7];
     const scadenzaStr = `${scadenzaRivelazioneGiorno} alle ore ${String(oraChiusura).padStart(2,'0')}:00`;

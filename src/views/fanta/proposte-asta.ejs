@@ -15,6 +15,7 @@
     .proposta-card.accepted  { border-left-color:#16a34a; opacity:.75; }
     .proposta-card.expired   { border-left-color:#6b7280; opacity:.65; }
     .proposta-card.released  { border-left-color:#dc2626; opacity:.65; }
+    .proposta-card.cancelled { border-left-color:#9ca3af; opacity:.6; }
 
     .proposta-header {
       display:flex; align-items:center; justify-content:space-between;
@@ -28,6 +29,8 @@
     .badge-ACCEPTED      { background:#dcfce7; color:#166534; border:1px solid #16a34a; }
     .badge-EXPIRED_AUTO  { background:#f3f4f6; color:#374151; border:1px solid #9ca3af; }
     .badge-RELEASED      { background:#fee2e2; color:#b91c1c; border:1px solid #fca5a5; }
+    .badge-CANCELLED     { background:#f3f4f6; color:#6b7280; border:1px solid #9ca3af; }
+    .badge-ACCEPTED_DEFERRED { background:#eef2ff; color:#3730a3; border:1px solid #6366f1; }
 
     .proposta-body { padding:16px 18px; }
     .costs-row { display:flex; gap:20px; flex-wrap:wrap; margin-bottom:14px; }
@@ -73,6 +76,7 @@
     <div class="page-header">
       <h1>🏆 Le mie proposte asta</h1>
       <p>Hai 7 giorni dall'assegnazione per scegliere durata e posizione in rosa. Dopo la scadenza il giocatore viene inserito automaticamente in Fuori Rosa con 1 anno di contratto.</p>
+      <p style="font-size:.78rem;color:var(--gray-500);">Gli acquisti fatti a <strong>mercato chiuso</strong> restano "🔒 in arrivo": il prezzo è già pagato, entrano in rosa e pagano lo stipendio all'apertura del mercato (01/07 o 01/01).</p>
     </div>
 
     <% if (error) { %>
@@ -149,7 +153,48 @@
             — <span class="days <%= daysLeft > 2 ? 'ok' : '' %>"><%= daysLeft %> giorn<%= daysLeft === 1 ? 'o' : 'i' %> rimanent<%= daysLeft === 1 ? 'e' : 'i' %></span>
           </div>
 
-          <% if (rosaInfo && rosaInfo.totale >= rosaInfo.maxTotale) { %>
+          <% if (p.differitaAl) { %>
+          <% /* ── ACQUISTO A MERCATO CHIUSO (Art. 20): entra in rosa alla decorrenza ── */ %>
+          <% var _decLabel = new Date(p.differitaAl).toLocaleDateString('it-IT', { day:'2-digit', month:'2-digit', year:'numeric' }); %>
+          <div style="background:#eef2ff;color:#3730a3;border-left:4px solid #6366f1;border-radius:6px;padding:10px 14px;font-size:.82rem;font-weight:600;margin-bottom:10px;">
+            🔒 <strong>Acquisto a mercato chiuso</strong> — il prezzo l'hai già pagato all'aggiudicazione.
+            Il giocatore entra in rosa e lo stipendio viene calcolato (sul valore aggiornato) il <strong><%= _decLabel %></strong>, all'apertura del mercato.
+          </div>
+          <form method="POST" action="/fanta/proposte-asta/<%= p.id %>/conferma">
+            <div class="form-row">
+              <div class="form-field">
+                <label>Durata contratto</label>
+                <select name="durataContratto">
+                  <% for (let d = durataMin; d <= durataMax; d++) { %>
+                  <option value="<%= d %>" <%= d === p.durataContratto ? 'selected' : '' %>><%= d %> ann<%= d === 1 ? 'o' : 'i' %></option>
+                  <% } %>
+                </select>
+              </div>
+              <div class="form-field">
+                <label>Posizione in rosa dal <%= _decLabel %></label>
+                <select name="categoria">
+                  <option value="InRosa"    <%= p.categoria === 'InRosa'    ? 'selected' : '' %>>In Rosa</option>
+                  <option value="FuoriRosa" <%= p.categoria !== 'U21'      ? 'selected' : '' %>>Fuori Rosa</option>
+                  <option value="U21"       <%= p.categoria === 'U21'       ? 'selected' : '' %>>U21</option>
+                </select>
+                <small style="color:#6b7280;">Se alla decorrenza la categoria scelta è piena, il giocatore entra automaticamente in <strong>Fuori Rosa</strong>.</small>
+              </div>
+              <% if (rosaInfo && rosaInfo.totale >= rosaInfo.maxTotale) { %>
+              <div class="form-field" style="min-width:320px;">
+                <label style="color:#b91c1c;">Rosa piena (<%= rosaInfo.totale %>/<%= rosaInfo.maxTotale %>): chi taglierai il <%= _decLabel %>? *</label>
+                <select name="taglioContrattoId" required>
+                  <option value="">— seleziona il giocatore da tagliare —</option>
+                  <% (rosaInfo.contratti || []).forEach(function(c) { %>
+                  <option value="<%= c.id %>"><%= c.giocatore.nome %> (<%= c.giocatore.ruolo %>) — <%= c.anniRim %> ann<%= c.anniRim === 1 ? 'o' : 'i' %> residu<%= c.anniRim === 1 ? 'o' : 'i' %> · <%= c.penale > 0 ? 'penale ' + c.penale.toFixed(2) + ' M' : 'nessuna penale' %></option>
+                  <% }); %>
+                </select>
+                <small style="color:#b91c1c;">Penale di lega: 1 annualità di stipendio per ogni anno di contratto oltre il primo. Con 1 anno residuo non c'è penale (e lo stipendio non viene rimborsato).</small>
+              </div>
+              <% } %>
+              <button type="submit" class="btn-conferma">✅ Conferma acquisto (decorrenza <%= _decLabel %>)</button>
+            </div>
+          </form>
+          <% } else if (rosaInfo && rosaInfo.totale >= rosaInfo.maxTotale) { %>
           <div style="background:#fee2e2;color:#b91c1c;border-left:4px solid #dc2626;border-radius:6px;padding:10px 14px;font-size:.82rem;font-weight:600;">
             Rosa piena (<%= rosaInfo.totale %>/<%= rosaInfo.maxTotale %>): richiedi il taglio di un giocatore e attendi l'approvazione dell'admin.
             <a href="/fanta/esuberi" style="color:#991b1b;text-decoration:underline;">Gestisci richiesta di taglio</a>
@@ -209,7 +254,7 @@
           const offerta = parseFloat(p.offerta);
           const stip    = parseFloat(p.stipendio);
           const cTot    = parseFloat(p.costoTotale);
-          const statusLabel = { ACCEPTED: 'Accettata', EXPIRED_AUTO: 'Auto-scaduta (FR 1 anno)', RELEASED: 'Rimesso sul mercato' };
+          const statusLabel = { ACCEPTED: 'Accettata', EXPIRED_AUTO: 'Auto-scaduta (FR 1 anno)', RELEASED: 'Rimesso sul mercato', CANCELLED: 'Assegnazione annullata', ACCEPTED_DEFERRED: 'Confermata — entra in rosa alla decorrenza', ACTIVATED: 'Entrato in rosa' };
         %>
         <div class="proposta-card <%= p.status.toLowerCase().replace('_', '-').replace('expired-auto','expired') %>">
           <div class="proposta-header">

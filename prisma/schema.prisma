@@ -399,6 +399,11 @@ model Nomination {
   auctionDate DateTime
   createdAt   DateTime         @default(now())
   status      NominationStatus @default(PENDING)
+  // Valore TM BLOCCATO al momento della nomination = "valore base" dell'asta.
+  // Senza questo snapshot lo scraping successivo farebbe lievitare (o crollare)
+  // il prezzo base di un giocatore già nominato: chi lo nomina quando vale X
+  // mantiene X come prezzo di partenza. null = nomination pre-feature.
+  valoreNomina Decimal?        @db.Decimal(10, 2)
   giocatore   Giocatore        @relation(fields: [giocatoreId], references: [id])
   user        User             @relation(fields: [userId], references: [id])
 
@@ -449,6 +454,8 @@ model PropostaContrattoAsta {
   scadenzaAt      DateTime
   dataStipula     String        // MM-YYYY
   contrattoId     Int?          // popolato quando ACCEPTED/EXPIRED_AUTO
+  differitaAl     DateTime?     // acquisto a mercato CHIUSO: decorrenza (attivazione + stipendio) all'apertura del mercato standard
+  taglioContrattoId Int?        // contratto dichiarato dal presidente da tagliare all'attivazione (se rosa piena)
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
   giocatore       Giocatore     @relation(fields: [giocatoreId], references: [id])
@@ -458,6 +465,7 @@ model PropostaContrattoAsta {
   @@unique([giocatoreId, auctionDate])
   @@index([userId, status])
   @@index([scadenzaAt, status])
+  @@index([differitaAl, status])
   @@map("proposte_contratto_asta")
 }
 

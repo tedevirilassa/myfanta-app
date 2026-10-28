@@ -61,6 +61,14 @@
       <span class="badge-pct">Stipendio: <%= (stipendioPct * 100).toFixed(0) %>%</span>
     </div>
 
+    <% if (typeof sessione !== 'undefined' && sessione && sessione.differita) { %>
+      <div style="background:#eef2ff;color:#3730a3;border-left:4px solid #6366f1;border-radius:6px;padding:10px 16px;margin-bottom:16px;font-weight:600;">
+        🔒 <strong>Mercato CHIUSO</strong> (Art. 20): a questa asta si paga <strong>solo il cartellino</strong>.
+        I giocatori entreranno in rosa il <strong><%= sessione.etichetta %></strong>, con lo stipendio calcolato
+        allora sul valore aggiornato. Il budget qui sotto conta quindi il solo prezzo, senza stipendio.
+      </div>
+    <% } %>
+
     <% if (error) { %>
       <div class="alert alert-error" style="margin-bottom:16px;"><%= error %></div>
     <% } %>
@@ -101,7 +109,7 @@
                 <% if (r.asgn) { %>
                   <span class="winner"><%= r.asgn.presidenteNome %></span>
                   <span style="font-size:.72rem;color:var(--gray-400);margin-left:4px;"><%= r.asgn.teamNome %></span>
-                  <% if (r.asgn._isVirtual) { %><span class="virtual">base</span><% } %>
+                  <% if (r.asgn._isVirtual) { %><span class="virtual" title="Prezzo base bloccato al giorno della nomination (non la quotazione attuale)">base</span><% } %>
                 <% } else { %>
                   <span class="no-winner">— non assegnato</span>
                 <% } %>
@@ -112,7 +120,7 @@
               <td>
                 <div class="secondary-offers">
                   <% r.pool.slice(1, 4).forEach(function(o) { %>
-                    <span><%= o.presidenteNome %>: <%= o.importo.toFixed(1) %>M<% if (o._isVirtual) { %><em style="color:#854d0e">(base)</em><% } %></span>
+                      <span><%= o.presidenteNome %>: <%= o.importo.toFixed(1) %>M<% if (o._isVirtual) { %><em style="color:#854d0e" title="Prezzo base bloccato al giorno della nomination">(base)</em><% } %></span>
                   <% }) %>
                   <% if (r.pool.length > 4) { %><span style="color:var(--gray-300);">+<%= r.pool.length - 4 %></span><% } %>
                 </div>

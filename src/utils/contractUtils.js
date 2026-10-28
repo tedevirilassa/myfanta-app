@@ -70,6 +70,29 @@ function getRemainingContractYears(expiryDate, today = new Date()) {
   return Math.ceil(mesiRimanenti / 12);
 }
 
+/**
+ * PENALE PER IL TAGLIO DI UN CONTRATTO (regola di lega).
+ *
+ * - 1 anno residuo (o 0)  → NESSUNA penale, e lo stipendio NON viene rimborsato;
+ * - 2 o più anni residui  → 1 annualità di stipendio per OGNI anno oltre il primo
+ *                           (2 anni → 1 stipendio, 3 anni → 2 stipendi, ...).
+ *
+ * `stipendio` = annualità del contratto = `importoOperazione`.
+ * Ogni flusso che taglia un giocatore (taglio diretto, richieste di taglio,
+ * mercato P2P, attivazione degli acquisti a mercato chiuso) DEVE passare da qui.
+ *
+ * @param {object} contratto { dataFine, durataContratto, importoOperazione }
+ * @param {Date} [today] Riferimento "oggi" (override per i test)
+ * @returns {{anniRim:number, stipendio:number, penale:number}}
+ */
+function calcolaPenaleTaglio(contratto = {}, today = new Date()) {
+  const anniRim   = getRemainingContractYears(contratto.dataFine, today) ?? contratto.durataContratto ?? 0;
+  const stipendio = contratto.importoOperazione ? Number(contratto.importoOperazione) : 0;
+  const penale    = anniRim > 1 ? Math.round((anniRim - 1) * stipendio * 100) / 100 : 0;
+  return { anniRim, stipendio, penale };
+}
+
 module.exports = {
   getRemainingContractYears,
+  calcolaPenaleTaglio,
 };

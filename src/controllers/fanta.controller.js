@@ -1,10 +1,13 @@
 // src/controllers/fanta.controller.js
 const prisma  = require("../lib/prisma");
 const parametriService = require("../services/parametri.service");
-const { getRemainingContractYears } = require("../utils/contractUtils");
+const { getRemainingContractYears, calcolaPenaleTaglio } = require("../utils/contractUtils");
 const { getNextAstaDay, isNominationWindowOpen } = require("../utils/nomination");
 const snapshotSvc = require("../services/snapshot-finanze.service");
 const { sendEmailTo } = require("../services/email.service");
+const scrapingStats = require("../services/scraping-stats.service");
+const mercatoSessioni = require("../services/mercato-sessioni.service");
+const { calcDataFine } = require("../services/acquisti-differiti.service");
 
 async function showClassifica(req, res) {
   try {
@@ -514,8 +517,40 @@ async function showListaGiocatori(req, res) {
       }
     }
 
+    // Acquisti a MERCATO CHIUSO (Art. 20): giocatori già aggiudicati che entreranno
+    // in rosa alla decorrenza. Servono alla view per non mostrare "🔒 Nominato"
+    // (che fa pensare a un'asta in corso) ma lo stato reale.
+    const acquistiInArrivoByGiocatore = {};
+    try {
+      const differite = await prisma.propostaContrattoAsta.findMany({
+        where: {
+          differitaAl: { not: null },
+          status:      { notIn: ['CANCELLED', 'RELEASED', 'ACTIVATED'] },
+          giocatoreId: { in: giocatori.map(g => g.id) },
+        },
+        select: {
+          giocatoreId: true, differitaAl: true, offerta: true, categoria: true, durataContratto: true,
+          fantaTeam: { select: { id: true, nome: true, user: { select: { nickname: true } } } },
+        },
+      });
+      for (const d of differite) {
+        acquistiInArrivoByGiocatore[d.giocatoreId] = {
+          teamId:        d.fantaTeam?.id || null,
+          teamNome:      d.fantaTeam?.nome || null,
+          presidente:    d.fantaTeam?.user?.nickname || null,
+          categoria:     d.categoria,
+          durata:        d.durataContratto,
+          offerta:       d.offerta != null ? Number(d.offerta) : null,
+          decorrenza:    d.differitaAl,
+          decorrenzaStr: d.differitaAl.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' }),
+        };
+      }
+    } catch (err) {
+      console.error("showListaGiocatori acquisti in arrivo error:", err.message);
+    }
+
     res.render("fanta/lista-giocatori", {
-      giocatori, ruoliEstesi, squadre, prelazioniByGiocatore,
+      giocatori, ruoliEstesi, squadre, prelazioniByGiocatore, acquistiInArrivoByGiocatore,
       currentUser: req.user,
       gSaved:   req.query.gSaved === "1",
       gDeleted: req.query.gDeleted === "1",
@@ -541,6 +576,7 @@ async function showListaGiocatori(req, res) {
       dateDisponibili: [], dataFiltro: null, valoriStorici: null,
       nextMonday: null, windowOpen: false, mieNominations: [], maxNominationsPerAsta: 2, nominationsInviate: false, userCrediti: 0,
       prelazioniByGiocatore: {},
+      acquistiInArrivoByGiocatore: {},
     });
   }
 }
@@ -1360,7 +1396,10 @@ async function showStoricoAste(req, res) {
         nome:    n.giocatore.nome,
         ruolo:   n.giocatore.ruolo,
         squadra: n.giocatore.squadra,
-        valore:  n.giocatore.valore ? Number(n.giocatore.valore) : null,
+        // Valore base dell'asta = quotazione bloccata alla nomination
+        valore:  n.valoreNomina != null
+          ? Number(n.valoreNomina)
+          : (n.giocatore.valore ? Number(n.giocatore.valore) : null),
         nominatoDa: n.user?.nickname || n.user?.email?.split('@')[0] || '?',
         offerte: oferteByGiocatore[n.giocatore.id] || [],
         vincitore: vincitriciByGiocatore[n.giocatore.id] || null,
@@ -2106,6 +2145,20 @@ async function showStatistiche(req, res) {
       }
     }
 
+    // ── Impatto scraping (solo se la tab dedicata è richiesta: query pesanti) ──
+    let impattoScraping = null;
+    if (String(req.query.tab || '') === 'scraping') {
+      try {
+        impattoScraping = await scrapingStats.getImpattoScraping({
+          runId:    req.query.run || null,
+          myTeamId: myTeam ? myTeam.id : null,
+        });
+      } catch (errScraping) {
+        console.error('showStatistiche impatto scraping error:', errScraping.message);
+        impattoScraping = { error: errScraping.message, runs: [], run: null, teams: [], migliorati: [], peggiorati: [], altre: [], kpi: {} };
+      }
+    }
+
     // ── Chart JSON (dati lega + cruscotto unificati) ──────────────────────────
     const allNomi = [...new Set(snapshotsTutti.flatMap(s => s.righe.map(r => r.nomePresidente)))];
     const _snapLabel = s => {
@@ -2170,6 +2223,7 @@ async function showStatistiche(req, res) {
       pvTopAffariAsta, pvTopSopravvalutazioniAsta,
       chartJson,
       evoluzioneRoseJson,
+      impattoScraping,
       error: null,
     });
   } catch (err) {
@@ -2182,6 +2236,7 @@ async function showStatistiche(req, res) {
       ...pv,
       chartJson: '{}',
       evoluzioneRoseJson: '{"labels":[],"datasets":[]}',
+      impattoScraping: null,
       error: 'Errore nel caricamento: ' + err.message,
     });
   }
@@ -2225,7 +2280,87 @@ async function showArchivioMercato(req, res) {
   }
 }
 
-module.exports = { showClassifica, showListaGiocatori, showRose, showRosaDettaglio, showRegolamento, showDashboard, showRinnoviCheck, showMovimenti, showStoricoAste, showPlusvalenze, showStatistiche, showModificaRosa, saveModificaRosa, showArchivioMercato, spostaCategoriaRosa, toggleCedibile, promuoviSostitutoSvincolato, ignoraSostituzioneSvincolato };
+// ── GET /fanta/acquisti-mercato-chiuso ───────────────────────────────────────
+// Elenco PUBBLICO degli acquisti perfezionati a MERCATO CHIUSO (Art. 20):
+// il prezzo è già pagato, il giocatore entra in rosa all'apertura della sessione
+// successiva e lo stipendio si calcola allora sul valore aggiornato.
+async function showAcquistiMercatoChiuso(req, res) {
+  const vuoto = { currentUser: req.user, rows: [], teams: [], totaleLega: 0, sessione: null, adesso: new Date() };
+  try {
+    const params = await parametriService.getAll();
+    const proposte = await prisma.propostaContrattoAsta.findMany({
+      where: {
+        differitaAl: { not: null },
+        status:      { notIn: ['CANCELLED', 'RELEASED', 'ACTIVATED'] },
+      },
+      include: {
+        giocatore: { select: { id: true, nome: true, ruolo: true, squadra: true, valore: true, eta: true } },
+        fantaTeam: { include: { user: { select: { id: true, nickname: true, email: true } } } },
+      },
+      orderBy: [{ differitaAl: 'asc' }, { offerta: 'desc' }],
+    });
+
+    // Tagli dichiarati alla conferma (con penale di lega)
+    const tagliIds = proposte.map(p => p.taglioContrattoId).filter(Boolean);
+    const tagli = tagliIds.length
+      ? await prisma.contratto.findMany({
+          where:  { id: { in: tagliIds } },
+          select: {
+            id: true, dataFine: true, durataContratto: true, importoOperazione: true,
+            giocatore: { select: { nome: true, ruolo: true } },
+          },
+        })
+      : [];
+    const taglioById = new Map(tagli.map(t => [t.id, { ...t, ...calcolaPenaleTaglio(t) }]));
+
+    const rows = proposte.map(p => {
+      const tg = taglioById.get(p.taglioContrattoId);
+      const decorrenza = p.differitaAl;
+      const durata     = p.durataContratto || 1;
+      return {
+        id:            p.id,
+        status:        p.status,
+        confermata:    p.status === 'ACCEPTED_DEFERRED',
+        presidente:    p.fantaTeam?.user?.nickname || p.fantaTeam?.user?.email?.split('@')[0] || '?',
+        teamId:        p.fantaTeamId,
+        teamNome:      p.fantaTeam?.nome || '?',
+        giocatore:     p.giocatore,
+        prezzo:        Number(p.offerta),
+        categoria:     p.categoria || 'FuoriRosa',
+        durata,
+        decorrenza,
+        decorrenzaStr: decorrenza.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' }),
+        dataFine:      calcDataFine(mercatoSessioni.meseAnno(decorrenza), durata, params),
+        taglioNome:    tg?.giocatore?.nome || null,
+        taglioRuolo:   tg?.giocatore?.ruolo || null,
+        taglioPenale:  tg ? tg.penale : null,
+      };
+    });
+
+    const perTeam = new Map();
+    for (const r of rows) {
+      if (!perTeam.has(r.teamId)) perTeam.set(r.teamId, { teamId: r.teamId, teamNome: r.teamNome, presidente: r.presidente, righe: [], totale: 0, penali: 0 });
+      const t = perTeam.get(r.teamId);
+      t.righe.push(r);
+      t.totale = Math.round((t.totale + r.prezzo) * 100) / 100;
+      t.penali = Math.round((t.penali + (r.taglioPenale || 0)) * 100) / 100;
+    }
+    const teams      = [...perTeam.values()].sort((a, b) => b.totale - a.totale);
+    const totaleLega = Math.round(rows.reduce((s, r) => s + r.prezzo, 0) * 100) / 100;
+
+    res.render('fanta/acquisti-mercato-chiuso', {
+      currentUser: req.user,
+      rows, teams, totaleLega,
+      sessione: mercatoSessioni.decorrenzaAcquisto(params, new Date()),
+      adesso:   new Date(),
+    });
+  } catch (err) {
+    console.error('showAcquistiMercatoChiuso error:', err.message);
+    res.render('fanta/acquisti-mercato-chiuso', vuoto);
+  }
+}
+
+module.exports = { showClassifica, showListaGiocatori, showRose, showRosaDettaglio, showRegolamento, showDashboard, showRinnoviCheck, showMovimenti, showStoricoAste, showPlusvalenze, showStatistiche, showModificaRosa, saveModificaRosa, showArchivioMercato, showAcquistiMercatoChiuso, spostaCategoriaRosa, toggleCedibile, promuoviSostitutoSvincolato, ignoraSostituzioneSvincolato };
 
 // ── POST /fanta/rose/cedibile/toggle ─────────────────────────────────────────
 async function toggleCedibile(req, res) {
@@ -2400,6 +2535,35 @@ async function showRose(req, res) {
 
     const ruoloOrdine = { P: 0, D: 1, C: 2, A: 3 };
 
+    // Acquisti a MERCATO CHIUSO in arrivo (Art. 20): sezione mostrata dopo gli U21
+    // di ogni squadra, così la vedono TUTTI i presidenti anche dalla pagina Rose.
+    const proposteDifferite = await prisma.propostaContrattoAsta.findMany({
+      where: {
+        differitaAl: { not: null },
+        status:      { notIn: ['CANCELLED', 'RELEASED', 'ACTIVATED'] },
+      },
+      select: {
+        fantaTeamId: true, offerta: true, categoria: true, durataContratto: true, differitaAl: true,
+        giocatore: { select: { id: true, nome: true, ruolo: true, squadra: true, eta: true, valore: true, transfermarktId: true } },
+      },
+      orderBy: [{ differitaAl: 'asc' }, { offerta: 'desc' }],
+    });
+    const inArrivoByTeam = new Map();
+    for (const p of proposteDifferite) {
+      if (!inArrivoByTeam.has(p.fantaTeamId)) inArrivoByTeam.set(p.fantaTeamId, []);
+      inArrivoByTeam.get(p.fantaTeamId).push({
+        giocatore:     p.giocatore,
+        offerta:       p.offerta != null ? Number(p.offerta) : null,
+        categoria:     p.categoria,
+        durata:        p.durataContratto,
+        decorrenza:    p.differitaAl,
+        decorrenzaStr: p.differitaAl.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' }),
+      });
+    }
+    const decorrenzaLabel = proposteDifferite.length
+      ? proposteDifferite.map(p => p.differitaAl).sort((a, b) => a - b)[0].toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' })
+      : null;
+
     const roseData = teams.map((team) => {
       const rosaMap = {};
       team.rosaGiocatori.forEach((r) => { rosaMap[r.giocatoreId] = r.categoria; });
@@ -2442,6 +2606,7 @@ async function showRose(req, res) {
         inRosa,
         fuoriRosa,
         u21,
+        inArrivo: inArrivoByTeam.get(team.id) || [],
         totale: giocatori.length,
       };
     });
@@ -2450,6 +2615,7 @@ async function showRose(req, res) {
       roseData,
       stagione,
       params,
+      decorrenzaLabel,
       currentUser: req.user,
       error: null,
     });
@@ -2459,6 +2625,7 @@ async function showRose(req, res) {
       roseData: [],
       stagione: "",
       params: {},
+      decorrenzaLabel: null,
       currentUser: req.user,
       error: "Errore nel caricamento: " + err.message,
     });
@@ -2538,6 +2705,60 @@ async function showRosaDettaglio(req, res) {
       }
     }
 
+    // Acquisti a MERCATO CHIUSO (Art. 20): in arrivo alla decorrenza + chi è
+    // destinato al taglio all'apertura del mercato standard.
+    let acquistiDifferiti = null;
+    try {
+      const propDifferite = await prisma.propostaContrattoAsta.findMany({
+        where:  {
+          fantaTeamId,
+          differitaAl: { not: null },
+          status:      { notIn: ['CANCELLED', 'RELEASED', 'ACTIVATED'] },
+        },
+        select: {
+          id: true, status: true, differitaAl: true, offerta: true, categoria: true,
+          durataContratto: true, taglioContrattoId: true,
+          giocatore: { select: { id: true, nome: true, ruolo: true, squadra: true, valore: true, eta: true } },
+        },
+        orderBy: { differitaAl: 'asc' },
+      });
+      if (propDifferite.length > 0) {
+        const tagliIds = propDifferite.map(p => p.taglioContrattoId).filter(Boolean);
+        const tagli = tagliIds.length
+          ? await prisma.contratto.findMany({
+              where:  { id: { in: tagliIds } },
+              select: {
+                id: true, giocatoreId: true, dataFine: true, durataContratto: true,
+                importoOperazione: true,
+                giocatore: { select: { nome: true, ruolo: true } },
+              },
+            })
+          : [];
+        // Penale di lega del taglio dichiarato (1 stipendio per ogni anno oltre il primo)
+        const taglioById = new Map(tagli.map(t => [t.id, { ...t, ...calcolaPenaleTaglio(t) }]));
+        acquistiDifferiti = {
+          data: propDifferite.map(p => {
+            const tg = taglioById.get(p.taglioContrattoId);
+            return {
+              ...p,
+              taglioNome:    tg?.giocatore?.nome || null,
+              taglioRuolo:   tg?.giocatore?.ruolo || null,
+              taglioPenale:  tg ? tg.penale : null,
+              taglioAnniRim: tg ? tg.anniRim : null,
+            };
+          }),
+          taglioGiocatoreIds: tagli.map(t => t.giocatoreId),
+          // Data dell'apertura del mercato in cui entreranno (la più vicina)
+          decorrenzaLabel: (() => {
+            const d = propDifferite.map(p => p.differitaAl).filter(Boolean).sort((a, b) => a - b)[0];
+            return d ? d.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' }) : null;
+          })(),
+        };
+      }
+    } catch (err) {
+      console.error("showRosaDettaglio acquisti differiti error:", err.message);
+    }
+
     res.render("fanta/rosa-dettaglio", {
       fantaTeam,
       presidente: fantaTeam.user?.nickname || fantaTeam.user?.email || "—",
@@ -2546,6 +2767,7 @@ async function showRosaDettaglio(req, res) {
       isOwner,
       params,
       sostituzioni: sostituzioniData,
+      acquistiDifferiti,
       currentUser: req.user,
       error: null,
       message: req.query.message ? decodeURIComponent(req.query.message) : null,

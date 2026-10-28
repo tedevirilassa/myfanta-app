@@ -9,7 +9,7 @@ const parametriService = require("../services/parametri.service");
 const { modificaCreditiTeam, CAUSALI } = require("../services/finanze.service");
 const { withMovimentoNotifiche } = require("../services/notifiche-movimento.service");
 const { createNotificaBanner } = require("../services/notifiche.service");
-const { getRemainingContractYears } = require("../utils/contractUtils");
+const { calcolaPenaleTaglio } = require("../utils/contractUtils");
 
 // ── Costanti rimosse: i valori sono ora in tabella Parametro ─────────────────────
 // mercato_p2p_delta            (default 0.40)
@@ -64,6 +64,101 @@ function isDecorrenzaImmediata(dataDecorrenza) {
   const [mm, yyyy] = dataDecorrenza.split("-").map(Number);
   const oggi = new Date();
   return oggi.getFullYear() === yyyy && (oggi.getMonth() + 1) === mm;
+}
+
+// ── Etichette categorie rosa (messaggi di errore) ─────────────────────────────
+const CAT_LABEL_P2P = { InRosa: "In Rosa", FuoriRosa: "Fuori Rosa", U21: "U21" };
+
+/**
+ * Rosa al limite massimo: valida la dichiarazione del giocatore da tagliare che
+ * accompagna l'offerta P2P. L'admin deve approvare il taglio prima che il
+ * venditore possa rispondere (guard in rispondiOfferta).
+ *
+ * Con taglio IMMEDIATO lo slot si libera subito e deve essere esattamente quello
+ * che serve al nuovo acquisto → il giocatore da tagliare deve occupare la stessa
+ * categoria di destinazione (e lo stesso ruolo se la destinazione è In Rosa).
+ * Con taglio differito (FINE_STAGIONE / NON_RINNOVO) lo slot si libera a fine
+ * stagione insieme all'attivazione del trasferimento differito: nessun vincolo.
+ *
+ * Popola req._taglio* e ritorna null se valida, altrimenti { error, rosaColma }.
+ */
+async function _validaTaglioDichiarato({ req, myTeam, catDest, ruoloNuovo, totalePlayers, maxTotale, decorrenzaImmediata = false }) {
+  const taglioContrattoId = req.body.taglioContrattoId ? parseInt(req.body.taglioContrattoId, 10) : null;
+  if (!taglioContrattoId || isNaN(taglioContrattoId)) {
+    return {
+      error: `Rosa al completo (${totalePlayers}/${maxTotale} slot). Dichiara il taglio di un giocatore per procedere con l'offerta.`,
+      rosaColma: true,
+    };
+  }
+
+  const _tipiValidi = ['IMMEDIATO', 'FINE_STAGIONE', 'NON_RINNOVO'];
+  const taglioTipo  = _tipiValidi.includes(req.body.taglioTipo) ? req.body.taglioTipo : 'IMMEDIATO';
+
+  // Un'offerta con decorrenza immediata richiede un taglio che liberi lo slot
+  // subito: il taglio al 30/06 o il non-rinnovo lo liberano solo a fine stagione.
+  if (decorrenzaImmediata && taglioTipo !== 'IMMEDIATO') {
+    return {
+      error: "Con un'offerta a decorrenza immediata serve un taglio immediato: il taglio al 30 giugno / il non-rinnovo libera lo slot solo a fine stagione.",
+      rosaColma: true,
+    };
+  }
+
+  // Valida il contratto dichiarato (ownership + validità)
+  const _cTaglio = await prisma.contratto.findFirst({
+    where:   { id: taglioContrattoId, fantaTeamId: myTeam.id, tipo: 'Acquisto', valido: true },
+    include: { giocatore: { select: { id: true, ruolo: true, nome: true } } },
+  });
+  if (!_cTaglio) {
+    return { error: 'Contratto dichiarato non trovato o non valido.', rosaColma: true };
+  }
+
+  // NON_RINNOVO: il contratto deve scadere questa stagione e non deve avere un rinnovo pendente
+  if (taglioTipo === 'NON_RINNOVO') {
+    const _endYearNR = (new Date().getMonth() >= 6 ? new Date().getFullYear() : new Date().getFullYear() - 1) + 1;
+    if (_cTaglio.dataFine !== `06-${_endYearNR}`) {
+      return {
+        error: `Il non-rinnovo è applicabile solo a contratti in scadenza il 30 giugno ${_endYearNR}.`,
+        rosaColma: true,
+      };
+    }
+    const _rinnovoEsistente = await prisma.propostaRinnovo.findUnique({
+      where: { contrattoId: taglioContrattoId },
+    });
+    if (_rinnovoEsistente && _rinnovoEsistente.status === 'PENDING') {
+      return {
+        error: `Hai già una proposta di rinnovo attiva per ${_cTaglio.giocatore?.nome || 'questo giocatore'}. Rimuovila prima di dichiarare il non-rinnovo.`,
+        rosaColma: true,
+      };
+    }
+  }
+
+  req._taglioContrattoId = taglioContrattoId;
+  req._taglioGiocatoreId = _cTaglio.giocatoreId;
+  req._taglioTipo        = taglioTipo;
+  req._taglioCategoria   = null;
+  req._taglioStessoRuolo = false;
+
+  if (taglioTipo === 'IMMEDIATO') {
+    const _rosaTagliato = await prisma.rosaGiocatore.findUnique({
+      where:  { fantaTeamId_giocatoreId: { fantaTeamId: myTeam.id, giocatoreId: _cTaglio.giocatoreId } },
+      select: { categoria: true },
+    });
+    req._taglioCategoria = _rosaTagliato?.categoria || null;
+
+    if (req._taglioCategoria !== catDest) {
+      const _catLab = CAT_LABEL_P2P[catDest] || catDest;
+      return {
+        error: `Per mettere il nuovo acquisto in ${_catLab} devi tagliare un giocatore che occupa ${_catLab}: gli slot ${_catLab} sono pieni, quindi lo slot liberato dal taglio deve essere della stessa categoria.`,
+        rosaColma: true,
+      };
+    }
+
+    // Se la destinazione è In Rosa e il tagliato è dello stesso ruolo, lo slot
+    // ruolo si libera esattamente e non serve spostare nessun titolare.
+    req._taglioStessoRuolo = catDest === 'InRosa' && !!ruoloNuovo && req._taglioCategoria === 'InRosa' && _cTaglio.giocatore?.ruolo === ruoloNuovo;
+  }
+
+  return null;
 }
 
 // ── Helper: trova SF per un fantaTeam (più recente) ──────────────────────────
@@ -133,11 +228,23 @@ async function showInviaOfferta(req, res) {
     include: { giocatore: { select: { nome: true, ruolo: true } } },
     orderBy: { giocatore: { nome: 'asc' } },
   });
+  // Categoria di rosa di ogni giocatore (InRosa/FuoriRosa/U21): serve al presidente
+  // per dichiarare un taglio che liberi lo slot della categoria giusta.
+  const _miaRosaCat = await prisma.rosaGiocatore.findMany({
+    where:  { fantaTeamId: myTeam.id },
+    select: { giocatoreId: true, categoria: true },
+  });
+  const _catByGiocatore = new Map(_miaRosaCat.map(r => [r.giocatoreId, r.categoria]));
   const mieRosaPerTaglio = myContratti.map(c => {
-    const anniRim   = getRemainingContractYears(c.dataFine) ?? c.durataContratto ?? 0;
-    const stipendio = c.importoOperazione ? Number(c.importoOperazione) : 0;
-    const penale    = anniRim > 1 ? Math.round((anniRim - 1) * stipendio * 100) / 100 : 0;
-    return { contrattoId: c.id, nome: c.giocatore.nome, ruolo: c.giocatore.ruolo, penale };
+    const { penale } = calcolaPenaleTaglio(c);
+    return {
+      contrattoId: c.id,
+      giocatoreId: c.giocatoreId,
+      nome:        c.giocatore.nome,
+      ruolo:       c.giocatore.ruolo,
+      categoria:   _catByGiocatore.get(c.giocatoreId) || null,
+      penale,
+    };
   });
 
   // Contratti in scadenza a fine stagione (per opzione non-rinnovo su trasferimenti differiti)
@@ -396,63 +503,29 @@ async function creaOfferta(req, res) {
   const u21Count       = rosaAcquirente.filter(r => r.categoria === "U21").length;
   const eta            = targetGiocatore?.eta;
 
+  // Rosa al limite massimo: ogni acquisto richiede la dichiarazione di un taglio
+  const totalePlayers = inRosaCount + fuoriRosaCount + u21Count;
+  const totalFull     = totalePlayers >= maxTotale;
+
   if (categoriaProposta === "InRosa") {
     const ruolo       = targetGiocatore?.ruolo;
     const maxPerRuolo = ROLE_MAX[ruolo];
     const countRuolo  = maxPerRuolo !== undefined
       ? rosaAcquirente.filter(r => r.categoria === "InRosa" && r.giocatore?.ruolo === ruolo).length
       : 0;
-
-    const totalePlayers = inRosaCount + fuoriRosaCount + u21Count;
-    const totalFull     = totalePlayers >= maxTotale;
-    const roleFull      = maxPerRuolo !== undefined && countRuolo >= maxPerRuolo;
+    const roleFull    = maxPerRuolo !== undefined && countRuolo >= maxPerRuolo;
 
     if (totalFull) {
-      const taglioContrattoId = req.body.taglioContrattoId ? parseInt(req.body.taglioContrattoId, 10) : null;
-      if (!taglioContrattoId || isNaN(taglioContrattoId)) {
-        return res.status(400).json({
-          error:     `Rosa al completo (${totalePlayers}/${maxTotale} slot). Dichiara il taglio di un giocatore per procedere con l'offerta.`,
-          rosaColma: true,
-        });
-      }
-      const _tipiValidi = ['IMMEDIATO', 'FINE_STAGIONE', 'NON_RINNOVO'];
-      const taglioTipo  = _tipiValidi.includes(req.body.taglioTipo) ? req.body.taglioTipo : 'IMMEDIATO';
-
-      // Valida contratto dichiarato
-      const _cTaglio = await prisma.contratto.findFirst({
-        where: { id: taglioContrattoId, fantaTeamId: myTeam.id, tipo: 'Acquisto', valido: true },
-        include: { giocatore: { select: { id: true } } },
+      const errTaglio = await _validaTaglioDichiarato({
+        req, myTeam, catDest: "InRosa", ruoloNuovo: ruolo, totalePlayers, maxTotale,
+        decorrenzaImmediata: isDecorrenzaImmediata(dataDecorrenza),
       });
-      if (!_cTaglio) {
-        return res.status(400).json({ error: 'Contratto dichiarato non trovato o non valido.', rosaColma: true });
-      }
-
-      // NON_RINNOVO: il contratto deve scadere questa stagione
-      if (taglioTipo === 'NON_RINNOVO') {
-        const _endYearNR = (new Date().getMonth() >= 6 ? new Date().getFullYear() : new Date().getFullYear() - 1) + 1;
-        if (_cTaglio.dataFine !== `06-${_endYearNR}`) {
-          return res.status(400).json({
-            error: `Il non-rinnovo è applicabile solo a contratti in scadenza il 30 giugno ${_endYearNR}.`,
-            rosaColma: true,
-          });
-        }
-        // Blocca se esiste già una PropostaRinnovo PENDING per questo contratto
-        const _rinnovoEsistente = await prisma.propostaRinnovo.findUnique({
-          where: { contrattoId: taglioContrattoId },
-        });
-        if (_rinnovoEsistente && _rinnovoEsistente.status === 'PENDING') {
-          return res.status(400).json({
-            error: `Hai già una proposta di rinnovo attiva per ${_cTaglio.giocatore?.nome || 'questo giocatore'}. Rimuovila prima di dichiarare il non-rinnovo.`,
-            rosaColma: true,
-          });
-        }
-      }
-
-      req._taglioContrattoId = taglioContrattoId;
-      req._taglioGiocatoreId = _cTaglio.giocatoreId;
-      req._taglioTipo        = taglioTipo;
+      if (errTaglio) return res.status(400).json(errTaglio);
     }
-    if (roleFull) {
+
+    // Se il taglio dichiarato libera già lo slot ruolo (stesso ruolo, In Rosa)
+    // non serve spostare nessun titolare.
+    if (roleFull && !req._taglioStessoRuolo) {
       const spostamentoFuoriRosaId = req.body.spostamentoFuoriRosaId
         ? parseInt(req.body.spostamentoFuoriRosaId, 10) : null;
       const spostamentoU21Id       = req.body.spostamentoU21Id
@@ -504,26 +577,34 @@ async function creaOfferta(req, res) {
           categoriaProposta = "U21";
         } else {
           return res.status(400).json({
-            error:    `Slot ${ROLE_LABEL[targetGiocatore?.ruolo] || ''} InRosa esauriti. Sposta un giocatore dello stesso ruolo in FuoriRosa o in U21 (se ≤ 21 anni) per liberare lo slot.`,
+            error: totalFull
+              ? `Slot ${ROLE_LABEL[ruolo] || ''} In Rosa esauriti e nessuno slot Fuori Rosa/U21 libero: dichiara il taglio di un giocatore In Rosa dello stesso ruolo (${ROLE_LABEL[ruolo] || ruolo}) del nuovo acquisto, così si libera esattamente lo slot che serve.`
+              : `Slot ${ROLE_LABEL[ruolo] || ''} InRosa esauriti. Sposta un giocatore dello stesso ruolo in FuoriRosa o in U21 (se ≤ 21 anni) per liberare lo slot.`,
             roleFull: true,
-            ruolo:    targetGiocatore?.ruolo,
+            ruolo,
             u21Libero: u21Count < maxU21,
           });
         }
       }
     }
   } else if (categoriaProposta === "FuoriRosa") {
-    if ((inRosaCount + fuoriRosaCount + u21Count) >= maxTotale) {
-      return res.status(400).json({ error: `Rosa al completo (${inRosaCount + fuoriRosaCount + u21Count}/${maxTotale} slot).`, rosaColma: true });
-    }
-    if (fuoriRosaCount >= maxFuoriRosa) {
+    if (totalFull) {
+      const errTaglio = await _validaTaglioDichiarato({
+        req, myTeam, catDest: "FuoriRosa", ruoloNuovo: null, totalePlayers, maxTotale,
+        decorrenzaImmediata: isDecorrenzaImmediata(dataDecorrenza),
+      });
+      if (errTaglio) return res.status(400).json(errTaglio);
+    } else if (fuoriRosaCount >= maxFuoriRosa) {
       return res.status(400).json({ error: `Slot FuoriRosa esauriti: ${fuoriRosaCount}/${maxFuoriRosa}.` });
     }
   } else if (categoriaProposta === "U21") {
-    if ((inRosaCount + fuoriRosaCount + u21Count) >= maxTotale) {
-      return res.status(400).json({ error: `Rosa al completo (${inRosaCount + fuoriRosaCount + u21Count}/${maxTotale} slot).`, rosaColma: true });
-    }
-    if (u21Count >= maxU21) {
+    if (totalFull) {
+      const errTaglio = await _validaTaglioDichiarato({
+        req, myTeam, catDest: "U21", ruoloNuovo: null, totalePlayers, maxTotale,
+        decorrenzaImmediata: isDecorrenzaImmediata(dataDecorrenza),
+      });
+      if (errTaglio) return res.status(400).json(errTaglio);
+    } else if (u21Count >= maxU21) {
       return res.status(400).json({ error: `Slot U21 esauriti: ${u21Count}/${maxU21}.` });
     }
     if (eta == null || eta > 21) {

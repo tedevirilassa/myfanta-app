@@ -195,9 +195,15 @@ async function sendNotifEmail(userId, subject, htmlContent, tipo = null) {
   if (!pref) return { ok: false, error: 'utente non trovato' };
 
   if (tipo) {
-    const { getCanale } = require('./notifica-preferenze.service');
-    const canale = await getCanale(userId, tipo);
-    if (canale === 'banner' || canale === 'niente') return { ok: false, skipped: true };
+    const { getCanale, isTipoCatalogato } = require('./notifica-preferenze.service');
+    // I tipi fuori catalogo (es. avvisi operativi agli admin) non hanno una
+    // preferenza per-tipo: si usa il flag globale notifEmail.
+    if (isTipoCatalogato(tipo)) {
+      const canale = await getCanale(userId, tipo);
+      if (canale === 'banner' || canale === 'niente') return { ok: false, skipped: true };
+    } else if (pref.notifEmail === false) {
+      return { ok: false, skipped: true };
+    }
   } else {
     if (pref.notifEmail === false) return { ok: false, skipped: true };
   }

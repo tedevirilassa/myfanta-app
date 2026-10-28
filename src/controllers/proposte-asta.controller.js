@@ -4,7 +4,8 @@
 const prisma           = require('../lib/prisma');
 const parametriService = require('../services/parametri.service');
 const { logAction, sfRollbackSQL } = require('../services/log.service');
-const { getRemainingContractYears } = require('../utils/contractUtils');
+const { calcolaPenaleTaglio } = require('../utils/contractUtils');
+const mercatoSessioni  = require('../services/mercato-sessioni.service');
 
 function _stagione() {
   const d = new Date();
@@ -39,6 +40,25 @@ async function processExpiredProposte(adminUserId = 1) {
   for (const proposta of scadute) {
     try {
       const { fantaTeamId, giocatoreId } = proposta;
+
+      // Acquisto a MERCATO CHIUSO (Art. 20): alla scadenza dei 7 giorni non entra
+      // in rosa. Va solo confermato d'ufficio (1 anno, FuoriRosa): l'inserimento
+      // avverrà alla decorrenza tramite il job `acquisti-differiti`.
+      if (proposta.differitaAl) {
+        await prisma.propostaContrattoAsta.update({
+          where: { id: proposta.id },
+          data:  {
+            status:          'ACCEPTED_DEFERRED',
+            durataContratto: 1,
+            categoria:       'FuoriRosa',
+            dataStipula:     mercatoSessioni.meseAnno(proposta.differitaAl),
+            updatedAt:       now,
+          },
+        });
+        console.log(`[proposte-asta] acquisto a mercato chiuso #${proposta.id} (${proposta.giocatore.nome}) confermato d'ufficio → attivazione ${new Date(proposta.differitaAl).toISOString().slice(0, 10)}`);
+        continue;
+      }
+
       const dataFine = calcDataFine(proposta.dataStipula, 1, params); // sempre 1 anno
 
       // Conta FuoriRosa attuali
@@ -168,6 +188,20 @@ async function showProposte(req, res) {
         u21,
         maxU21:       maxU21Info,
       };
+
+      // Contratti tagliabili: servono per dichiarare il taglio all'attivazione di
+      // un acquisto a mercato chiuso quando la rosa è piena. `calcolaPenaleTaglio`
+      // espone la penale di lega (1 stipendio per ogni anno oltre il primo) così il
+      // presidente vede subito quanto gli costerà il taglio.
+      const contrattiTagliabili = await prisma.contratto.findMany({
+        where:   { fantaTeamId: ftId, valido: true, tipo: 'Acquisto' },
+        select:  {
+          id: true, dataFine: true, durataContratto: true, importoOperazione: true,
+          giocatore: { select: { nome: true, ruolo: true } },
+        },
+        orderBy: { giocatore: { nome: 'asc' } },
+      });
+      rosaInfo.contratti = contrattiTagliabili.map(c => ({ ...c, ...calcolaPenaleTaglio(c) }));
 
       const ROLE_MAX = { P: 3, D: 8, C: 8, A: 6 };
       const rosaInRosa = await prisma.rosaGiocatore.findMany({
@@ -300,6 +334,65 @@ async function confermaProposta(req, res) {
     }
 
     const { fantaTeamId, giocatoreId } = proposta;
+
+    // ── ACQUISTO A MERCATO CHIUSO (differito, Art. 20) ───────────────────────
+    // Niente contratto/rosa/stipendio adesso: diventano effettivi alla decorrenza
+    // (job `acquisti-differiti`). Il PREZZO è già stato pagato all'aggiudicazione.
+    // Se la rosa è piena il presidente deve dichiarare chi taglierà alla data.
+    if (proposta.differitaAl) {
+      const decLabel   = new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', year: 'numeric' }).format(proposta.differitaAl);
+      const totaleRosa = await prisma.contratto.count({ where: { fantaTeamId, valido: true } });
+      const taglioId   = req.body.taglioContrattoId ? parseInt(req.body.taglioContrattoId, 10) : null;
+
+      if (totaleRosa >= maxTotale && !taglioId) {
+        return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent(
+          `Rosa piena (${totaleRosa}/${maxTotale}): per un acquisto a mercato chiuso devi indicare chi taglierai il ${decLabel}.`
+        ));
+      }
+      if (taglioId) {
+        const daTagliare = await prisma.contratto.findFirst({
+          where:  { id: taglioId, fantaTeamId, valido: true, tipo: 'Acquisto' },
+          select: { id: true },
+        });
+        if (!daTagliare) {
+          return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent(
+            'Il giocatore da tagliare non è valido: deve essere un acquisto della tua rosa attuale.'
+          ));
+        }
+      }
+
+      await prisma.propostaContrattoAsta.update({
+        where: { id },
+        data:  {
+          durataContratto:   durata,
+          categoria,
+          taglioContrattoId: taglioId || null,
+          status:            'ACCEPTED_DEFERRED',
+          dataStipula:       mercatoSessioni.meseAnno(proposta.differitaAl),
+          updatedAt:         new Date(),
+        },
+      });
+
+      await logAction({
+        azione:    'UPDATE',
+        entita:    'proposta_contratto_asta',
+        entitaId:  id,
+        adminId:   req.user.id,
+        dettaglio: {
+          tipo: 'conferma-acquisto-differito',
+          propostaId: id, giocatoreId,
+          giocatoreNome: proposta.giocatore.nome,
+          durataContratto: durata, categoria,
+          taglioContrattoId: taglioId || null,
+          differitaAl: proposta.differitaAl,
+        },
+      }).catch(() => {});
+
+      return res.redirect('/fanta/proposte-asta?message=' + encodeURIComponent(
+        `${proposta.giocatore.nome} è tuo: acquisto a mercato chiuso, entra in rosa il ${decLabel} (${durata} ann${durata === 1 ? 'o' : 'i'}, ${categoria}). ` +
+        `Stipendio calcolato a quella data sul valore aggiornato.`
+      ));
+    }
 
     // Verifica capienza rosa
     const rosaRecords = await prisma.rosaGiocatore.findMany({

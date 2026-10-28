@@ -2,19 +2,31 @@
 'use strict';
 
 const prisma = require('../lib/prisma');
-const { _eseguiTaglioCore } = require('./contratti.controller');
+const { eseguiTaglioCore } = require('../services/taglio.service');
 const { sendNotifEmail } = require('../services/email.service');
 const { createNotificaBanner } = require('../services/notifiche.service');
-const { getRemainingContractYears } = require('../utils/contractUtils');
+const { calcolaPenaleTaglio } = require('../utils/contractUtils');
 const parametriService = require('../services/parametri.service');
 
 const ESUBERO_DEADLINE_GIORNI = 7;
 
-// ── Helper: calcola penale per un contratto ──────────────────────────────────
+// ── Helper: slot che gli acquisti in attesa occuperanno a breve ──────────────
+// Le proposte d'asta vinte ma non ancora confermate (status PENDING) occuperanno
+// uno slot ciascuna: se la rosa è già al limite il presidente deve tagliare un
+// giocatore PRIMA di poterle confermare (confermaProposta blocca con "Rosa
+// piena" e rimanda qui). Le richieste di taglio P2P sono già dichiarate in fase
+// di offerta (RichiestaTaglio collegata alla trattativa), quindi non si contano.
+async function _slotInArrivo(fantaTeamId) {
+  return prisma.propostaContrattoAsta.count({
+    where: { fantaTeamId, status: 'PENDING' },
+  });
+}
+
+// ── Helper: penale per un contratto ──────────────────────────────────────────
+// Regola di lega centralizzata in `contractUtils.calcolaPenaleTaglio`:
+// 1 anno residuo → 0 penali; 2+ anni → 1 annualità di stipendio per anno oltre il primo.
 function _calcolaPenale(contratto) {
-  const anniRim   = getRemainingContractYears(contratto.dataFine) ?? contratto.durataContratto ?? 0;
-  const stipendio = contratto.importoOperazione ? Number(contratto.importoOperazione) : 0;
-  return { anniRim, stipendio, penale: anniRim > 1 ? Math.round((anniRim - 1) * stipendio * 100) / 100 : 0 };
+  return calcolaPenaleTaglio(contratto);
 }
 
 // ── GET /fanta/esuberi ───────────────────────────────────────────────────────
@@ -34,8 +46,12 @@ async function showEsuberi(req, res) {
     orderBy: { giocatore: { nome: 'asc' } },
   });
 
-  const totale   = contratti.length;
-  const esubero  = Math.max(0, totale - maxTotale);
+  const totale       = contratti.length;
+  const slotInArrivo = await _slotInArrivo(myTeam.id);
+  // Esubero = giocatori già in rosa + slot che gli acquisti in arrivo occuperanno,
+  // meno il limite massimo. Serve a coprire anche il caso "rosa esattamente piena
+  // (32/32) + acquisto vinto all'asta da confermare" → 1 taglio necessario.
+  const esubero      = Math.max(0, totale + slotInArrivo - maxTotale);
 
   // Richieste già inviate (PENDING o CONDIZIONALE)
   const richiesteAttive = await prisma.richiestaTaglio.findMany({
@@ -55,12 +71,17 @@ async function showEsuberi(req, res) {
     };
   });
 
+  // Le richieste già coperte da un taglio pendente non vanno richieste di nuovo
+  const esuberoDaRichiedere = Math.max(0, esubero - lista.filter(g => g.haRichiesta).length);
+
   res.render('fanta/esuberi', {
     currentUser: req.user,
     myTeam,
     totale,
     maxTotale,
+    slotInArrivo,
     esubero,
+    esuberoDaRichiedere,
     lista,
     richiesteAttive,
     error:   req.query.error   ? decodeURIComponent(req.query.error)   : null,
@@ -85,11 +106,21 @@ async function creaEsuberoRichieste(req, res) {
   const maxU21    = parseInt(params.rosa_max_under21   || '2',  10);
   const maxTotale = maxInRosa + maxFuori + maxU21;
 
-  const totale   = await prisma.contratto.count({ where: { fantaTeamId: myTeam.id, tipo: 'Acquisto', valido: true } });
-  const esubero  = Math.max(0, totale - maxTotale);
+  const totale       = await prisma.contratto.count({ where: { fantaTeamId: myTeam.id, tipo: 'Acquisto', valido: true } });
+  const slotInArrivo = await _slotInArrivo(myTeam.id);
+  const esubero      = Math.max(0, totale + slotInArrivo - maxTotale);
 
-  if (ids.length > esubero) {
-    return res.redirect('/fanta/esuberi?error=' + encodeURIComponent(`Stai richiedendo ${ids.length} tagli ma l'esubero è di ${esubero}.`));
+  // Scalare le richieste già inviate (PENDING/CONDIZIONALE): non vanno duplicate
+  const richiesteAttiveCount = await prisma.richiestaTaglio.count({
+    where: { fantaTeamId: myTeam.id, stato: { in: ['PENDING', 'CONDIZIONALE'] } },
+  });
+  const esuberoDaRichiedere = Math.max(0, esubero - richiesteAttiveCount);
+
+  if (ids.length > esuberoDaRichiedere) {
+    return res.redirect('/fanta/esuberi?error=' + encodeURIComponent(
+      `Stai richiedendo ${ids.length} tagli ma servono solo ${esuberoDaRichiedere} slot da liberare` +
+      (slotInArrivo > 0 ? ` (inclusi ${slotInArrivo} acquisti dall'asta ancora da confermare).` : '.')
+    ));
   }
 
   const scadenza = new Date(Date.now() + ESUBERO_DEADLINE_GIORNI * 24 * 60 * 60 * 1000);
@@ -253,7 +284,7 @@ async function approvaRichiesta(req, res) {
     let costo = 0;
 
     if (tipo === 'IMMEDIATO') {
-      const result = await _eseguiTaglioCore(richiesta.contrattoId, req.user.id);
+      const result = await eseguiTaglioCore(richiesta.contrattoId, req.user.id);
       giocatoreNome = result.giocatoreNome;
       costo         = result.costo;
     } else if (tipo === 'NON_RINNOVO') {

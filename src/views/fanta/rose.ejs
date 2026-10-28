@@ -276,6 +276,34 @@
             <% }) %>
             <% } %>
 
+            <!-- MERCATO CHIUSO: giocatori in arrivo alla prossima apertura (Art. 20) -->
+            <% if (team.inArrivo && team.inArrivo.length > 0) { %>
+            <tr>
+              <td colspan="<%= team.isOwner ? 9 : 8 %>" style="background:#eef2ff;font-weight:800;font-size:.78rem;color:#3730a3;padding:8px 12px;border-top:2px solid #c7d2fe;">
+                🔒 Giocatori In Rosa a <%= decorrenzaLabel || '—' %> (<%= team.inArrivo.length %>) — comprati a mercato chiuso, prezzo già pagato
+              </td>
+            </tr>
+            <% team.inArrivo.forEach(function(a) { %>
+            <tr>
+              <td><span class="ruolo-dot ruolo-<%= a.giocatore.ruolo %>"><%= a.giocatore.ruolo %></span></td>
+              <td><strong>
+                <% if (a.giocatore.transfermarktId) { %>
+                  <a href="https://www.transfermarkt.it/a/profil/spieler/<%= a.giocatore.transfermarktId %>" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:none;border-bottom:1px dotted var(--gray-400);" title="Vedi su Transfermarkt"><%= a.giocatore.nome %></a>
+                <% } else { %><%= a.giocatore.nome %><% } %>
+              </strong> <span title="Acquistato a mercato chiuso: entra in rosa all'apertura del mercato" style="background:#eef2ff;color:#3730a3;border:1px solid #6366f1;border-radius:99px;padding:1px 8px;font-size:.68rem;font-weight:800;">🔒 in arrivo</span></td>
+              <td><%= a.giocatore.squadra || '—' %></td>
+              <td style="text-align:center;"><%= a.giocatore.eta || '—' %></td>
+              <td><%= a.giocatore.valore ? Number(a.giocatore.valore).toFixed(2) : '—' %></td>
+              <td style="text-align:center;">—</td>
+              <td style="text-align:center;"><%= a.durata || 1 %></td>
+              <td><span class="badge-tipo badge-Acquisto">Acquisto</span> <span style="font-size:.7rem;color:#3730a3;white-space:nowrap;">pagato <%= Number(a.offerta).toFixed(2) %> M</span></td>
+              <% if (team.isOwner) { %>
+              <td style="text-align:center;font-size:.74rem;color:#3730a3;"><%= a.categoria %></td>
+              <% } %>
+            </tr>
+            <% }) %>
+            <% } %>
+
           </tbody>
         </table>
       </div>

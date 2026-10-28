@@ -570,9 +570,19 @@ async function getNotifiche(user) {
  */
 async function createNotificaBanner(userId, messaggio, href = '/fanta/movimenti', tipo = null) {
   if (tipo) {
-    const { getCanale } = require('./notifica-preferenze.service');
-    const canale = await getCanale(userId, tipo);
-    if (canale === 'email' || canale === 'niente') return { ok: false, skipped: true };
+    const { getCanale, isTipoCatalogato } = require('./notifica-preferenze.service');
+    // I tipi fuori catalogo (es. avvisi operativi agli admin) non hanno una
+    // preferenza per-tipo: si usa il flag globale notifBanner.
+    if (isTipoCatalogato(tipo)) {
+      const canale = await getCanale(userId, tipo);
+      if (canale === 'email' || canale === 'niente') return { ok: false, skipped: true };
+    } else {
+      const user = await prisma.user.findUnique({
+        where:  { id: userId },
+        select: { notifBanner: true },
+      });
+      if (!user || user.notifBanner === false) return { ok: false, skipped: true };
+    }
   } else {
     const user = await prisma.user.findUnique({
       where:  { id: userId },

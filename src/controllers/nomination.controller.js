@@ -256,12 +256,24 @@ async function showMieNominations(req, res) {
     let allOfferteReveal   = [];
 
     if (!isOfferOpen) {
+      // Asta di riferimento: la più recente con nomination ANCORA APERTE (PENDING) e
+      // data già passata. Serve perché un'asta senza NESSUNA offerta non ha righe in
+      // offerte_asta: prendendo solo l'ultima offerta la pagina resterebbe ferma
+      // all'asta precedente, senza mostrare all'admin il bottone "Assegna giocatori"
+      // (i giocatori rimarrebbero bloccati con availability='nominated').
+      const nomAperte = await prisma.nomination.findFirst({
+        where:   { status: 'PENDING', auctionDate: { lte: new Date() } },
+        orderBy: { auctionDate: 'desc' },
+        select:  { auctionDate: true },
+      });
       const lastOffer = await prisma.offertaAsta.findFirst({
         orderBy: { auctionDate: 'desc' },
         select:  { auctionDate: true },
       });
-      if (lastOffer) {
-        revealAuctionDate = lastOffer.auctionDate;
+
+      revealAuctionDate = nomAperte?.auctionDate || lastOffer?.auctionDate || null;
+
+      if (revealAuctionDate) {
 
         myUnrevealedOffers = await prisma.offertaAsta.findMany({
           where:   { userId: req.user.id, auctionDate: revealAuctionDate, revealed: false },
@@ -303,7 +315,10 @@ async function showMieNominations(req, res) {
           if (!teamId) return;
           const hasOffer = allOfferteReveal.some(o => o.giocatoreId === nom.giocatore.id && o.fantaTeamId === teamId);
           if (!hasOffer) {
-            const valoreBase = nom.giocatore.valore ? Number(nom.giocatore.valore) : 0;
+            // Valore base BLOCCATO alla nomination (non la quotazione di oggi)
+            const valoreBase = nom.valoreNomina != null
+              ? Number(nom.valoreNomina)
+              : (nom.giocatore.valore ? Number(nom.giocatore.valore) : 0);
             // Aggiungi a offerteRivelate (trattata come rivelata)
             offerteRivelate.push({
               id:          null,
@@ -719,9 +734,20 @@ async function inviaRiepilogoNominations(req, res) {
         throw Object.assign(new Error('ALREADY_SENT'), { status: 409, code: 'ALREADY_SENT' });
       }
 
+      // Valore TM di OGNI giocatore letto dal DB (mai dal client): sarà il prezzo
+      // base bloccato della nomination.
+      const _valoriDb = new Map(
+        (await tx.giocatore.findMany({ where: { id: { in: toCreate } }, select: { id: true, valore: true } }))
+          .map(g => [g.id, g.valore]),
+      );
+
       for (const gId of toCreate) {
         const nom = await tx.nomination.create({
-          data: { giocatoreId: gId, userId, auctionDate, status: 'PENDING' },
+          data: {
+            giocatoreId: gId, userId, auctionDate, status: 'PENDING',
+            // Il prezzo base resta quello di ADESSO: lo scraping successivo non lo cambia
+            valoreNomina: _valoriDb.get(gId) ?? null,
+          },
           select: { id: true },
         });
         createdNominationIds.push(nom.id);

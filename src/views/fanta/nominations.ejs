@@ -351,7 +351,10 @@
               <%
                 var _myOffer = offerte.find(function(o) { return o.giocatoreId === nom.giocatoreId && o.userId === currentUser.id; });
                 var _rcOlr   = _ruoloStyle[nom.giocatore.ruolo] || { bg:'#f3f4f6', color:'#374151' };
-                var _valoreOlr = nom.giocatore.valore != null ? Number(nom.giocatore.valore) : null;
+                /* Prezzo base dell'asta = valore BLOCCATO alla nomination (non la quotazione di oggi) */
+                var _valoreOlr = nom.valoreNomina != null
+                  ? Number(nom.valoreNomina)
+                  : (nom.giocatore.valore != null ? Number(nom.giocatore.valore) : null);
               %>
               <div class="offer-list-row <%= _myOffer ? 'has-my-offer' : '' %>"
                    data-giocatore-id="<%= nom.giocatoreId %>"
@@ -657,8 +660,10 @@
                         </div>
                         <div class="nom-meta">
                           <%= n.giocatore.squadra || '—' %>
-                          <% if (n.giocatore.valore != null) { %>
-                            &nbsp;·&nbsp;<%= Number(n.giocatore.valore).toLocaleString('it-IT',{minimumFractionDigits:1,maximumFractionDigits:1}) %> M
+                          <% const _vBase = n.valoreNomina != null ? Number(n.valoreNomina) : (n.giocatore.valore != null ? Number(n.giocatore.valore) : null); %>
+                          <% const _vOra  = n.giocatore.valore != null ? Number(n.giocatore.valore) : null; %>
+                          <% if (_vBase != null) { %>
+                            &nbsp;·&nbsp;<span title="<%= (n.valoreNomina != null && _vOra != null && _vOra !== _vBase) ? ('Valore base bloccato alla nomination: ' + _vBase.toFixed(1) + ' M · quotazione attuale ' + _vOra.toFixed(1) + ' M') : 'Valore base dell\'asta' %>"><%= _vBase.toLocaleString('it-IT',{minimumFractionDigits:1,maximumFractionDigits:1}) %> M<% if (_vOra != null && _vOra !== _vBase) { %> <span style="color:#b45309;font-weight:700;">🔒</span><% } %></span>
                           <% } %>
                           &nbsp;·&nbsp; <%= _fmtDt(n.createdAt) %>
                         </div>
@@ -820,7 +825,9 @@
       .map(function(n) { return {
         giocatoreId: n.giocatoreId,
         nome:        n.giocatore.nome,
-        valore:      n.giocatore.valore != null ? Math.max(Number(n.giocatore.valore), 0.1) : 0.1,
+        /* Valore base BLOCCATO alla nomination (la quotazione di oggi non conta) */
+        valore:      Math.max(Number(n.valoreNomina != null ? n.valoreNomina : n.giocatore.valore) || 0, 0.1),
+        valoreAttuale: n.giocatore.valore != null ? Number(n.giocatore.valore) : null,
       }; });
   %>
   <script>
