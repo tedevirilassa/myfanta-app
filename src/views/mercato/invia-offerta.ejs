@@ -457,14 +457,23 @@
         insieme alla richiesta di taglio. Il venditore potrà rispondere solo dopo che l'admin avrà
         approvato il taglio. Riceverai una notifica via email e banner appena l'admin deciderà.
       </p>
+      <p style="font-size:.82rem; color:#92400e; background:#fffbeb; border-left:3px solid #f59e0b; padding:9px 12px; border-radius:6px; margin-bottom:14px;">
+        ⚠️ Con taglio <strong>immediato</strong> lo slot che si libera è quello del giocatore tagliato:
+        deve quindi essere della <strong>stessa categoria</strong> in cui vuoi inserire il nuovo acquisto
+        (<strong>Fuori Rosa</strong> → taglia un giocatore Fuori Rosa; <strong>U21</strong> → un U21;
+        <strong>In Rosa</strong> → un In Rosa <strong>dello stesso ruolo</strong>).
+        Il taglio al 30 giugno o il non-rinnovo liberano lo slot solo a fine stagione e si usano con
+        offerte a decorrenza differita.
+      </p>
 
+      <% const _CAT_LABEL = { InRosa: 'In Rosa', FuoriRosa: 'Fuori Rosa', U21: 'U21' }; %>
       <% if (mieRosaPerTaglio && mieRosaPerTaglio.length > 0) { %>
         <label for="taglio-giocatore-imm">Giocatore da tagliare</label>
         <select id="taglio-giocatore-imm" style="width:100%; padding:10px 12px; border:1.5px solid var(--gray-200); border-radius:8px; font-size:.9rem; background:#fafdfa;">
           <option value="">— Seleziona —</option>
           <% mieRosaPerTaglio.forEach(g => { %>
             <option value="<%= g.contrattoId %>">
-              [<%= g.ruolo %>] <%= g.nome %>
+              [<%= g.ruolo %> · <%= _CAT_LABEL[g.categoria] || '—' %>] <%= g.nome %>
               <% if (g.penale > 0) { %> — penale: <%= g.penale.toFixed(2) %> M<% } else { %> — nessuna penale<% } %>
             </option>
           <% }) %>
@@ -512,7 +521,7 @@
             <option value="">— Seleziona —</option>
             <% mieRosaPerTaglio.forEach(g => { %>
               <option value="<%= g.contrattoId %>">
-                [<%= g.ruolo %>] <%= g.nome %>
+                [<%= g.ruolo %> · <%= (typeof _CAT_LABEL !== 'undefined' ? _CAT_LABEL[g.categoria] : null) || '—' %>] <%= g.nome %>
                 <% if (g.penale > 0) { %> — penale: <%= g.penale.toFixed(2) %> M<% } else { %> — nessuna penale<% } %>
               </option>
             <% }) %>

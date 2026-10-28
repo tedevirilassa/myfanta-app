@@ -116,6 +116,15 @@ async function getPreferenzeUtente(userId) {
   return map;
 }
 
+/**
+ * True se il tipo è nel catalogo, cioè se l'utente può configurarne il canale.
+ * I tipi fuori catalogo (es. avvisi operativi agli admin) non hanno preferenze
+ * per-tipo: per loro valgono i flag globali notifEmail / notifBanner.
+ */
+function isTipoCatalogato(tipo) {
+  return CATALOG.some(c => c.key === tipo);
+}
+
 /** Restituisce il canale per un singolo tipo (banner | email | niente). */
 async function getCanale(userId, tipo) {
   const pref = await prisma.notificaPreferenza.findUnique({
@@ -145,4 +154,4 @@ async function savePreferenze(userId, prefsMap) {
   await Promise.all(ops);
 }
 
-module.exports = { CATALOG, getPreferenzeUtente, getCanale, savePreferenze };
+module.exports = { CATALOG, isTipoCatalogato, getPreferenzeUtente, getCanale, savePreferenze };

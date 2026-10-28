@@ -293,13 +293,13 @@ function _killBrowserProcess() {
   try {
     if (process.platform === 'win32') {
       execSync(
-        `wmic process where "name='chrome.exe' and commandline like '%whatsapp-session%'" call terminate`,
+        `wmic process where "(name='chrome.exe' or name='msedge.exe') and commandline like '%whatsapp-session%'" call terminate`,
         { stdio: 'ignore', shell: true }
       );
     } else {
-      execSync('pkill -9 -f "chrome.*whatsapp-session"', { stdio: 'ignore' });
+      execSync('pkill -9 -f "(chrome|chromium|msedge).*whatsapp-session"', { stdio: 'ignore' });
     }
-    console.log('[whatsapp] processi Chrome (whatsapp-session) terminati via fallback');
+    console.log('[whatsapp] processi browser (whatsapp-session) terminati via fallback');
   } catch (_) {}
 }
 

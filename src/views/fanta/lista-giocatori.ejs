@@ -509,6 +509,13 @@
                        title="In rosa di <%= g.contratti[0].fantaTeam?.nome || 'un team' %> — clicca per vedere la rosa">
                       🔒 Not Available
                     </a>
+                  <% } else if (typeof acquistiInArrivoByGiocatore !== 'undefined' && acquistiInArrivoByGiocatore[g.id]) { %>
+                    <a href="/fanta/rose/<%= acquistiInArrivoByGiocatore[g.id].teamId %>"
+                       class="badge"
+                       style="background:#eef2ff;color:#3730a3;border:1px solid #6366f1;"
+                       title="Acquistato a mercato chiuso da <%= acquistiInArrivoByGiocatore[g.id].teamNome %>: entra in rosa il <%= acquistiInArrivoByGiocatore[g.id].decorrenzaStr %>">
+                      🔒 In arrivo
+                    </a>
                   <% } else { %>
                     <span class="badge active-yes">Available</span>
                   <% } %>
@@ -553,6 +560,15 @@
                       <%= _nominaDisabled ? 'disabled' : '' %>
                       title="<%= _nominaTitle %>"
                     >🎯 <%= _prelBlocco ? 'In prelazione' : 'Nomina' %></button>
+                  <% } else if (typeof acquistiInArrivoByGiocatore !== 'undefined' && acquistiInArrivoByGiocatore[g.id]) { %>
+                    <% const _arr = acquistiInArrivoByGiocatore[g.id]; %>
+                    <a href="/fanta/rose/<%= _arr.teamId %>"
+                       class="badge"
+                       style="background:#eef2ff;color:#3730a3;border:1px solid #6366f1;font-size:.68rem;text-decoration:none;"
+                       title="Acquisto a mercato chiuso: già pagato, entra in rosa il <%= _arr.decorrenzaStr %> in <%= _arr.categoria %> — non nominabile">
+                      🏆 Aggiudicato a <%= _arr.teamNome %><%= _arr.presidente ? ' (' + _arr.presidente + ')' : '' %>
+                    </a>
+                    <div style="font-size:.66rem;color:#3730a3;margin-top:2px;">in rosa dal <%= _arr.decorrenzaStr %> · <%= _arr.categoria %></div>
                   <% } else if (g.availability === 'nominated') { %>
                     <span class="badge badge-nominated">🔒 Nominato</span>
                   <% } else { %>

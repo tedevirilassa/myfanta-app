@@ -236,7 +236,7 @@ async function creaMovimento(req, res) {
     },
   });
 
-  // Notifica agli admin
+  // Notifica agli admin (banner + email)
   const admins = await prisma.user.findMany({
     where: { role: 'ADMIN', isActive: true },
     select: { id: true, email: true, nickname: true },
@@ -252,8 +252,13 @@ async function creaMovimento(req, res) {
         <li><strong>Esce a Fuori Rosa:</strong> ${rosaEsce.giocatore.nome} (${rosaEsce.giocatore.ruolo})</li>
         <li><strong>Nota:</strong> ${note}</li>
       </ul>
-      <p><a href="${linkAdmin}">Vai alle richieste movimenti rosa</a></p>`,
-      'movimenti_rosa_admin'
+      <p><a href="${linkAdmin}">Vai alle richieste movimenti rosa</a></p>`
+    ).catch(() => {});
+
+    createNotificaBanner(
+      admin.id,
+      `🏥 ${myTeam.nome}: richiesta sostituzione per infortunio — ${rosaEntra.giocatore.nome} entra, ${rosaEsce.giocatore.nome} esce.`,
+      '/admin/movimenti-rosa'
     ).catch(() => {});
   }
 
@@ -341,13 +346,14 @@ async function approvaMovimento(req, res) {
         <li><strong>${richiesta.giocatoreEsce.nome}</strong> è ora in Fuori Rosa</li>
       </ul>
       ${adminNote ? `<p><strong>Nota admin:</strong> ${adminNote}</p>` : ''}`,
-      'movimenti_rosa_approvato'
+      'rosa_movimenti'
     ).catch(() => {});
 
     createNotificaBanner(
       richiesta.fantaTeam.user.id,
       `✅ Sostituzione infortunio approvata: ${richiesta.giocatoreEntra.nome} entra, ${richiesta.giocatoreEsce.nome} esce.`,
-      '/fanta/movimenti-rosa'
+      '/fanta/movimenti-rosa',
+      'rosa_movimenti'
     ).catch(() => {});
   }
 
@@ -385,13 +391,14 @@ async function rifiutaMovimento(req, res) {
       `[FantaLega] ❌ Sostituzione infortunio rifiutata`,
       `<p>La tua richiesta di sostituzione (<strong>${richiesta.giocatoreEntra.nome}</strong> al posto di <strong>${richiesta.giocatoreEsce.nome}</strong>) è stata <strong>rifiutata</strong>.</p>
       ${adminNote ? `<p><strong>Motivazione:</strong> ${adminNote}</p>` : ''}`,
-      'movimenti_rosa_rifiutato'
+      'rosa_movimenti'
     ).catch(() => {});
 
     createNotificaBanner(
       richiesta.fantaTeam.user.id,
       `❌ Sostituzione infortunio rifiutata: ${richiesta.giocatoreEntra.nome} / ${richiesta.giocatoreEsce.nome}.`,
-      '/fanta/movimenti-rosa'
+      '/fanta/movimenti-rosa',
+      'rosa_movimenti'
     ).catch(() => {});
   }
 

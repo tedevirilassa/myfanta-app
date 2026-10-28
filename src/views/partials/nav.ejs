@@ -298,7 +298,7 @@
   <div class="sidebar-sep">Lega</div>
   <a href="/fanta/classifica"    class="sidebar-link">💰 Situazione Patrimoniale</a>
   <a href="/fanta/rose"          class="sidebar-link">📋 Rose</a>
-
+        <a href="/fanta/acquisti-mercato-chiuso" class="sidebar-link">🔒 Mercato Chiuso</a>
   <div class="sidebar-flyout-wrap" id="rinnovi-flyout">
     <button class="sidebar-flyout-trigger">🔄 Rinnovi</button>
     <div class="sidebar-flyout-menu" id="rinnovi-flyout-menu">
@@ -311,11 +311,13 @@
   <a href="/fanta/movimenti"      class="sidebar-link">💳 Movimenti</a>
   <a href="/fanta/statistiche"    class="sidebar-link">📊 Statistiche</a>
   <a href="/fanta/statistiche?tab=cruscotto" class="sidebar-link">📈 Cruscotto Fin.</a>
+<a href="/fanta/statistiche?tab=scraping"   class="sidebar-link">🔄 Impatto Aggiornamento TM</a>
   <a href="/fanta/lista-giocatori" class="sidebar-link">📋 Lista Giocatori</a>
   <a href="/fanta/nominations"    class="sidebar-link">🎯 Nomination</a>
   <a href="/fanta/storico-aste"   class="sidebar-link">🏆 Storico Aste</a>
   <a href="/fanta/archivio-mercato" class="sidebar-link">🔄 Archivio Mercato</a>
   <a href="/mercato/inbox"        class="sidebar-link">🛒 Mercato</a>
+ <a href="/mercato/scambio"      class="sidebar-link">🔄 Scambio P2P</a>
   <% if (typeof rosaModPeriodoAttivo !== 'undefined' && rosaModPeriodoAttivo && currentUser.role !== 'ADMIN') { %>
   <% if (typeof rosaModBloccata !== 'undefined' && rosaModBloccata) { %>
   <span class="sidebar-link" style="opacity:.45; cursor:not-allowed;" title="Hai già salvato la rosa per questo periodo">🔀 Modifica Rosa ✓</span>

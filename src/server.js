@@ -65,6 +65,12 @@ const server = app.listen(PORT, async () => {
   const { scheduleSostituzioniScadenza } = require('./jobs/cron-sostituzioni-scadenza.job');
   scheduleSostituzioniScadenza();
 
+  // Acquisti d'asta fatti a MERCATO CHIUSO (Art. 20): alla decorrenza (apertura
+  // del mercato standard) applica il taglio dichiarato, addebita lo stipendio
+  // sul valore aggiornato e inserisce il giocatore in rosa. Ogni giorno alle 05:30.
+  const { scheduleAcquistiDifferiti } = require('./jobs/cron-acquisti-differiti.job');
+  scheduleAcquistiDifferiti();
+
   // Snapshot finanziario settimanale: ogni domenica alle 23:00.
   const { scheduleSnapshotWeekly } = require('./jobs/cron-snapshot-weekly.job');
   scheduleSnapshotWeekly();

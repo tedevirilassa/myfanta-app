@@ -9,7 +9,9 @@ const parametriService = require("../services/parametri.service");
 const { modificaCreditiTeam, CAUSALI } = require("../services/finanze.service");
 const { withMovimentoNotifiche } = require("../services/notifiche-movimento.service");
 const { createNotificaBanner } = require("../services/notifiche.service");
-const { getRemainingContractYears } = require("../utils/contractUtils");
+const { calcolaPenaleTaglio, calcolaStipendio, isDecorrenzaEstiva } = require("../utils/contractUtils");
+const rosaSlots       = require("../services/rosa-slots.service");
+const scambioService  = require("../services/scambio.service");
 
 // ── Costanti rimosse: i valori sono ora in tabella Parametro ─────────────────────
 // mercato_p2p_delta            (default 0.40)
@@ -48,22 +50,108 @@ function isDataDecorrenzaValida(dataDecorrenza, params) {
 }
 
 // ── Helper: mese decorrenza → periodo (luglio-dicembre = estivo, gen-giugno = invernale)
-function isDecorrenzaEstiva(dataDecorrenza) {
-  const mm = parseInt((dataDecorrenza || "").split("-")[0], 10);
-  if (!mm) return (new Date().getMonth() + 1) >= 7; // fallback: mese corrente
-  return mm >= 7;
-}
-
-// ── Helper: calcola stipendio = quotazione × pct, arrotondato a 2 decimali ────
-function calcolaStipendio(quotazioneValore, pct) {
-  return Math.round(Number(quotazioneValore) * Number(pct) * 100) / 100;
-}
+// `isDecorrenzaEstiva` e `calcolaStipendio` vivono in utils/contractUtils.js (fonte unica)
 
 // ── Helper: controlla se dataDecorrenza corrisponde al mese corrente ──────────
 function isDecorrenzaImmediata(dataDecorrenza) {
   const [mm, yyyy] = dataDecorrenza.split("-").map(Number);
   const oggi = new Date();
   return oggi.getFullYear() === yyyy && (oggi.getMonth() + 1) === mm;
+}
+
+// ── Etichette categorie rosa (messaggi di errore) ─────────────────────────────
+const CAT_LABEL_P2P = { InRosa: "In Rosa", FuoriRosa: "Fuori Rosa", U21: "U21" };
+
+/**
+ * Rosa al limite massimo: valida la dichiarazione del giocatore da tagliare che
+ * accompagna l'offerta P2P. L'admin deve approvare il taglio prima che il
+ * venditore possa rispondere (guard in rispondiOfferta).
+ *
+ * Con taglio IMMEDIATO lo slot si libera subito e deve essere esattamente quello
+ * che serve al nuovo acquisto → il giocatore da tagliare deve occupare la stessa
+ * categoria di destinazione (e lo stesso ruolo se la destinazione è In Rosa).
+ * Con taglio differito (FINE_STAGIONE / NON_RINNOVO) lo slot si libera a fine
+ * stagione insieme all'attivazione del trasferimento differito: nessun vincolo.
+ *
+ * Popola req._taglio* e ritorna null se valida, altrimenti { error, rosaColma }.
+ */
+async function _validaTaglioDichiarato({ req, myTeam, catDest, ruoloNuovo, totalePlayers, maxTotale, decorrenzaImmediata = false }) {
+  const taglioContrattoId = req.body.taglioContrattoId ? parseInt(req.body.taglioContrattoId, 10) : null;
+  if (!taglioContrattoId || isNaN(taglioContrattoId)) {
+    return {
+      error: `Rosa al completo (${totalePlayers}/${maxTotale} slot). Dichiara il taglio di un giocatore per procedere con l'offerta.`,
+      rosaColma: true,
+    };
+  }
+
+  const _tipiValidi = ['IMMEDIATO', 'FINE_STAGIONE', 'NON_RINNOVO'];
+  const taglioTipo  = _tipiValidi.includes(req.body.taglioTipo) ? req.body.taglioTipo : 'IMMEDIATO';
+
+  // Un'offerta con decorrenza immediata richiede un taglio che liberi lo slot
+  // subito: il taglio al 30/06 o il non-rinnovo lo liberano solo a fine stagione.
+  if (decorrenzaImmediata && taglioTipo !== 'IMMEDIATO') {
+    return {
+      error: "Con un'offerta a decorrenza immediata serve un taglio immediato: il taglio al 30 giugno / il non-rinnovo libera lo slot solo a fine stagione.",
+      rosaColma: true,
+    };
+  }
+
+  // Valida il contratto dichiarato (ownership + validità)
+  const _cTaglio = await prisma.contratto.findFirst({
+    where:   { id: taglioContrattoId, fantaTeamId: myTeam.id, tipo: 'Acquisto', valido: true },
+    include: { giocatore: { select: { id: true, ruolo: true, nome: true } } },
+  });
+  if (!_cTaglio) {
+    return { error: 'Contratto dichiarato non trovato o non valido.', rosaColma: true };
+  }
+
+  // NON_RINNOVO: il contratto deve scadere questa stagione e non deve avere un rinnovo pendente
+  if (taglioTipo === 'NON_RINNOVO') {
+    const _endYearNR = (new Date().getMonth() >= 6 ? new Date().getFullYear() : new Date().getFullYear() - 1) + 1;
+    if (_cTaglio.dataFine !== `06-${_endYearNR}`) {
+      return {
+        error: `Il non-rinnovo è applicabile solo a contratti in scadenza il 30 giugno ${_endYearNR}.`,
+        rosaColma: true,
+      };
+    }
+    const _rinnovoEsistente = await prisma.propostaRinnovo.findUnique({
+      where: { contrattoId: taglioContrattoId },
+    });
+    if (_rinnovoEsistente && _rinnovoEsistente.status === 'PENDING') {
+      return {
+        error: `Hai già una proposta di rinnovo attiva per ${_cTaglio.giocatore?.nome || 'questo giocatore'}. Rimuovila prima di dichiarare il non-rinnovo.`,
+        rosaColma: true,
+      };
+    }
+  }
+
+  req._taglioContrattoId = taglioContrattoId;
+  req._taglioGiocatoreId = _cTaglio.giocatoreId;
+  req._taglioTipo        = taglioTipo;
+  req._taglioCategoria   = null;
+  req._taglioStessoRuolo = false;
+
+  if (taglioTipo === 'IMMEDIATO') {
+    const _rosaTagliato = await prisma.rosaGiocatore.findUnique({
+      where:  { fantaTeamId_giocatoreId: { fantaTeamId: myTeam.id, giocatoreId: _cTaglio.giocatoreId } },
+      select: { categoria: true },
+    });
+    req._taglioCategoria = _rosaTagliato?.categoria || null;
+
+    if (req._taglioCategoria !== catDest) {
+      const _catLab = CAT_LABEL_P2P[catDest] || catDest;
+      return {
+        error: `Per mettere il nuovo acquisto in ${_catLab} devi tagliare un giocatore che occupa ${_catLab}: gli slot ${_catLab} sono pieni, quindi lo slot liberato dal taglio deve essere della stessa categoria.`,
+        rosaColma: true,
+      };
+    }
+
+    // Se la destinazione è In Rosa e il tagliato è dello stesso ruolo, lo slot
+    // ruolo si libera esattamente e non serve spostare nessun titolare.
+    req._taglioStessoRuolo = catDest === 'InRosa' && !!ruoloNuovo && req._taglioCategoria === 'InRosa' && _cTaglio.giocatore?.ruolo === ruoloNuovo;
+  }
+
+  return null;
 }
 
 // ── Helper: trova SF per un fantaTeam (più recente) ──────────────────────────
@@ -133,11 +221,23 @@ async function showInviaOfferta(req, res) {
     include: { giocatore: { select: { nome: true, ruolo: true } } },
     orderBy: { giocatore: { nome: 'asc' } },
   });
+  // Categoria di rosa di ogni giocatore (InRosa/FuoriRosa/U21): serve al presidente
+  // per dichiarare un taglio che liberi lo slot della categoria giusta.
+  const _miaRosaCat = await prisma.rosaGiocatore.findMany({
+    where:  { fantaTeamId: myTeam.id },
+    select: { giocatoreId: true, categoria: true },
+  });
+  const _catByGiocatore = new Map(_miaRosaCat.map(r => [r.giocatoreId, r.categoria]));
   const mieRosaPerTaglio = myContratti.map(c => {
-    const anniRim   = getRemainingContractYears(c.dataFine) ?? c.durataContratto ?? 0;
-    const stipendio = c.importoOperazione ? Number(c.importoOperazione) : 0;
-    const penale    = anniRim > 1 ? Math.round((anniRim - 1) * stipendio * 100) / 100 : 0;
-    return { contrattoId: c.id, nome: c.giocatore.nome, ruolo: c.giocatore.ruolo, penale };
+    const { penale } = calcolaPenaleTaglio(c);
+    return {
+      contrattoId: c.id,
+      giocatoreId: c.giocatoreId,
+      nome:        c.giocatore.nome,
+      ruolo:       c.giocatore.ruolo,
+      categoria:   _catByGiocatore.get(c.giocatoreId) || null,
+      penale,
+    };
   });
 
   // Contratti in scadenza a fine stagione (per opzione non-rinnovo su trasferimenti differiti)
@@ -216,7 +316,10 @@ async function showInbox(req, res) {
     fantaTeamRicevente: { select: { id: true, nome: true, user: { select: { nickname: true } } } },
   };
 
-  const [ricevute, inviate, cedibiliRaw, clausoleRicompra] = await Promise.all([
+  // Scadenze degli scambi: aggiorna gli stati prima di leggere le liste
+  await scambioService.scadiScambiScaduti();
+
+  const [ricevute, inviate, cedibiliRaw, clausoleRicompra, scambi, contrattiMiei] = await Promise.all([
     prisma.trattativaMercato.findMany({
       where:   { fantaTeamRiceventeId: myTeam.id },
       include,
@@ -245,7 +348,27 @@ async function showInbox(req, res) {
       include: { giocatore: true, fantaTeam: true },
       orderBy: { scadenzaClausola: 'asc' },
     }),
+    _listaScambi(myTeam.id),
+    prisma.contratto.findMany({
+      where:   { fantaTeamId: myTeam.id, tipo: 'Acquisto', valido: true },
+      include: { giocatore: { select: { id: true, nome: true, ruolo: true, eta: true } } },
+      orderBy: { giocatore: { nome: 'asc' } },
+    }),
   ]);
+
+  // Rosa propria completa (serve al form di assestamento degli scambi)
+  const rosaMiaScambi = await prisma.rosaGiocatore.findMany({
+    where:  { fantaTeamId: myTeam.id },
+    select: { giocatoreId: true, categoria: true },
+  });
+  const catMiaScambi = new Map(rosaMiaScambi.map(r => [r.giocatoreId, r.categoria]));
+  const mieiGiocatori = contrattiMiei.map(c => ({
+    giocatoreId: c.giocatoreId,
+    nome:        c.giocatore.nome,
+    ruolo:       c.giocatore.ruolo,
+    eta:         c.giocatore.eta,
+    categoria:   catMiaScambi.get(c.giocatoreId) || null,
+  }));
 
   const cedibili = cedibiliRaw.map(r => ({
     teamId:      r.fantaTeamId,
@@ -277,10 +400,602 @@ async function showInbox(req, res) {
     cedibili,
     clausoleRicompra,
     mieFuoriRosa,
+    scambi,
+    mieiGiocatori,
+    myTeamId: myTeam.id,
     trattativaId: req.query.trattativaId ? parseInt(req.query.trattativaId, 10) : null,
     error:   req.query.error   ? decodeURIComponent(req.query.error) : null,
     success: req.query.success ? decodeURIComponent(req.query.success) : null,
   });
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// SCAMBIO P2P — permuta tra due presidenti (due cessioni atomiche)
+// Usato quando entrambe le rose sono piene: lo slot liberato da una cessione è
+// quello occupato dall'altra. Le mosse di assestamento (promozioni/retrocessioni)
+// sono dichiarate dai presidenti e validate sullo stato finale della rosa.
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// Le mosse arrivano come JSON: [{ giocatoreId, aCategoria }]
+function _parseMovimenti(body) {
+  const raw = body?.movimenti;
+  if (!raw) return [];
+  let list = raw;
+  if (typeof raw === 'string') {
+    try { list = JSON.parse(raw); } catch { return []; }
+  }
+  if (!Array.isArray(list)) return [];
+  return list
+    .map(m => ({ giocatoreId: parseInt(m?.giocatoreId, 10), aCategoria: String(m?.aCategoria || '').trim() }))
+    .filter(m => Number.isFinite(m.giocatoreId) && m.giocatoreId > 0 && rosaSlots.CATEGORIE.includes(m.aCategoria));
+}
+
+// Un giocatore è già impegnato in un'altra operazione?
+async function _giocatoreImpegnato(giocatoreId, escludiScambioId = null) {
+  const [trattativa, latoScambio] = await Promise.all([
+    prisma.trattativaMercato.findFirst({
+      where:  { giocatoreId, stato: { in: ['PENDING', 'COMPLETED_DEFERRED'] } },
+      select: { id: true, stato: true },
+    }),
+    prisma.scambioLato.findFirst({
+      where: {
+        giocatoreId,
+        scambio: { stato: 'PENDING', ...(escludiScambioId ? { id: { not: escludiScambioId } } : {}) },
+      },
+      select: { id: true },
+    }),
+  ]);
+  if (trattativa) return `è già coinvolto in una trattativa (${trattativa.stato}).`;
+  if (latoScambio) return 'è già coinvolto in uno scambio in attesa di risposta.';
+  return null;
+}
+
+// Carica gli scambi di un team, arricchiti con nomi di giocatori e squadre
+async function _listaScambi(teamId, { soloAperti = false } = {}) {
+  const where = { OR: [{ proponenteId: teamId }, { controparteId: teamId }] };
+  if (soloAperti) where.stato = 'PENDING';
+
+  const rows = await prisma.scambio.findMany({
+    where,
+    include: { lati: true, movimenti: true },
+    orderBy: { createdAt: 'desc' },
+    take: 30,
+  });
+  if (!rows.length) return [];
+
+  const giocatoreIds = [...new Set(rows.flatMap(r => [
+    ...r.lati.map(l => l.giocatoreId),
+    ...r.movimenti.map(m => m.giocatoreId),
+  ]))];
+  const teamIds = [...new Set(rows.flatMap(r => [r.proponenteId, r.controparteId]))];
+
+  const [giocatori, teams] = await Promise.all([
+    prisma.giocatore.findMany({
+      where:  { id: { in: giocatoreIds } },
+      select: { id: true, nome: true, ruolo: true, eta: true, squadra: true },
+    }),
+    prisma.fantaTeam.findMany({
+      where:  { id: { in: teamIds } },
+      select: { id: true, nome: true, user: { select: { nickname: true } } },
+    }),
+  ]);
+  const gById = new Map(giocatori.map(g => [g.id, g]));
+  const tById = new Map(teams.map(t => [t.id, t]));
+
+  return rows.map(s => ({
+    ...s,
+    proponente:  tById.get(s.proponenteId) || null,
+    controparte: tById.get(s.controparteId) || null,
+    lati: s.lati.map(l => ({
+      ...l,
+      importoOfferta:    l.importoOfferta == null ? null : Number(l.importoOfferta),
+      valoreRiferimento: Number(l.valoreRiferimento),
+      giocatore:         gById.get(l.giocatoreId) || null,
+      daTeam:            tById.get(l.daTeamId) || null,
+      aTeam:             tById.get(l.aTeamId) || null,
+    })),
+    movimenti: s.movimenti.map(m => ({ ...m, giocatore: gById.get(m.giocatoreId) || null })),
+  }));
+}
+
+// ── GET /mercato/scambio ─────────────────────────────────────────────────────
+async function showScambio(req, res) {
+  const myTeam = req.user.fantaTeam;
+  const params = await parametriService.getAll();
+  const vuoto = {
+    currentUser: req.user,
+    altriTeam: [], mieiGiocatori: [], avversari: [], preselTeamId: null,
+    scambiAperti: [], params, caps: rosaSlots.getCaps(params),
+    myTeamId: myTeam ? myTeam.id : null,
+    minPct: parseFloat(params.contratto_prezzo_min_pct || '0.60'),
+    maxPct: parseFloat(params.contratto_prezzo_max_pct || '1.40'),
+    durataMin: parseInt(params.contratto_durata_min || '1', 10),
+    durataMax: parseInt(params.contratto_durata_max || '3', 10),
+  };
+  if (!myTeam) {
+    return res.status(403).render('mercato/scambio', { ...vuoto, error: 'Non hai un FantaTeam assegnato.' });
+  }
+
+  await scambioService.scadiScambiScaduti();
+
+  const teamIdSel = req.query.teamId ? parseInt(req.query.teamId, 10) : null;
+
+  const [altriTeam, contrattiMiei, rosaMia, scambiAperti] = await Promise.all([
+    prisma.fantaTeam.findMany({
+      where:   { id: { not: myTeam.id } },
+      orderBy: { nome: 'asc' },
+      include: { user: { select: { nickname: true } } },
+    }),
+    prisma.contratto.findMany({
+      where:   { fantaTeamId: myTeam.id, tipo: 'Acquisto', valido: true },
+      include: { giocatore: { include: { quotazioni: { orderBy: { createdAt: 'desc' }, take: 1 } } } },
+      orderBy: { giocatore: { nome: 'asc' } },
+    }),
+    prisma.rosaGiocatore.findMany({
+      where:  { fantaTeamId: myTeam.id },
+      select: { giocatoreId: true, categoria: true },
+    }),
+    _listaScambi(myTeam.id, { soloAperti: true }),
+  ]);
+
+  const catMia = new Map(rosaMia.map(r => [r.giocatoreId, r.categoria]));
+  const mieiGiocatori = contrattiMiei.map(c => ({
+    giocatoreId: c.giocatoreId,
+    nome:        c.giocatore.nome,
+    ruolo:       c.giocatore.ruolo,
+    eta:         c.giocatore.eta,
+    squadra:     c.giocatore.squadra,
+    categoria:   catMia.get(c.giocatoreId) || null,
+    valore:      c.giocatore.quotazioni[0]?.valore ? Number(c.giocatore.quotazioni[0].valore) : null,
+    contrattoId: c.id,
+  }));
+
+  let avversari = [];
+  if (teamIdSel) {
+    const [contrattiAvv, rosaAvv] = await Promise.all([
+      prisma.contratto.findMany({
+        where:   { fantaTeamId: teamIdSel, tipo: 'Acquisto', valido: true },
+        include: { giocatore: { include: { quotazioni: { orderBy: { createdAt: 'desc' }, take: 1 } } } },
+        orderBy: { giocatore: { nome: 'asc' } },
+      }),
+      prisma.rosaGiocatore.findMany({
+        where:  { fantaTeamId: teamIdSel },
+        select: { giocatoreId: true, categoria: true },
+      }),
+    ]);
+    const catAvv = new Map(rosaAvv.map(r => [r.giocatoreId, r.categoria]));
+    avversari = contrattiAvv.map(c => ({
+      giocatoreId: c.giocatoreId,
+      nome:        c.giocatore.nome,
+      ruolo:       c.giocatore.ruolo,
+      eta:         c.giocatore.eta,
+      squadra:     c.giocatore.squadra,
+      categoria:   catAvv.get(c.giocatoreId) || null,
+      valore:      c.giocatore.quotazioni[0]?.valore ? Number(c.giocatore.quotazioni[0].valore) : null,
+    }));
+  }
+
+  res.render('mercato/scambio', {
+    ...vuoto,
+    altriTeam,
+    mieiGiocatori,
+    avversari,
+    preselTeamId: teamIdSel,
+    scambiAperti,
+    error:   req.query.error   ? decodeURIComponent(req.query.error) : null,
+    success: req.query.success ? decodeURIComponent(req.query.success) : null,
+  });
+}
+
+// ── POST /mercato/scambio — proposta del proponente ──────────────────────────
+async function creaScambio(req, res) {
+  const myTeam = req.user.fantaTeam;
+  if (!myTeam) return res.status(403).json({ error: 'Nessun FantaTeam associato al tuo account.' });
+
+  const controparteId       = parseInt(req.body.fantaTeamControparteId, 10);
+  const giocatoreCedutoId   = parseInt(req.body.giocatoreCedutoId, 10);
+  const giocatoreRicevutoId = parseInt(req.body.giocatoreRicevutoId, 10);
+  const importoOfferta      = parseFloat(req.body.importoOfferta);
+  const anniContratto       = parseInt(req.body.anniContratto, 10);
+  const categoriaProposta   = (req.body.categoriaProposta || '').trim();
+  const nota                = (req.body.nota || '').trim() || null;
+  const movimenti           = _parseMovimenti(req.body);
+
+  if (!controparteId || !giocatoreCedutoId || !giocatoreRicevutoId) {
+    return res.status(400).json({ error: 'Seleziona squadra, giocatore da cedere e giocatore da ricevere.' });
+  }
+  if (controparteId === myTeam.id) {
+    return res.status(400).json({ error: 'Non puoi fare uno scambio con te stesso.' });
+  }
+  if (giocatoreCedutoId === giocatoreRicevutoId) {
+    return res.status(400).json({ error: 'I due giocatori devono essere diversi.' });
+  }
+  if (!rosaSlots.CATEGORIE.includes(categoriaProposta)) {
+    return res.status(400).json({ error: 'Indica in quale categoria della tua rosa vuoi mettere il giocatore che ricevi.' });
+  }
+  if (isNaN(importoOfferta) || isNaN(anniContratto)) {
+    return res.status(400).json({ error: 'Prezzo e durata del contratto sono obbligatori.' });
+  }
+
+  const [contrattoMio, contrattoSuo] = await Promise.all([
+    prisma.contratto.findFirst({
+      where:  { giocatoreId: giocatoreCedutoId, fantaTeamId: myTeam.id, tipo: 'Acquisto', valido: true },
+      select: { id: true },
+    }),
+    prisma.contratto.findFirst({
+      where:  { giocatoreId: giocatoreRicevutoId, fantaTeamId: controparteId, tipo: 'Acquisto', valido: true },
+      select: { id: true },
+    }),
+  ]);
+  if (!contrattoMio) return res.status(400).json({ error: 'Il giocatore che vuoi cedere non è nella tua rosa.' });
+  if (!contrattoSuo) return res.status(400).json({ error: 'Il giocatore che vuoi ricevere non è nella rosa del team selezionato.' });
+
+  for (const gid of [giocatoreCedutoId, giocatoreRicevutoId]) {
+    const blocco = await _giocatoreImpegnato(gid);
+    if (blocco) return res.status(400).json({ error: `Il giocatore #${gid} ${blocco}` });
+  }
+
+  const [ultimaCeduto, ultimaRicevuto] = await Promise.all([
+    prisma.quotazione.findFirst({ where: { giocatoreId: giocatoreCedutoId },   orderBy: { createdAt: 'desc' } }),
+    prisma.quotazione.findFirst({ where: { giocatoreId: giocatoreRicevutoId }, orderBy: { createdAt: 'desc' } }),
+  ]);
+  if (!ultimaCeduto?.valore || !ultimaRicevuto?.valore) {
+    return res.status(400).json({ error: 'Nessuna quotazione disponibile per uno dei due giocatori.' });
+  }
+
+  const params = await parametriService.getAll();
+  const scadenzaGiorni = parseInt(params.mercato_p2p_scadenza_giorni || '7', 10);
+  const rosaMia = await prisma.rosaGiocatore.findMany({
+    where:  { fantaTeamId: myTeam.id },
+    select: { giocatoreId: true, categoria: true },
+  });
+  const catMia = new Map(rosaMia.map(r => [r.giocatoreId, r.categoria]));
+
+  let scambioId;
+  try {
+    scambioId = await prisma.$transaction(async (tx) => {
+      const creato = await tx.scambio.create({
+        data: {
+          proponenteId:  myTeam.id,
+          controparteId,
+          nota,
+          scadenzaAt:    new Date(Date.now() + scadenzaGiorni * 24 * 60 * 60 * 1000),
+          lati: {
+            create: [
+              // lato 1: il proponente cede — prezzo e termini li fisserà la controparte
+              {
+                daTeamId:          myTeam.id,
+                aTeamId:           controparteId,
+                giocatoreId:       giocatoreCedutoId,
+                valoreRiferimento: Number(ultimaCeduto.valore),
+              },
+              // lato 2: il proponente riceve — prezzo e termini proposti da lui
+              {
+                daTeamId:          controparteId,
+                aTeamId:           myTeam.id,
+                giocatoreId:       giocatoreRicevutoId,
+                valoreRiferimento: Number(ultimaRicevuto.valore),
+                importoOfferta,
+                anniContratto,
+                categoriaProposta,
+              },
+            ],
+          },
+        },
+      });
+
+      for (const m of movimenti) {
+        await tx.scambioMovimento.create({
+          data: {
+            scambioId:   creato.id,
+            fantaTeamId: myTeam.id,
+            giocatoreId: m.giocatoreId,
+            daCategoria: catMia.get(m.giocatoreId) || 'InRosa',
+            aCategoria:  m.aCategoria,
+          },
+        });
+      }
+
+      const dati  = await scambioService.caricaDati(tx, creato.id);
+      const esito = scambioService.validaScambio(dati, params, { completo: false });
+      if (esito.errori.length) {
+        const err = new Error(esito.errori.join(' '));
+        err.validation = esito.errori;
+        throw err;
+      }
+      return creato.id;
+    });
+  } catch (err) {
+    if (err.validation) return res.status(400).json({ error: err.validation[0], errori: err.validation });
+    console.error('[scambio] creazione error:', err);
+    return res.status(500).json({ error: 'Errore interno durante la creazione dello scambio: ' + err.message });
+  }
+
+  // Notifica alla controparte (email + banner)
+  const controparte = await prisma.fantaTeam.findUnique({
+    where:  { id: controparteId },
+    select: { nome: true, user: { select: { id: true } } },
+  });
+  const nomi = await prisma.giocatore.findMany({
+    where:  { id: { in: [giocatoreCedutoId, giocatoreRicevutoId] } },
+    select: { id: true, nome: true },
+  });
+  const nomeCeduto   = nomi.find(g => g.id === giocatoreCedutoId)?.nome || `#${giocatoreCedutoId}`;
+  const nomeRicevuto = nomi.find(g => g.id === giocatoreRicevutoId)?.nome || `#${giocatoreRicevutoId}`;
+  if (controparte?.user?.id) {
+    const baseUrl = process.env.FRONTEND_BASE_URL || `http://localhost:${process.env.PORT || 3000}`;
+    sendNotifEmail(
+      controparte.user.id,
+      `🔄 Proposta di scambio da ${myTeam.nome}`,
+      `<p><strong>${myTeam.nome}</strong> ti propone uno scambio:</p>
+       <ul>
+         <li>ricevi <strong>${nomeCeduto}</strong></li>
+         <li>cedi <strong>${nomeRicevuto}</strong></li>
+       </ul>
+       ${nota ? `<p>Nota: ${nota}</p>` : ''}
+       <p><a href="${baseUrl}/mercato/inbox">Rispondi dall'inbox del mercato</a></p>`,
+      'scambio_proposto'
+    ).catch(() => {});
+    createNotificaBanner(
+      controparte.user.id,
+      `🔄 ${myTeam.nome} ti propone uno scambio: ricevi ${nomeCeduto}, cedi ${nomeRicevuto}.`,
+      '/mercato/inbox'
+    ).catch(() => {});
+  }
+
+  await logAction({
+    azione:    'CREATE',
+    entita:    'scambio',
+    entitaId:  scambioId,
+    dettaglio: { proponente: myTeam.nome, controparte: controparte?.nome || null, giocatoreCedutoId, giocatoreRicevutoId, importoOfferta, anniContratto, categoriaProposta, movimenti },
+    adminId:   req.user.id,
+  });
+
+  return res.json({ ok: true, scambioId });
+}
+
+// ── Esecuzione atomica: due trasferimenti + mosse di assestamento ────────────
+async function _eseguiScambioTx(tx, dati, params, userId) {
+  const { scambio, lati } = dati;
+  const eseguiti = [];
+
+  for (const lato of lati) {
+    if (!lato.importoOfferta || !lato.anniContratto || !lato.categoriaProposta) {
+      throw new Error(`Lato incompleto per ${lato.giocatore?.nome || '#' + lato.giocatoreId}: prezzo, durata e categoria sono obbligatori.`);
+    }
+    // Oggetto con la stessa forma di una trattativa: _eseguiTransferimentoTx
+    // lavora su questo senza aver bisogno di una riga in trattative_mercato.
+    const trattativa = {
+      giocatoreId:          lato.giocatoreId,
+      giocatore:            { id: lato.giocatore.id, nome: lato.giocatore.nome },
+      importoOfferta:       lato.importoOfferta,
+      valoreRiferimento:    lato.valoreRiferimento,
+      dataDecorrenza:       null,
+      tipoContratto:        'Acquisto',
+      clausola:             null,
+      importoClausola:      null,
+      scadenzaClausola:     null,
+      fantaTeamMittenteId:  lato.aTeamId,
+      fantaTeamRiceventeId: lato.daTeamId,
+      fantaTeamMittente:    { nome: dati.teams[lato.aTeamId]?.nome, user: dati.teams[lato.aTeamId]?.user },
+      fantaTeamRicevente:   { nome: dati.teams[lato.daTeamId]?.nome, user: dati.teams[lato.daTeamId]?.user },
+    };
+    const res = await _eseguiTransferimentoTx(
+      tx, trattativa, lato.anniContratto, lato.categoriaProposta, userId, params,
+      { skipCreditiCheck: true }   // la capienza è già stata validata sul netto dei due lati
+    );
+    eseguiti.push({ lato, res });
+  }
+
+  // Mosse di assestamento (promozioni/retrocessioni dichiarate dai presidenti)
+  for (const m of dati.movimenti) {
+    await tx.rosaGiocatore.update({
+      where: { fantaTeamId_giocatoreId: { fantaTeamId: m.fantaTeamId, giocatoreId: m.giocatoreId } },
+      data:  { categoria: m.aCategoria },
+    });
+  }
+
+  // Storico: una riga trattative_mercato COMPLETED per ciascuna cessione
+  for (const { lato, res } of eseguiti) {
+    await tx.trattativaMercato.create({
+      data: {
+        giocatoreId:           lato.giocatoreId,
+        fantaTeamMittenteId:   lato.aTeamId,
+        fantaTeamRiceventeId:  lato.daTeamId,
+        importoOfferta:        lato.importoOfferta,
+        valoreRiferimento:     lato.valoreRiferimento,
+        dataDecorrenza:        null,
+        tipoContratto:         'Acquisto',
+        anniContrattoProposti: lato.anniContratto,
+        categoriaProposta:     lato.categoriaProposta,
+        stato:                 'COMPLETED',
+        contrattoNuovoId:      res.nuovoContratto?.id ?? null,
+      },
+    });
+    await tx.scambioLato.update({
+      where: { id: lato.id },
+      data:  { contrattoNuovoId: res.nuovoContratto?.id ?? null },
+    });
+  }
+
+  await tx.scambio.update({ where: { id: scambio.id }, data: { stato: 'COMPLETED' } });
+
+  return eseguiti;
+}
+
+// ── PATCH /mercato/scambio/:id/risposta ─────────────────────────────────────
+async function rispondiScambio(req, res) {
+  const id     = parseInt(req.params.id, 10);
+  const azione = (req.body.azione || '').toUpperCase();
+  const myTeam = req.user.fantaTeam;
+
+  if (!['ACCEPT', 'REJECT'].includes(azione)) {
+    return res.status(400).json({ error: 'azione deve essere ACCEPT o REJECT.' });
+  }
+  if (!myTeam) return res.status(403).json({ error: 'Nessun FantaTeam associato al tuo account.' });
+
+  const scambio = await prisma.scambio.findUnique({
+    where:   { id },
+    include: { lati: true, movimenti: true },
+  });
+  if (!scambio) return res.status(404).json({ error: 'Scambio non trovato.' });
+  if (scambio.controparteId !== myTeam.id) {
+    return res.status(403).json({ error: 'Non sei autorizzato a rispondere a questo scambio.' });
+  }
+  if (scambio.stato !== 'PENDING') {
+    return res.status(400).json({ error: `Lo scambio è già in stato ${scambio.stato}.` });
+  }
+  if (scambio.scadenzaAt && scambio.scadenzaAt < new Date()) {
+    await prisma.scambio.update({ where: { id }, data: { stato: 'EXPIRED' } });
+    return res.status(400).json({ error: 'La proposta di scambio è scaduta.' });
+  }
+
+  const proponente = await prisma.fantaTeam.findUnique({
+    where:  { id: scambio.proponenteId },
+    select: { nome: true, user: { select: { id: true } } },
+  });
+
+  // ── RIFIUTO ────────────────────────────────────────────────────────────────
+  if (azione === 'REJECT') {
+    const motivo = (req.body.motivoRifiuto || '').trim() || null;
+    await prisma.scambio.update({ where: { id }, data: { stato: 'REJECTED', motivoRifiuto: motivo } });
+    if (proponente?.user?.id) {
+      sendNotifEmail(
+        proponente.user.id,
+        '❌ Scambio rifiutato',
+        `<p><strong>${myTeam.nome}</strong> ha rifiutato la tua proposta di scambio.${motivo ? `</p><p>Motivo: ${motivo}` : ''}</p>`,
+        'scambio_risposta'
+      ).catch(() => {});
+    }
+    await logAction({
+      azione:    'UPDATE',
+      entita:    'scambio',
+      entitaId:  id,
+      dettaglio: { nuovoStato: 'REJECTED', motivoRifiuto: motivo },
+      adminId:   req.user.id,
+    });
+    return res.json({ ok: true, stato: 'REJECTED' });
+  }
+
+  // ── ACCETTAZIONE: termini del lato della controparte ───────────────────────
+  const mioLato = scambio.lati.find(l => l.aTeamId === myTeam.id);
+  if (!mioLato) return res.status(400).json({ error: 'Lato dello scambio non trovato.' });
+
+  const importoOfferta    = parseFloat(req.body.importoOfferta);
+  const anniContratto     = parseInt(req.body.anniContratto, 10);
+  const categoriaProposta = (req.body.categoriaProposta || '').trim();
+  const movimenti         = _parseMovimenti(req.body);
+
+  if (isNaN(importoOfferta) || isNaN(anniContratto) || !rosaSlots.CATEGORIE.includes(categoriaProposta)) {
+    return res.status(400).json({ error: 'Indica prezzo, durata e categoria del giocatore che ricevi.' });
+  }
+
+  const params = await parametriService.getAll();
+  let esito;
+
+  try {
+    esito = await prisma.$transaction(async (tx) => {
+      await tx.scambioLato.update({
+        where: { id: mioLato.id },
+        data:  { importoOfferta, anniContratto, categoriaProposta },
+      });
+
+      for (const m of movimenti) {
+        const riga = await tx.rosaGiocatore.findUnique({
+          where:  { fantaTeamId_giocatoreId: { fantaTeamId: myTeam.id, giocatoreId: m.giocatoreId } },
+          select: { categoria: true },
+        });
+        await tx.scambioMovimento.create({
+          data: {
+            scambioId:   id,
+            fantaTeamId: myTeam.id,
+            giocatoreId: m.giocatoreId,
+            daCategoria: riga?.categoria || 'InRosa',
+            aCategoria:  m.aCategoria,
+          },
+        });
+      }
+
+      const dati  = await scambioService.caricaDati(tx, id);
+      const check = scambioService.validaScambio(dati, params, { completo: true });
+      if (check.errori.length) {
+        const err = new Error(check.errori[0]);
+        err.validation = check.errori;
+        throw err;
+      }
+
+      const eseguiti = await _eseguiScambioTx(tx, dati, params, req.user.id);
+      return { check, dati, eseguiti };
+    });
+  } catch (err) {
+    if (err.validation) return res.status(400).json({ error: err.validation[0], errori: err.validation });
+    console.error('[scambio] esecuzione error:', err);
+    return res.status(500).json({ error: 'Errore interno durante lo scambio: ' + err.message });
+  }
+
+  // ── Effetti collaterali (fuori transazione) ─────────────────────────────────
+  const { dati, eseguiti } = esito;
+  const nomiLati = dati.lati.map(l => ({
+    nome:        l.giocatore?.nome || `#${l.giocatoreId}`,
+    da:          dati.teams[l.daTeamId]?.nome || `#${l.daTeamId}`,
+    a:           dati.teams[l.aTeamId]?.nome || `#${l.aTeamId}`,
+    importo:     Number(l.importoOfferta || 0),
+    categoria:   l.categoriaProposta,
+  }));
+  const descrizione = nomiLati
+    .map(l => `${l.da} cede *${l.nome}* a ${l.a} per ${l.importo.toFixed(2)} M (${rosaSlots.etichettaCategoria(l.categoria)})`)
+    .join(' · ');
+  const mosseDescr = dati.movimenti.map(m => {
+    const nome = m.giocatore?.nome || `#${m.giocatoreId}`;
+    return `${dati.teams[m.fantaTeamId]?.nome || 'team'}: ${nome} ${rosaSlots.etichettaCategoria(m.daCategoria)} → ${rosaSlots.etichettaCategoria(m.aCategoria)}`;
+  });
+
+  await logAction({
+    azione:    'UPDATE',
+    entita:    'scambio',
+    entitaId:  id,
+    dettaglio: {
+      tipo:             'esecuzione_scambio',
+      nuovoStato:       'COMPLETED',
+      lati:             nomiLati,
+      movimenti:        dati.movimenti.map(m => ({ fantaTeamId: m.fantaTeamId, giocatoreId: m.giocatoreId, da: m.daCategoria, a: m.aCategoria })),
+      movimentiFinanziari: eseguiti.map(({ lato, res }) => ({
+        giocatoreId: lato.giocatoreId,
+        buyer:  res.movimentoBuyer,
+        seller: res.movimentoSeller,
+        stipendioNuovo: res.stipendioNuovo,
+        rimborsoSeller: res.rimborsoSeller,
+      })),
+      rollbackSQL: eseguiti.flatMap(({ res }) => [
+        res.movimentoBuyer  ? sfRollbackSQL(res.movimentoBuyer.sfId,  { crediti: res.movimentoBuyer.crediti.prima,  patrimonio: res.movimentoBuyer.patrimonio.prima,  stipendi: res.movimentoBuyer.stipendi.prima })  : null,
+        res.movimentoSeller ? sfRollbackSQL(res.movimentoSeller.sfId, { crediti: res.movimentoSeller.crediti.prima, patrimonio: res.movimentoSeller.patrimonio.prima, stipendi: res.movimentoSeller.stipendi.prima }) : null,
+      ]).filter(Boolean),
+    },
+    adminId: req.user.id,
+  });
+
+  const baseUrl = process.env.FRONTEND_BASE_URL || `http://localhost:${process.env.PORT || 3000}`;
+  for (const uid of [proponente?.user?.id, req.user.id].filter(Boolean)) {
+    sendNotifEmail(
+      uid,
+      '🔄 Scambio completato',
+      `<p>Lo scambio è stato registrato:</p><p>${descrizione}</p>
+       ${mosseDescr.length ? `<p>Assestamento rosa: ${mosseDescr.join(' · ')}</p>` : ''}
+       <p><a href="${baseUrl}/mercato/inbox">Vai al mercato</a></p>`,
+      'scambio_completato'
+    ).catch(() => {});
+    createNotificaBanner(uid, `🔄 Scambio completato: ${nomiLati.map(l => l.nome).join(' ↔ ')}.`, '/mercato/inbox').catch(() => {});
+  }
+
+  require('../services/whatsapp.service')
+    .sendToGroup(
+      `🔄 *SCAMBIO UFFICIALE!*\n${descrizione}` +
+      (mosseDescr.length ? `\n\n🔁 Assestamento rosa:\n${mosseDescr.map(x => '• ' + x).join('\n')}` : ''),
+      'acquisto_p2p'
+    )
+    .catch(() => {});
+
+  return res.json({ ok: true, stato: 'COMPLETED' });
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -396,63 +1111,29 @@ async function creaOfferta(req, res) {
   const u21Count       = rosaAcquirente.filter(r => r.categoria === "U21").length;
   const eta            = targetGiocatore?.eta;
 
+  // Rosa al limite massimo: ogni acquisto richiede la dichiarazione di un taglio
+  const totalePlayers = inRosaCount + fuoriRosaCount + u21Count;
+  const totalFull     = totalePlayers >= maxTotale;
+
   if (categoriaProposta === "InRosa") {
     const ruolo       = targetGiocatore?.ruolo;
     const maxPerRuolo = ROLE_MAX[ruolo];
     const countRuolo  = maxPerRuolo !== undefined
       ? rosaAcquirente.filter(r => r.categoria === "InRosa" && r.giocatore?.ruolo === ruolo).length
       : 0;
-
-    const totalePlayers = inRosaCount + fuoriRosaCount + u21Count;
-    const totalFull     = totalePlayers >= maxTotale;
-    const roleFull      = maxPerRuolo !== undefined && countRuolo >= maxPerRuolo;
+    const roleFull    = maxPerRuolo !== undefined && countRuolo >= maxPerRuolo;
 
     if (totalFull) {
-      const taglioContrattoId = req.body.taglioContrattoId ? parseInt(req.body.taglioContrattoId, 10) : null;
-      if (!taglioContrattoId || isNaN(taglioContrattoId)) {
-        return res.status(400).json({
-          error:     `Rosa al completo (${totalePlayers}/${maxTotale} slot). Dichiara il taglio di un giocatore per procedere con l'offerta.`,
-          rosaColma: true,
-        });
-      }
-      const _tipiValidi = ['IMMEDIATO', 'FINE_STAGIONE', 'NON_RINNOVO'];
-      const taglioTipo  = _tipiValidi.includes(req.body.taglioTipo) ? req.body.taglioTipo : 'IMMEDIATO';
-
-      // Valida contratto dichiarato
-      const _cTaglio = await prisma.contratto.findFirst({
-        where: { id: taglioContrattoId, fantaTeamId: myTeam.id, tipo: 'Acquisto', valido: true },
-        include: { giocatore: { select: { id: true } } },
+      const errTaglio = await _validaTaglioDichiarato({
+        req, myTeam, catDest: "InRosa", ruoloNuovo: ruolo, totalePlayers, maxTotale,
+        decorrenzaImmediata: isDecorrenzaImmediata(dataDecorrenza),
       });
-      if (!_cTaglio) {
-        return res.status(400).json({ error: 'Contratto dichiarato non trovato o non valido.', rosaColma: true });
-      }
-
-      // NON_RINNOVO: il contratto deve scadere questa stagione
-      if (taglioTipo === 'NON_RINNOVO') {
-        const _endYearNR = (new Date().getMonth() >= 6 ? new Date().getFullYear() : new Date().getFullYear() - 1) + 1;
-        if (_cTaglio.dataFine !== `06-${_endYearNR}`) {
-          return res.status(400).json({
-            error: `Il non-rinnovo è applicabile solo a contratti in scadenza il 30 giugno ${_endYearNR}.`,
-            rosaColma: true,
-          });
-        }
-        // Blocca se esiste già una PropostaRinnovo PENDING per questo contratto
-        const _rinnovoEsistente = await prisma.propostaRinnovo.findUnique({
-          where: { contrattoId: taglioContrattoId },
-        });
-        if (_rinnovoEsistente && _rinnovoEsistente.status === 'PENDING') {
-          return res.status(400).json({
-            error: `Hai già una proposta di rinnovo attiva per ${_cTaglio.giocatore?.nome || 'questo giocatore'}. Rimuovila prima di dichiarare il non-rinnovo.`,
-            rosaColma: true,
-          });
-        }
-      }
-
-      req._taglioContrattoId = taglioContrattoId;
-      req._taglioGiocatoreId = _cTaglio.giocatoreId;
-      req._taglioTipo        = taglioTipo;
+      if (errTaglio) return res.status(400).json(errTaglio);
     }
-    if (roleFull) {
+
+    // Se il taglio dichiarato libera già lo slot ruolo (stesso ruolo, In Rosa)
+    // non serve spostare nessun titolare.
+    if (roleFull && !req._taglioStessoRuolo) {
       const spostamentoFuoriRosaId = req.body.spostamentoFuoriRosaId
         ? parseInt(req.body.spostamentoFuoriRosaId, 10) : null;
       const spostamentoU21Id       = req.body.spostamentoU21Id
@@ -504,26 +1185,34 @@ async function creaOfferta(req, res) {
           categoriaProposta = "U21";
         } else {
           return res.status(400).json({
-            error:    `Slot ${ROLE_LABEL[targetGiocatore?.ruolo] || ''} InRosa esauriti. Sposta un giocatore dello stesso ruolo in FuoriRosa o in U21 (se ≤ 21 anni) per liberare lo slot.`,
+            error: totalFull
+              ? `Slot ${ROLE_LABEL[ruolo] || ''} In Rosa esauriti e nessuno slot Fuori Rosa/U21 libero: dichiara il taglio di un giocatore In Rosa dello stesso ruolo (${ROLE_LABEL[ruolo] || ruolo}) del nuovo acquisto, così si libera esattamente lo slot che serve.`
+              : `Slot ${ROLE_LABEL[ruolo] || ''} InRosa esauriti. Sposta un giocatore dello stesso ruolo in FuoriRosa o in U21 (se ≤ 21 anni) per liberare lo slot.`,
             roleFull: true,
-            ruolo:    targetGiocatore?.ruolo,
+            ruolo,
             u21Libero: u21Count < maxU21,
           });
         }
       }
     }
   } else if (categoriaProposta === "FuoriRosa") {
-    if ((inRosaCount + fuoriRosaCount + u21Count) >= maxTotale) {
-      return res.status(400).json({ error: `Rosa al completo (${inRosaCount + fuoriRosaCount + u21Count}/${maxTotale} slot).`, rosaColma: true });
-    }
-    if (fuoriRosaCount >= maxFuoriRosa) {
+    if (totalFull) {
+      const errTaglio = await _validaTaglioDichiarato({
+        req, myTeam, catDest: "FuoriRosa", ruoloNuovo: null, totalePlayers, maxTotale,
+        decorrenzaImmediata: isDecorrenzaImmediata(dataDecorrenza),
+      });
+      if (errTaglio) return res.status(400).json(errTaglio);
+    } else if (fuoriRosaCount >= maxFuoriRosa) {
       return res.status(400).json({ error: `Slot FuoriRosa esauriti: ${fuoriRosaCount}/${maxFuoriRosa}.` });
     }
   } else if (categoriaProposta === "U21") {
-    if ((inRosaCount + fuoriRosaCount + u21Count) >= maxTotale) {
-      return res.status(400).json({ error: `Rosa al completo (${inRosaCount + fuoriRosaCount + u21Count}/${maxTotale} slot).`, rosaColma: true });
-    }
-    if (u21Count >= maxU21) {
+    if (totalFull) {
+      const errTaglio = await _validaTaglioDichiarato({
+        req, myTeam, catDest: "U21", ruoloNuovo: null, totalePlayers, maxTotale,
+        decorrenzaImmediata: isDecorrenzaImmediata(dataDecorrenza),
+      });
+      if (errTaglio) return res.status(400).json(errTaglio);
+    } else if (u21Count >= maxU21) {
       return res.status(400).json({ error: `Slot U21 esauriti: ${u21Count}/${maxU21}.` });
     }
     if (eta == null || eta > 21) {
@@ -756,7 +1445,7 @@ async function _inviaWaPosizioniRosaP2P(trattativa) {
   });
 }
 
-async function _eseguiTransferimento(trattativa, anniContratto, categoria, userId, params) {
+async function _eseguiTransferimentoTx(tx, trattativa, anniContratto, categoria, userId, params, opts = {}) {
   const id             = trattativa.id;
   const importo        = Number(trattativa.importoOfferta);
   const stagione       = stagioneCorrente();
@@ -788,7 +1477,8 @@ async function _eseguiTransferimento(trattativa, anniContratto, categoria, userI
   let stipendioNuovo  = 0;
   let rimborsoSeller  = 0;
 
-  await prisma.$transaction(async (tx) => {
+  // Corpo dell'operazione: usa il client transazionale `tx` ricevuto dal chiamante
+  {
     if (immediato) {
       // ── 0. Calcolo stipendi pro-rata ─────────────────────────────────────────
       const vecchioContratto = await tx.contratto.findFirst({
@@ -823,7 +1513,7 @@ async function _eseguiTransferimento(trattativa, anniContratto, categoria, userI
 
       const creditiBuyer = Number(sfBuyer.crediti);
       const totaleDovuto = Math.round((importo + stipendioNuovo) * 100) / 100;
-      if (creditiBuyer < totaleDovuto) {
+      if (!opts.skipCreditiCheck && creditiBuyer < totaleDovuto) {
         throw new Error(`Crediti insufficienti: hai ${creditiBuyer.toFixed(2)} M, serve ${totaleDovuto.toFixed(2)} M (cartellino ${importo.toFixed(2)} + stipendio ${stipendioNuovo.toFixed(2)}).`);
       }
 
@@ -976,10 +1666,12 @@ async function _eseguiTransferimento(trattativa, anniContratto, categoria, userI
       }
 
       // ── F. Marca COMPLETED ────────────────────────────────────────────────────
-      await tx.trattativaMercato.update({
-        where: { id },
-        data:  { stato: "COMPLETED", contrattoNuovoId: nuovoContratto.id },
-      });
+      if (id) {
+        await tx.trattativaMercato.update({
+          where: { id },
+          data:  { stato: "COMPLETED", contrattoNuovoId: nuovoContratto.id },
+        });
+      }
 
     } else {
       // ── DECORRENZA FUTURA ─────────────────────────────────────────────────────
@@ -1014,12 +1706,44 @@ async function _eseguiTransferimento(trattativa, anniContratto, categoria, userI
         },
       });
 
-      await tx.trattativaMercato.update({
-        where: { id },
-        data:  { stato: "COMPLETED_DEFERRED", contrattoNuovoId: nuovoContratto.id },
-      });
+      if (id) {
+        await tx.trattativaMercato.update({
+          where: { id },
+          data:  { stato: "COMPLETED_DEFERRED", contrattoNuovoId: nuovoContratto.id },
+        });
+      }
     }
-  });
+  }
+
+  return {
+    immediato,
+    id,
+    importo,
+    dataDecorrenza,
+    dataStipula,
+    dataFine,
+    movimentoBuyer,
+    movimentoSeller,
+    nuovoContratto,
+    stipendioNuovo,
+    rimborsoSeller,
+  };
+}
+
+/**
+ * Wrapper: esegue il trasferimento in una transazione dedicata e poi produce
+ * log, email e messaggi WhatsApp.
+ * Per operazioni composte (es. scambio P2P: due trasferimenti atomici) usare
+ * `_eseguiTransferimentoTx` direttamente dentro la transazione esterna.
+ */
+async function _eseguiTransferimento(trattativa, anniContratto, categoria, userId, params) {
+  const res = await prisma.$transaction((tx) =>
+    _eseguiTransferimentoTx(tx, trattativa, anniContratto, categoria, userId, params)
+  );
+  const {
+    immediato, id, importo, dataDecorrenza, dataFine,
+    movimentoBuyer, movimentoSeller, nuovoContratto, stipendioNuovo, rimborsoSeller,
+  } = res;
 
   // ── Log fuori transazione ─────────────────────────────────────────────────────
   const tipoOperazione = immediato ? "immediata" : "differita";
@@ -2001,4 +2725,4 @@ async function esercitaClausolaRicompra(req, res) {
   }
 }
 
-module.exports = { showInviaOfferta, showInbox, creaOfferta, rispondiOfferta, finalizzaTransferimento, attivaTrattativeDifferite, showAdminDifferiti, adminModificaDifferito, adminAnnullaDifferito, esercitaClausolaRicompra, _eseguiRicompra };
+module.exports = { showInviaOfferta, showInbox, creaOfferta, rispondiOfferta, finalizzaTransferimento, attivaTrattativeDifferite, showAdminDifferiti, adminModificaDifferito, adminAnnullaDifferito, esercitaClausolaRicompra, _eseguiRicompra, showScambio, creaScambio, rispondiScambio, _listaScambi, _eseguiScambioTx };

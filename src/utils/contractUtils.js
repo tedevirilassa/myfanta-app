@@ -70,6 +70,60 @@ function getRemainingContractYears(expiryDate, today = new Date()) {
   return Math.ceil(mesiRimanenti / 12);
 }
 
+/**
+ * PENALE PER IL TAGLIO DI UN CONTRATTO (regola di lega).
+ *
+ * - 1 anno residuo (o 0)  → NESSUNA penale, e lo stipendio NON viene rimborsato;
+ * - 2 o più anni residui  → 1 annualità di stipendio per OGNI anno oltre il primo
+ *                           (2 anni → 1 stipendio, 3 anni → 2 stipendi, ...).
+ *
+ * `stipendio` = annualità del contratto = `importoOperazione`.
+ * Ogni flusso che taglia un giocatore (taglio diretto, richieste di taglio,
+ * mercato P2P, attivazione degli acquisti a mercato chiuso) DEVE passare da qui.
+ *
+ * @param {object} contratto { dataFine, durataContratto, importoOperazione }
+ * @param {Date} [today] Riferimento "oggi" (override per i test)
+ * @returns {{anniRim:number, stipendio:number, penale:number}}
+ */
+function calcolaPenaleTaglio(contratto = {}, today = new Date()) {
+  const anniRim   = getRemainingContractYears(contratto.dataFine, today) ?? contratto.durataContratto ?? 0;
+  const stipendio = contratto.importoOperazione ? Number(contratto.importoOperazione) : 0;
+  const penale    = anniRim > 1 ? Math.round((anniRim - 1) * stipendio * 100) / 100 : 0;
+  return { anniRim, stipendio, penale };
+}
+
+/**
+ * STIPENDIO = quotazione × percentuale, arrotondato a 2 decimali.
+ * Usato da tutti i flussi che creano un contratto (P2P, scambi, asta differita).
+ */
+function calcolaStipendio(quotazioneValore, pct) {
+  return Math.round(Number(quotazioneValore) * Number(pct) * 100) / 100;
+}
+
+/**
+ * true se la decorrenza (formato "MM-YYYY") cade nel periodo estivo (lug–dic).
+ * Senza decorrenza (trasferimento immediato) usa il mese corrente.
+ */
+function isDecorrenzaEstiva(dataDecorrenza) {
+  const mm = parseInt((dataDecorrenza || "").split("-")[0], 10);
+  if (!mm) return (new Date().getMonth() + 1) >= 7;
+  return mm >= 7;
+}
+
+/**
+ * Rimborso stipendio al venditore in un trasferimento P2P:
+ * 100% della vecchia annualità in sessione estiva, 50% in quella invernale.
+ */
+function calcolaRimborsoStipendio(stipendioVecchio, dataDecorrenza) {
+  return isDecorrenzaEstiva(dataDecorrenza)
+    ? Math.round(Number(stipendioVecchio) * 100) / 100
+    : Math.round(Number(stipendioVecchio) * 0.5 * 100) / 100;
+}
+
 module.exports = {
   getRemainingContractYears,
+  calcolaPenaleTaglio,
+  calcolaStipendio,
+  isDecorrenzaEstiva,
+  calcolaRimborsoStipendio,
 };

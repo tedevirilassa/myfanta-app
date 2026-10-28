@@ -6,6 +6,7 @@ const parametriService     = require('../services/parametri.service');
 const { logAction, sfRollbackSQL } = require('../services/log.service');
 const { computeAssignments } = require('../services/asta-assignment.service');
 const snapshotSvc          = require('../services/snapshot-finanze.service');
+const mercatoSessioni      = require('../services/mercato-sessioni.service');
 
 // ── Helper: ultima quotazione TM per un giocatore (dalla tabella quotazioni) ─────
 // Usato invece di giocatore.valore per evitare che valori manuali o placeholder
@@ -96,7 +97,9 @@ async function showAssegna(req, res) {
       if (!ftId) continue;
       const key = `${nom.giocatoreId}_${ftId}`;
       if (!offerteTeamIds.has(key)) {
-        const valoreBase = nom.giocatore.valore ? Number(nom.giocatore.valore) : 0;
+        const valoreBase = nom.valoreNomina != null
+          ? Number(nom.valoreNomina)
+          : (nom.giocatore.valore ? Number(nom.giocatore.valore) : 0);
         allOfferte.push({
           id:          null,
           giocatoreId: nom.giocatoreId,
@@ -181,8 +184,13 @@ async function showAssegna(req, res) {
     const proposteAttive = proposteTutte.filter(p => p.status === 'PENDING');
     const giaApplicata   = proposteTutte.length > 0;
 
-    // Simulazione a cascata (rilevante SOLO per aste non ancora applicate)
-    const sim = computeAssignments(nominationsWithUser, offertePerGiocatore, sfCrediti, stipendioPct);
+    // Simulazione a cascata (rilevante SOLO per aste non ancora applicate).
+    // A MERCATO CHIUSO (Art. 20) si paga subito SOLO il cartellino: lo stipendio entra
+    // alla decorrenza (calcolato sul valore aggiornato) → nella simulazione del budget
+    // lo stipendio va ESCLUSO, altrimenti si scartano acquirenti che possono pagare.
+    const sessioneSim = mercatoSessioni.decorrenzaAcquisto(params, auctionDate);
+    const stipendioPctSim = sessioneSim.differita ? 0 : stipendioPct;
+    const sim = computeAssignments(nominationsWithUser, offertePerGiocatore, sfCrediti, stipendioPctSim);
 
     // Se l'asta è GIÀ applicata le assegnazioni si leggono dalle proposte REALI.
     // Rilanciare la simulazione sarebbe fuorviante: i crediti sono già stati
@@ -224,7 +232,7 @@ async function showAssegna(req, res) {
       } else {
         asgn        = sim.assignments.get(gId);
         const valTM = nom.giocatore.valore ? Number(nom.giocatore.valore) : (asgn?.valoreGiocatore ?? 0);
-        stipendio   = asgn ? Math.round(valTM * stipendioPct * 100) / 100 : 0;
+        stipendio   = asgn ? Math.round(valTM * stipendioPctSim * 100) / 100 : 0;
         cTot        = asgn ? Math.round((asgn.importo + stipendio) * 100) / 100 : 0;
       }
 
@@ -295,6 +303,7 @@ async function showAssegna(req, res) {
       budgetSummary: [...budgetMap.values()],
       giaApplicata,
       proposteAttive,
+      sessione: sessioneSim,
       presidenti,
       nominationsForForm: nominations,
       error:   req.query.error   ? decodeURIComponent(req.query.error)   : null,
@@ -322,6 +331,13 @@ async function applyAssegna(req, res) {
   try {
     const params       = await parametriService.getAll();
     const stipendioPct = getStipendioParam(auctionDate, params);
+
+    // Acquisti a mercato CHIUSO (Art. 20): prezzo subito, contratto + stipendio +
+    // inserimento in rosa alla decorrenza (apertura del mercato standard).
+    const sessione = mercatoSessioni.decorrenzaAcquisto(params, auctionDate);
+    // A mercato chiuso l'unico esborso immediato è il cartellino: la simulazione del
+    // budget (che decide i vincitori) deve quindi ignorare lo stipendio.
+    const stipendioPctSim = sessione.differita ? 0 : stipendioPct;
     const dataStipula  = _formatDataStipula(auctionDate);
     const dataFine     = calcDataFine(auctionDate, 1, params);
     const meseInizio   = parseInt((params.stagione_inizio || '01-07').split('-')[1], 10) || 7;
@@ -360,7 +376,9 @@ async function applyAssegna(req, res) {
         allOfferte.push({
           id: null, giocatoreId: nom.giocatoreId, fantaTeamId: ftId,
           userId: nom.user?.id,                 // ← aggiunto per evitare undefined
-          importo: nom.giocatore.valore ? Number(nom.giocatore.valore) : 0,
+          importo: nom.valoreNomina != null
+            ? Number(nom.valoreNomina)
+            : (nom.giocatore.valore ? Number(nom.giocatore.valore) : 0),
           priorita: null, revealed: true, createdAt: new Date(0), _isVirtual: true,
           user: nom.user, giocatore: nom.giocatore,
         });
@@ -420,7 +438,7 @@ async function applyAssegna(req, res) {
     const sfMap     = new Map(sfRecords.map(sf => [sf.fantaTeamId, sf]));
     const sfCrediti = new Map(sfRecords.map(sf => [sf.fantaTeamId, Number(sf.crediti)]));
 
-    const { assignments } = computeAssignments(nominationsWithUser, offertePerGiocatore, sfCrediti, stipendioPct);
+    const { assignments } = computeAssignments(nominationsWithUser, offertePerGiocatore, sfCrediti, stipendioPctSim);
 
     // Scadenza proposte: auctionDate + 7 giorni
     const scadenzaAt = new Date(auctionDate);
@@ -435,6 +453,11 @@ async function applyAssegna(req, res) {
 
     const errors = [];
     let applicati = 0;
+
+    // Acquisti a mercato CHIUSO: log della decorrenza (la sessione è calcolata all'inizio)
+    if (sessione.differita) {
+      console.log(`[asta] acquisti a mercato chiuso → decorrenza ${sessione.etichetta} (${sessione.finestre.etichetta})`);
+    }
 
     for (const [gId, offer] of assignments) {
       if (alreadyProposed.has(gId)) continue;
@@ -454,7 +477,9 @@ async function applyAssegna(req, res) {
           // Usa l'ultima quotazione TM dalla tabella quotazioni (fonte più affidabile
           // di giocatore.valore, che potrebbe essere stato impostato manualmente).
           const valTM = await ultimaQuotazioneTx(tx, gId, giocatore.valore);
-          stipendio   = Math.round(valTM * stipendioPct * 100) / 100;
+          // A mercato chiuso lo stipendio NON si calcola ora: si paga solo il cartellino
+          // e lo stipendio sarà calcolato all'attivazione sul valore aggiornato.
+          stipendio   = sessione.differita ? 0 : Math.round(valTM * stipendioPct * 100) / 100;
           cTot        = Math.round((prezzoAcquisto + stipendio) * 100) / 100;
 
           // 1. Scala subito la SF (fondi prenotati)
@@ -485,6 +510,7 @@ async function applyAssegna(req, res) {
               status:          'PENDING',
               scadenzaAt,
               dataStipula,
+              differitaAl:     sessione.differita ? sessione.decorrenza : null,
             },
           });
 

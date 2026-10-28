@@ -145,6 +145,104 @@
     </div>
     <% } %>
 
+    <% if (typeof scambi !== 'undefined' && scambi.length > 0) { %>
+    <div class="form-card" style="margin-bottom:20px;">
+      <h3 style="margin:0 0 6px;">🔄 Scambi P2P</h3>
+      <p style="font-size:.82rem;color:var(--gray-500);margin:0 0 12px;">
+        Permute con l'altro presidente: cedi un giocatore e ne ricevi uno. Se i ruoli sono diversi
+        puoi dichiarare le mosse di assestamento (promozioni/retrocessioni) per sistemare gli slot.
+        Prezzo ammesso: <%= Math.round((typeof minPct !== 'undefined' ? minPct : 0.6)*100) %>%–<%= Math.round((typeof maxPct !== 'undefined' ? maxPct : 1.4)*100) %>% del valore di mercato.
+      </p>
+
+      <% scambi.forEach(s => {
+           const ricevo = s.lati.find(l => l.aTeamId === myTeamId);
+           const cedo   = s.lati.find(l => l.daTeamId === myTeamId);
+           const puoRispondere = s.stato === 'PENDING' && s.controparteId === myTeamId;
+      %>
+      <div style="border:1.5px solid var(--gray-200);border-radius:10px;padding:14px 16px;margin-bottom:12px;background:#fff;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div>
+            <strong><%= s.proponente ? s.proponente.nome : '—' %></strong>
+            <span style="color:var(--gray-400);">↔</span>
+            <strong><%= s.controparte ? s.controparte.nome : '—' %></strong>
+            <span style="font-size:.78rem;color:var(--gray-400);margin-left:8px;"><%= new Date(s.createdAt).toLocaleDateString('it-IT') %></span>
+          </div>
+          <span class="badge-stato stato-<%= s.stato %>"><%= s.stato %></span>
+        </div>
+
+        <div style="font-size:.86rem;margin-top:8px;line-height:1.6;">
+          <% if (cedo) { %>
+            <div>📤 <strong>Cedi</strong> <%= cedo.giocatore ? cedo.giocatore.nome : '—' %>
+              <% if (cedo.giocatore) { %>[<%= cedo.giocatore.ruolo %>]<% } %>
+              → a <strong><%= cedo.aTeam ? cedo.aTeam.nome : '—' %></strong>
+              <% if (cedo.importoOfferta != null) { %>per <strong><%= cedo.importoOfferta.toFixed(2) %> M</strong><% } %>
+            </div>
+          <% } %>
+          <% if (ricevo) { %>
+            <div>📥 <strong>Ricevi</strong> <%= ricevo.giocatore ? ricevo.giocatore.nome : '—' %>
+              <% if (ricevo.giocatore) { %>[<%= ricevo.giocatore.ruolo %>]<% } %>
+              da <strong><%= ricevo.daTeam ? ricevo.daTeam.nome : '—' %></strong>
+              <% if (ricevo.categoriaProposta) { %>· in <%= ricevo.categoriaProposta %><% } %>
+            </div>
+          <% } %>
+          <% if (s.movimenti && s.movimenti.length) { %>
+            <div style="color:var(--gray-500);">🔁 Assestamento:
+              <% s.movimenti.forEach(m => { %>
+                <strong><%= m.giocatore ? m.giocatore.nome : '—' %></strong> <%= m.daCategoria %> → <%= m.aCategoria %>;
+              <% }) %>
+            </div>
+          <% } %>
+          <% if (s.nota) { %><div style="color:var(--gray-500);">📝 <%= s.nota %></div><% } %>
+          <% if (s.motivoRifiuto) { %><div style="color:#991b1b;">❌ <%= s.motivoRifiuto %></div><% } %>
+        </div>
+
+        <% if (puoRispondere && ricevo) { %>
+        <div style="border-top:1px dashed var(--gray-200);margin-top:12px;padding-top:10px;">
+          <div style="font-size:.82rem;color:var(--gray-600);margin-bottom:6px;">
+            Per accettare indica <strong>prezzo, durata e categoria</strong> del giocatore che ricevi
+            (valore di mercato <%= ricevo.valoreRiferimento.toFixed(2) %> M, ammesso
+            <%= Math.round((typeof minPct !== 'undefined' ? minPct : 0.6) * ricevo.valoreRiferimento * 100) / 100 %> –
+            <%= Math.round((typeof maxPct !== 'undefined' ? maxPct : 1.4) * ricevo.valoreRiferimento * 100) / 100 %> M).
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <div style="flex:1;min-width:120px;">
+              <label style="font-size:.75rem;font-weight:700;color:var(--gray-600);display:block;margin-bottom:3px;">Prezzo (M)</label>
+              <input type="number" step="0.01" class="sw-importo" data-scambio="<%= s.id %>" style="width:100%;padding:7px 9px;border:1.5px solid var(--gray-200);border-radius:7px;">
+            </div>
+            <div style="flex:1;min-width:90px;">
+              <label style="font-size:.75rem;font-weight:700;color:var(--gray-600);display:block;margin-bottom:3px;">Anni</label>
+              <input type="number" min="1" max="3" value="1" class="sw-anni" data-scambio="<%= s.id %>" style="width:100%;padding:7px 9px;border:1.5px solid var(--gray-200);border-radius:7px;">
+            </div>
+            <div style="flex:1;min-width:120px;">
+              <label style="font-size:.75rem;font-weight:700;color:var(--gray-600);display:block;margin-bottom:3px;">Categoria</label>
+              <select class="sw-categoria" data-scambio="<%= s.id %>" style="width:100%;padding:7px 9px;border:1.5px solid var(--gray-200);border-radius:7px;">
+                <option value="InRosa" <%= ricevo.categoriaProposta === 'InRosa' ? 'selected' : '' %>>In Rosa</option>
+                <option value="FuoriRosa" <%= ricevo.categoriaProposta === 'FuoriRosa' ? 'selected' : '' %>>Fuori Rosa</option>
+                <option value="U21" <%= ricevo.categoriaProposta === 'U21' ? 'selected' : '' %>>U21</option>
+              </select>
+            </div>
+          </div>
+
+          <div style="margin-top:10px;">
+            <div style="font-size:.78rem;font-weight:700;color:var(--gray-600);margin-bottom:4px;">Assestamento rosa (se serve)</div>
+            <div id="mosse-<%= s.id %>"></div>
+            <button type="button" onclick="aggiungiMossaScambio(<%= s.id %>)" style="background:var(--gray-100);border:1.5px solid var(--gray-200);border-radius:7px;padding:6px 10px;font-size:.78rem;font-weight:700;cursor:pointer;">＋ Aggiungi mossa</button>
+          </div>
+
+          <div style="margin-top:10px;display:flex;gap:8px;align-items:center;">
+            <button class="btn btn-success btn-sm" onclick="rispondiScambio(<%= s.id %>, 'ACCEPT')">✅ Accetta ed esegui</button>
+            <button class="btn btn-sm" style="background:#fee2e2;color:#991b1b;" onclick="rifiutaScambio(<%= s.id %>)">❌ Rifiuta</button>
+            <span id="sw-msg-<%= s.id %>" style="font-size:.82rem;color:#991b1b;"></span>
+          </div>
+        </div>
+        <% } else if (s.stato === 'PENDING' && s.proponenteId === myTeamId) { %>
+          <div style="font-size:.8rem;color:var(--gray-500);margin-top:8px;">⏳ In attesa di risposta da <%= s.controparte ? s.controparte.nome : '—' %>.</div>
+        <% } %>
+      </div>
+      <% }) %>
+    </div>
+    <% } %>
+
     <div class="tabs-inline">
       <button class="tab-inline active" data-tab="ricevute">
         📥 Offerte Ricevute
@@ -485,6 +583,90 @@
         card.style.transition = 'outline .3s, box-shadow .3s';
       }, 80);
     })();
+
+    // ── Scambi P2P: mosse di assestamento e risposta ───────────────────────────
+    const MIEI_SCAMBIO = <%- JSON.stringify(typeof mieiGiocatori !== 'undefined' ? mieiGiocatori : []) %>;
+    const CAT_LABEL_SW = { InRosa: 'In Rosa', FuoriRosa: 'Fuori Rosa', U21: 'U21' };
+
+    function aggiungiMossaScambio(scambioId) {
+      const cont = document.getElementById('mosse-' + scambioId);
+      if (!cont) return;
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;gap:6px;align-items:center;margin-bottom:6px;';
+      const opts = MIEI_SCAMBIO.map(g =>
+        '<option value="' + g.giocatoreId + '" data-cat="' + g.categoria + '">[' + g.ruolo + '] ' + g.nome + ' · ' + g.categoria + '</option>'
+      ).join('');
+      row.innerHTML =
+        '<select class="sw-mossa-g" style="flex:2;padding:6px 8px;border:1.5px solid var(--gray-200);border-radius:7px;font-size:.8rem;">' +
+          '<option value="">— giocatore —</option>' + opts +
+        '</select>' +
+        '<select class="sw-mossa-c" style="flex:1;padding:6px 8px;border:1.5px solid var(--gray-200);border-radius:7px;font-size:.8rem;">' +
+          '<option value="InRosa">In Rosa</option><option value="FuoriRosa">Fuori Rosa</option><option value="U21">U21</option>' +
+        '</select>' +
+        '<button type="button" onclick="this.parentNode.remove()" style="background:#fee2e2;border:1.5px solid #fecaca;color:#991b1b;border-radius:7px;padding:5px 9px;font-size:.78rem;font-weight:700;cursor:pointer;">✕</button>';
+      cont.appendChild(row);
+    }
+
+    function leggiMosseScambio(scambioId) {
+      const cont = document.getElementById('mosse-' + scambioId);
+      if (!cont) return [];
+      return [...cont.querySelectorAll('.sw-mossa-g')].map((sel, i) => {
+        const cat = cont.querySelectorAll('.sw-mossa-c')[i];
+        if (!sel.value || !cat || !cat.value) return null;
+        return { giocatoreId: parseInt(sel.value, 10), aCategoria: cat.value };
+      }).filter(Boolean);
+    }
+
+    function _msgScambio(scambioId, testo) {
+      const el = document.getElementById('sw-msg-' + scambioId);
+      if (el) el.textContent = testo || '';
+    }
+
+    async function rispondiScambio(scambioId, azione) {
+      _msgScambio(scambioId, '');
+      const q = sel => document.querySelector(`${sel}[data-scambio="${scambioId}"]`);
+      const body = {
+        azione,
+        importoOfferta:    parseFloat((q('.sw-importo') || {}).value),
+        anniContratto:     parseInt((q('.sw-anni') || {}).value, 10),
+        categoriaProposta: (q('.sw-categoria') || {}).value,
+        movimenti:         leggiMosseScambio(scambioId),
+      };
+      try {
+        const r = await fetch(`/mercato/scambio/${scambioId}/risposta`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        const data = await r.json();
+        if (data.ok) {
+          window.location.href = '/mercato/inbox?success=' + encodeURIComponent('Scambio completato!');
+        } else {
+          _msgScambio(scambioId, (data.errori && data.errori.length > 1) ? data.errori.join(' • ') : (data.error || 'Errore sconosciuto.'));
+        }
+      } catch (err) {
+        _msgScambio(scambioId, 'Errore di rete: ' + err.message);
+      }
+    }
+
+    async function rifiutaScambio(scambioId) {
+      const motivo = window.prompt('Motivo del rifiuto (facoltativo):', '') || '';
+      try {
+        const r = await fetch(`/mercato/scambio/${scambioId}/risposta`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ azione: 'REJECT', motivoRifiuto: motivo }),
+        });
+        const data = await r.json();
+        if (data.ok) {
+          window.location.href = '/mercato/inbox?success=' + encodeURIComponent('Scambio rifiutato.');
+        } else {
+          _msgScambio(scambioId, data.error || 'Errore sconosciuto.');
+        }
+      } catch (err) {
+        _msgScambio(scambioId, 'Errore di rete: ' + err.message);
+      }
+    }
   </script>
 </body>
 </html>

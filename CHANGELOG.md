@@ -2,6 +2,311 @@
 
 ---
 
+## [2026-10-28] `task/scambioP2P` (scambio di giocatori con rose piene)
+
+### Feature: permuta P2P fra due presidenti
+
+Con entrambe le rose a 32/32 lo scambio era **impossibile**: una cessione qualsiasi portava
+l'acquirente a 33 giocatori e l'unica via prevista era il taglio di un giocatore (con penale di lega
+e approvazione admin). Ora due presidenti possono scambiarsi un giocatore.
+
+- **Pagina `/mercato/scambio`**: scegli la squadra, il giocatore che cedi, quello che ricevi, il prezzo
+  che paghi per lui (60–140% del valore di mercato), durata e categoria di destinazione.
+- **Inbox**: nuova sezione **🔄 Scambi P2P** con la proposta, l'anteprima delle mosse di assestamento e
+  il form per accettare (prezzo, anni e categoria del giocatore che ricevi) o rifiutare.
+- **Esecuzione atomica**: le due cessioni avvengono in un'unica transazione — o si chiudono entrambe o
+  nessuna. Nessuna penale, nessun taglio, nessuna approvazione admin.
+- **Assestamento rosa**: quando i ruoli dei due giocatori sono diversi serve sistemare gli slot
+  (es. cedi un attaccante e ricevi un difensore → promuovi un attaccante da FuoriRosa/U21 e retrocedi
+  un difensore). Le mosse le dichiara il presidente e vengono validate sul **risultato finale** della rosa:
+  a rosa piena i ruoli in Rosa devono tornare 3/8/8/6.
+- **Economia invariata**: restano due cessioni indipendenti, ciascuna con il suo prezzo, stipendio e
+  rimborso. La capienza crediti è verificata sul saldo netto dei due trasferimenti.
+- **Notifiche**: email e banner alla controparte alla proposta, email ai due presidenti e un messaggio
+  al gruppo WhatsApp `acquisto_p2p` a scambio concluso.
+- **Nuovi modelli**: `Scambio`, `ScambioLato`, `ScambioMovimento`; a esecuzione avvenuta vengono create
+  due righe `trattative_mercato` `COMPLETED` per mantenere storico, riepiloghi e statistiche.
+- **Nuovo servizio** `services/rosa-slots.service.js`: limiti slot e validazione dello stato finale della
+  rosa, riutilizzabile da altri flussi (movimenti di rosa, aste, tagli).
+
+## [2026-09-24] `task/nominationIssue` (visibilità degli acquisti a mercato chiuso)
+
+### Feature: i giocatori "in arrivo" ora si vedono a colpo d'occhio
+
+Prima erano visibili solo aprendo la rosa del proprietario (blocco “🔒 Comprati a mercato chiuso”)
+e nell'annuncio WhatsApp dell'asta; in Lista Giocatori comparivano come “🔒 Nominato” (sembravano
+in asta) e in Rose/Classifica erano invisibili.
+
+- **Lista Giocatori** (`/fanta/lista-giocatori`): per i giocatori con un acquisto differito attivo
+  il badge diventa **“🏆 Aggiudicato a <squadra>”** con “in rosa dal <data>” e link alla rosa;
+  la colonna disponibilità mostra “🔒 In arrivo” invece di “Available”. Map
+  `acquistiInArrivoByGiocatore` caricata in `showListaGiocatori` (pattern di `prelazioniByGiocatore`).
+- **Nuova pagina pubblica `/fanta/acquisti-mercato-chiuso`** (`showAcquistiMercatoChiuso` +
+  `views/fanta/acquisti-mercato-chiuso.ejs`, voce sidebar **🔒 Mercato Chiuso**): tabella di lega con
+  squadra/presidente, giocatore, prezzo già pagato, data di ingresso, posizione · durata, scadenza
+  contratto calcolata, taglio dichiarato (con penale) e stato (confermato / da confermare) +
+  riepilogo spesa per squadra e totale lega.
+- **Rosa** (`rosa-dettaglio.ejs` + `rose.ejs`): gli acquisti in arrivo sono ora una **sezione della
+  tabella rosa, dopo gli U21**, intitolata *“🔒 Giocatori In Rosa a <data apertura mercato>”* con le
+  stesse colonne (ruolo, squadra, età, valore, durata, “pagato X M”); il blocco di dettaglio sotto
+  riporta prezzo, posizione e taglio/penale. La sezione è presente **sia sulla rosa del singolo team
+  sia sulla pagina Rose** (quella visibile a tutti i presidenti). Data calcolata in `showRosaDettaglio`
+  / `showRose` (`decorrenzaLabel`).
+
+---
+
+## [2026-09-24] `task/nominationIssue` (prezzo base dell'asta bloccato alla nomination)
+
+### Fix: lo scraping non deve cambiare il prezzo base di un'asta già nominata
+
+**Caso reale**: Giulio ha nominato **Drobnic** il **20/09/2026 20:02** (asta 21/09) quando valeva
+**0.80 M**; lo scraping del **24/09 01:02** l'ha portato a **1.80 M**. L'asta (mai assegnata)
+sarebbe stata aggiudicata a **1.80** invece che a 0.80 — e con 1.62 crediti Giulio non avrebbe
+potuto pagarla, mentre a 0.80 la vinceva.
+
+- **Nuova colonna** `nominations.valoreNomina` (migration `20260924150000_nomination_valore_nomina`):
+  quotazione TM **bloccata al momento della nomination** = prezzo base dell'asta. Scritta
+  all'invio delle nomination leggendo il valore dal DB nella stessa transazione.
+- **Backfill storico**: per le nomination esistenti è stata ricostruita l'ultima `quotazione`
+  precedente alla creazione della nomination (205 righe + 2 fallback). Drobnic → `valoreNomina 0.80`.
+- **Usata ovunque serve il "valore base"**: offerte virtuali dei nominanti senza offerta
+  (`showMieNominations`, `showAssegna`, `applyAssegna`), lista offerte e card nomination,
+  storico aste. Fallback al valore attuale per le nomination senza snapshot.
+- La **quotazione attuale** resta invece la base dello **stipendio** (che a mercato chiuso si
+  calcola alla decorrenza sulle quotazioni aggiornate) e del tiebreaker VMR.
+- UI: nelle card nomination il valore bloccato è marcato 🔒 con tooltip che riporta anche la
+  quotazione attuale; badge "base" nelle aste con tooltip "bloccato al giorno della nomination".
+
+---
+
+## [2026-09-24] `task/nominationIssue` (acquisti a mercato CHIUSO → differiti)
+
+### Feature: acquisto all'asta fuori sessione = prezzo subito, rosa e stipendio dal 01/01
+
+**Regolamento Art. 20**: il mercato è sempre aperto, ma gli acquisti fatti fuori dalle sessioni
+standard vengono *perfezionati e integrati* all'apertura della sessione successiva.
+
+- **Nuovo servizio** `src/services/mercato-sessioni.service.js`: dato il `auctionDate` dice se
+  l'acquisto è immediato o differito (`decorrenzaAcquisto`) → es. asta 21/09/2026 → **01/01/2027**,
+  asta 15/12/2026 → 01/01/2027, asta 05/01/2027 → immediato (finestra invernale).
+- **Assegnazione asta** (`applyAssegna`): se differito, allo stato `PropostaContrattoAsta` viene
+  scritto `differitaAl = decorrenza` e viene scalato **solo il prezzo** (nessuno stipendio, nessun
+  contratto, nessuna riga in `rosa_giocatori`). I crediti dell'offerta si pagano subito.
+- **Conferma presidente** (`confermaProposta`): se `differitaAl` e rosa piena (`totale >= 32`),
+  è **obbligatorio dichiarare il taglio** (`taglioContrattoId`) che avverrà all'apertura; la proposta
+  passa a `ACCEPTED_DEFERRED` senza movimenti finanziari. UI: banner + select taglio in
+  `src/views/fanta/proposte-asta.ejs`.
+- **Attivazione** `src/services/acquisti-differiti.service.js` + job `acquisti-differiti`
+  (`30 5 * * *`): il giorno della decorrenza applica il taglio dichiarato, calcola lo stipendio sul
+  **valore aggiornato** (10% sessione estiva / 5% invernale), crea contratto + riga rosa e passa la
+  proposta a `ACTIVATED` (o `RELEASED` se non c'è più spazio).
+- **Rosa** (`src/views/fanta/rosa-dettaglio.ejs`): blocco “🔒 Comprati a mercato chiuso” con i
+  giocatori in arrivo, quanto è già stato pagato, la data di ingresso e il taglio dichiarato
+  (badge `✂ taglio 01/01` sulla riga del giocatore che uscirà, con la penale che pagherà).
+- **DB**: `proposte_contratto_asta` +`differitaAl`, +`taglioContrattoId` (migration
+  `20260924130000_asta_acquisti_differiti`).
+
+### Refactor: regola penale di taglio centralizzata + `services/taglio.service.js`
+
+- La regola di lega della penale era **duplicata in 3 punti** (taglio diretto, richieste di
+  taglio, offerta P2P). Ora vive in `utils/contractUtils.calcolaPenaleTaglio(contratto)`:
+  **1 anno residuo → nessuna penale e nessun recupero dello stipendio**; **2+ anni → 1 annualità
+  di stipendio per ogni anno oltre il primo** (2 anni → 1 stipendio, 3 anni → 2 stipendi).
+- Il taglio atomico è stato spostato da `controllers/contratti.controller.js` a
+  **`services/taglio.service.js`** (`eseguiTaglioCore`) perché ora è usato anche dall'attivazione
+  degli acquisti a mercato chiuso. Il controller riesporta `_eseguiTaglioCore` per retro-compatibilità.
+- `eseguiTaglioCore(contrattoId, userId, opts)` accetta `opts.tx` (transazione esterna),
+  `opts.contratto`, `opts.destinazione`, `opts.checkCapienza`, `opts.tipoTaglio`, `opts.extraLog`.
+- **Il taglio all'attivazione di un acquisto differito ora applica la penale** (prima non
+  addebitava nulla): la dichiarazione del taglio in `/fanta/proposte-asta` mostra la penale per
+  ogni candidato, e anche il blocco “🔒 Comprati a mercato chiuso” in rosa la riporta.
+
+### Fix: budget e stipendio degli acquisti a mercato chiuso
+
+- **Il simulatore dell'asta applicava la regola vecchia** (`computeAssignments` in
+  `services/asta-assignment.service.js`, chiamato da `showAssegna`/`applyAssegna` con
+  `stipendioPct`): a mercato chiuso l'unico esborso immediato è il **cartellino**, quindi lo
+  stipendio va **escluso** dal budget di asta (`stipendioPctSim = sessione.differita ? 0 : stipendioPct`).
+  Prima venivano scartati acquirenti che potevano pagare (es. 1.8 M di cartellino contati come 1.98 M).
+  La pagina `/admin/asta/:data/assegna` mostra ora un banner con la decorrenza.
+- **Stipendio all'attivazione con `checkCapienza: false`**: il prezzo è già stato pagato
+  all'aggiudicazione (spesso lasciando i crediti a zero), quindi se lo stipendio non fosse
+  addebitabile l'attivazione fallirebbe **ogni giorno** lasciando l'acquisto bloccato.
+
+---
+
+## [2026-09-24] `task/nominationIssue` (asta senza offerte: restava bloccata)
+
+### Fix: un'asta senza NESSUNA offerta non era più chiudibile → giocatori bloccati
+
+**Problema** (caso reale: asta lunedì 21/09/2026): 2 nomination (Jay Robinson da Lorenzo,
+Dominik Drobnic da Giulio), **0 offerte**. L'asta non è mai stata assegnata e i due giocatori
+sono rimasti con `availability='nominated'`, quindi **non più nominabili da nessuno** (il controllo
+in fase di invio risponde `PLAYER_ALREADY_NOMINATED`), nemmeno dai nominatori stessi.
+
+**Causa**: in `showMieNominations` (`src/controllers/nomination.controller.js`) la data dell'asta
+da mostrare era presa **dall'ultima riga di `offerte_asta`**: senza offerte restava ferma all'asta
+precedente (14/09, già completata) → la pagina mostrava "assegnazioni completate" e **il bottone
+"🏆 Assegna giocatori" non compariva mai** (è renderizzato solo con `offerteRivelate.length > 0`).
+Senza quel bottone l'unico punto del codice che riporta `availability` a `available` e marca le
+nomination `FAILED` (`applyAssegna`, `asta-assignment.controller.js:537`) era irraggiungibile.
+
+**Fix**: `revealAuctionDate` ora è la più recente asta con **nomination ancora `PENDING` e data già
+passata** (`nomination.findFirst({ status: 'PENDING', auctionDate: { lte: now } })`), con fallback
+all'ultima offerta (fase di rivelazione invariata). Con le offerte virtuali al valore base
+già previste dalla pagina ("valore base — nessuna offerta inviata"), il blocco "Classifica Offerte"
+e il bottone admin compaiono anche con 0 offerte reali.
+
+**Verifica** (solo lettura, nessuna scrittura): render della pagina `fanta/nominations` come admin
+dal controller reale → `revealAuctionDate = 2026-09-21T12:00`, 2 nomination PENDING, 2 offerte
+virtuali (Lulic 71 → Robinson 8,0 · BOrdello e PEcorina → Drobnic 1,8), bottone
+`/admin/asta/2026-09-21T12%3A00%3A00.000Z/assegna` presente.
+
+**Nota**: esito previsto dopo il click su "Assegna": Robinson → Lorenzo (8 cr, proposta da
+confermare in 7 giorni), Drobnic → **FAILED + giocatore liberato** (1,62 crediti disponibili e rosa
+32/32 contro un costo di 1,98 cr). Alternativa: annullare le due nomination da `✕ Annulla nom.`
+(`POST /api/nominations/:id/annulla`), che libera subito i giocatori.
+
+---
+
+## [2026-09-24] `main` (statistiche: impatto dello scraping sulle quotazioni)
+
+### Feature: nuova tab "🔄 Impatto Aggiornamento TM" in `/fanta/statistiche`
+
+**Contesto**: lo scraping di TM del 24/09/2026 (03:00) ha rilevato 143 variazioni di quotazione
+in una notte **fuori finestra di mercato** — quindi aggiornamenti TM, non operazioni dei presidenti.
+Serviva una vista per capire chi ci ha guadagnato e chi ci ha perso.
+
+**Come si ricostruisce il "prima → dopo"** (`src/services/scraping-stats.service.js`, nuovo):
+
+- lo storico `quotazioni` contiene una riga per ogni giocatore (ri)scritto dallo scraping; il job
+  automatico gira con `skipUnchanged: true` → le righe di un run **sono** le variazioni del run;
+- le righe di un run sono scritte in pochi minuti: raggruppando per gap (> 2 h) si ricostruiscono i
+  singoli run **senza tabella dedicata** (40 run negli ultimi 120 giorni);
+- valore "dopo" = `quotazione.valore` della riga del run; valore "prima" = ultima `quotazione`
+  precedente al run (`DISTINCT ON (giocatoreId) … ORDER BY createdAt DESC`);
+- valore di una rosa = somma di `giocatori.valore` dei giocatori con contratto **valido**
+  (Acquisto + Prestito), deduplicati per giocatore; `prima = dopo − Δ`.
+
+**Nuova sezione** (tab + voce sidebar "🔄 Impatto Aggiornamento TM", caricamento **lazy**: i dati vengono
+calcolati solo con `?tab=scraping`):
+
+- **nessun selettore del run**: la sezione sceglie da sola l'aggiornamento da mostrare —
+  (1) l'ultimo run **fuori finestra di mercato** con almeno `SOGLIA_VARIAZIONI_TM` (=50) variazioni,
+  (2) altrimenti l'ultimo run con ≥ 50 variazioni, (3) altrimenti l'ultimo run. La scelta e il motivo
+  sono mostrati in testa ("Selezionato automaticamente: aggiornamento TM fuori finestra di mercato");
+  resta possibile forzare un run via `?run=<ISO inizio run>` (deep link/diagnostica);
+- KPI: Δ valore rose lega (prima → dopo), giocatori **in rosa** aggiornati (su variazioni del run e su
+  attivi in Serie A), quotazioni salite/scese con somma dei Δ, **Plusvalenza Reale** e
+  **Minusvalenza Reale**;
+- tabella per team (presidente + nome team) con valore rosa **prima**, **dopo**, Δ cr, Δ %, ↑/↓ e barra;
+  riga totale lega; nota sui giocatori senza contratto (Δ non attribuibile a nessuna rosa);
+- due liste (rivalutati ▲ / svalutati ▼) con squadra TM, presidente proprietario, Prima, Dopo, Δ cr,
+  Δ % e la colonna **Plusvalenza Reale** / **Minusvalenza Reale**, con **ordinamento** cliccando le
+  intestazioni (anche sulla nuova colonna) e **filtro per ruolo** (Tutti/P/D/C/A) lato client;
+- **Plusvalenza/Minusvalenza Reale** = valore attuale − **prezzo pagato all'acquisto**
+  (`contratti.prezzoAcquisto`, non la quotazione TM del momento dell'acquisto): per-giocatore nelle
+  liste (cr + %, tooltip con prezzo e valore attuale) e come **totali di lega** nei KPI (somma dei Δ
+  positivi 292,6 cr su 39 giocatori e dei Δ negativi −349,4 cr su 36 sul run del 24/09). Chi non ha un
+  `prezzoAcquisto` registrato mostra "—" ed è escluso dai totali (1 giocatore sul run del 24/09):
+  ⚠️ **non** cambia la colonna Prima/Dopo, che resta il movimento TM del run;
+- **i giocatori senza contratto valido sono esclusi** (non sono nella rosa di nessun presidente):
+  non compaiono nelle liste né nei conteggi, e il loro Δ non entra in nessun KPI — restano solo
+  in una nota informativa ("Esclusi N giocatori… 32 saliti, 26 scesi, Δ −26,3 cr") e nel campo
+  `kpi.esclusiSenzaRosa`/`deltaEsclusi`. Sul run del 24/09: 62 esclusi su 143 variazioni (81 in rosa);
+- collassabile con le variazioni che non toccano il valore (squadra/età/ruolo);
+- **testi leggibili sul campo**: le informazioni della sezione e le label delle tab stanno fuori dalle
+  card bianche, quindi sopra la foto di sfondo di `body` (`/public/images/campo.jpg`): ora sono
+  **bianche** con `text-shadow` (`.imp-on-bg`, `.imp-muted`, `.page-tab-btn`), mentre restano grigie
+  le diciture **dentro** le card (su bianco). Fix collaterale: il JS delle tab non rimuove più la
+  classe `active` dal tab-anchor (link, non `button`), che altrimenti perdeva la sottolineatura.
+
+**File**: `src/services/scraping-stats.service.js` (nuovo),
+`src/controllers/fanta.controller.js` (`showStatistiche`),
+`src/views/fanta/statistiche.ejs`, `src/views/partials/nav.ejs`.
+
+**Verifica**: render della view con dati reali (81 giocatori in rosa: 59 saliti / 19 scesi / 3 altre,
+62 esclusi senza contratto, Δ rose lega +243 cr, plus/minus reale +292,6 / −349,4 cr, 0 caratteri
+mojibake) + test in browser di ordinamento (incl. Plusvalenza Reale) e filtro ruolo.
+Coerenza: ΣΔ in-rosa = Δ rose lega (+309 − 66 = +243); Σ plus/minus reale delle due liste = somma dei due KPI (−56,8).
+
+---
+
+## [2026-09-16] `fix/mercato-p2p-taglio-fr-u21` (mercato privato a rosa piena)
+
+### Fix: la dichiarazione di taglio era ignorata per le destinazioni Fuori Rosa e U21
+
+**Problema**: a rosa piena (32/32) l'offerta dal mercato privato verso **Fuori Rosa** o **U21**
+non poteva mai concludersi. La gestione del taglio dichiarato (`taglioContrattoId`) esisteva solo
+dentro il ramo `categoriaProposta === "InRosa"`: i rami FR/U21 rispondevano sempre
+`{ rosaColma: true }` senza mai leggere la dichiarazione. La pagina apriva quindi la sezione
+"✂ Rosa al completo — Dichiarazione richiesta", ma ogni reinvio riceveva lo stesso errore
+all'infinito, senza che la richiesta di taglio venisse mai creata. Vicolo cieco.
+
+**Fix** (`src/controllers/mercato.controller.js`):
+
+- nuova helper `_validaTaglioDichiarato({ req, myTeam, catDest, ruoloNuovo, totalePlayers, maxTotale, decorrenzaImmediata })`:
+  valida ownership/validità del contratto da tagliare, le regole NON_RINNOVO e popola `req._taglio*`
+  (logica prima inline nel solo ramo InRosa);
+- il controllo "rosa piena" ora usa la stessa helper per **tutte** le categorie di destinazione;
+- con taglio **IMMEDIATO** lo slot liberato deve essere quello che serve al nuovo acquisto:
+  il giocatore tagliato deve occupare la **stessa categoria** di destinazione (per la destinazione
+  In Rosa, se è anche **dello stesso ruolo**, lo slot ruolo si libera esattamente e non serve
+  nessuno spostamento titolare → risolve anche il vicolo cieco In Rosa a 32/32, dove FR e U21 sono
+  necessariamente pieni e lo spostamento era sempre impossibile);
+- con taglio **differito** (FINE_STAGIONE / NON_RINNOVO, offerte con decorrenza futura) resta il
+  comportamento storico, senza vincoli di categoria;
+- guard nuova: offerta a decorrenza **immediata** + taglio differito → rifiutata, perché il taglio
+  a fine stagione non libera lo slot adesso (prima poteva generare rose oltre il limite);
+- messaggio del caso "slot ruolo In Rosa esauriti" reso più chiaro quando la rosa è piena.
+
+**Fix** (`src/views/mercato/invia-offerta.ejs`):
+
+- la tendina "Giocatore da tagliare" mostra ora anche la **categoria** di rosa
+  (`[A · Fuori Rosa] Che Adams`), indispensabile per scegliere il taglio corretto;
+- riquadro esplicativo sulla regola categoria/ruolo del taglio immediato.
+
+**Verifica**: harness isolato su `creaOfferta` (con `trattativaMercato.findFirst/create`
+intercettati, nessuna scrittura sul DB) su 10 scenari + regressione su rosa non piena.
+
+---
+
+## [2026-09-16] `fix/esubero-slot-asta` (gestione richiesta taglio)
+
+### Fix: la pagina Esuberi ignorava gli acquisti all'asta da confermare
+
+**Problema**: con la rosa esattamente al limite (32/32) e un giocatore vinto all'asta in
+attesa di conferma, la card di `/fanta/proposte-asta` avvisava correttamente
+("Rosa piena (32/32): richiedi il taglio di un giocatore"), ma cliccando
+"Gestisci richiesta di taglio" la pagina `/fanta/esuberi` rispondeva
+"✅ Nessun esubero. La rosa è nei limiti" e non permetteva di inviare alcuna richiesta
+→ vicolo cieco, l'acquisto non era più confermabile.
+
+**Causa**: `esubero` era calcolato come `max(0, contrattiValidi - maxTotale)`, quindi valeva 0
+quando la rosa era *esattamente* piena. `confermaProposta` (`proposte-asta.controller.js`)
+blocca invece già a `totale >= maxTotale`, perché il nuovo acquisto ha bisogno di uno slot
+libero *prima* di essere confermato.
+
+**Fix** (`src/controllers/richiesta-taglio.controller.js`):
+
+- nuovo helper `_slotInArrivo(fantaTeamId)` → conta le `PropostaContrattoAsta` in stato
+  `PENDING` del team (acquisti vinti non ancora confermati, ognuno occuperà uno slot);
+- `esubero = max(0, contrattiValidi + slotInArrivo - maxTotale)`;
+- le richieste di taglio già pendenti (`PENDING`/`CONDIZIONALE`) vengono scalate: il form
+  chiede solo gli slot ancora da coprire (`esuberoDaRichiedere`);
+- stesso calcolo nel POST `/fanta/esuberi` (validazione del numero di tagli richiesti).
+
+**Fix** (`src/views/fanta/esuberi.ejs`):
+
+- header con "`+N in arrivo`" e box informativo sugli acquisti dall'asta in attesa;
+- alert che spiega quanti slot liberare e perché (rosa già piena);
+- il form di richiesta taglio compare solo se ci sono slot ancora da coprire.
+
+**Nota**: le richieste di taglio del mercato P2P non sono contate in `_slotInArrivo` perché
+sono già dichiarate in fase di offerta (`RichiestaTaglio` collegata alla trattativa).
+
+---
+
 ## [2026-09-10] `task/notificaMovimenti` (cadenza scraping)
 
 ### Scraping Transfermarkt: ogni 4 giorni fuori dalla finestra di mercato

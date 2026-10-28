@@ -260,7 +260,7 @@
           <% inRosa.forEach(function(g) { %>
           <tr>
             <td><span class="ruolo-dot ruolo-<%= g.ruolo %>"><%= g.ruolo %></span></td>
-            <td><strong><% if (g.transfermarktId) { %><a href="https://www.transfermarkt.it/a/profil/spieler/<%= g.transfermarktId %>" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:none;border-bottom:1px dotted var(--gray-400);" title="Vedi su Transfermarkt"><%= g.nome %></a><% } else { %><%= g.nome %><% } %></strong></td>
+            <td><strong><% if (g.transfermarktId) { %><a href="https://www.transfermarkt.it/a/profil/spieler/<%= g.transfermarktId %>" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:none;border-bottom:1px dotted var(--gray-400);" title="Vedi su Transfermarkt"><%= g.nome %></a><% } else { %><%= g.nome %><% } %></strong><% if (typeof acquistiDifferiti !== 'undefined' && acquistiDifferiti && acquistiDifferiti.taglioGiocatoreIds.indexOf(g.id) !== -1) { %> <span title="Sarà tagliato all'apertura del mercato per far posto a un acquisto a mercato chiuso" style="background:#fee2e2;color:#b91c1c;border-radius:99px;padding:1px 8px;font-size:.68rem;font-weight:800;">✂ taglio 01/01</span><% } %></td>
             <td><%= g.squadra || '—' %></td>
             <td style="text-align:center;"><%= g.eta || '—' %></td>
             <td><%= g.valore ? g.valore.toFixed(2) : '—' %></td>
@@ -329,6 +329,69 @@
             <% } %>
           </tr>
           <% }) %>
+          <% if (typeof acquistiDifferiti !== 'undefined' && acquistiDifferiti && acquistiDifferiti.data.length > 0) { %>
+          <tr class="section-separator">
+            <td colspan="<%= isOwner ? 9 : 8 %>" style="background:#eef2ff; font-weight:800; font-size:.78rem; color:#3730a3; padding:8px 12px; border-top:2px solid #c7d2fe;">
+              🔒 Giocatori In Rosa a <%= acquistiDifferiti.decorrenzaLabel || '—' %> (<%= acquistiDifferiti.data.length %>) — comprati a mercato chiuso, prezzo già pagato
+            </td>
+          </tr>
+          <% acquistiDifferiti.data.forEach(function(a) { %>
+          <tr>
+            <td><span class="ruolo-dot ruolo-<%= a.giocatore.ruolo %>"><%= a.giocatore.ruolo %></span></td>
+            <td><strong><%= a.giocatore.nome %></strong> <span title="Acquistato a mercato chiuso: entra in rosa all'apertura del mercato" style="background:#eef2ff;color:#3730a3;border:1px solid #6366f1;border-radius:99px;padding:1px 8px;font-size:.68rem;font-weight:800;">🔒 in arrivo</span></td>
+            <td><%= a.giocatore.squadra || '—' %></td>
+            <td style="text-align:center;"><%= a.giocatore.eta || '—' %></td>
+            <td><%= a.giocatore.valore ? Number(a.giocatore.valore).toFixed(2) : '—' %></td>
+            <td style="text-align:center;">—</td>
+            <td style="text-align:center;"><%= a.durataContratto || 1 %></td>
+            <td><span class="badge-tipo badge-Acquisto">Acquisto</span> <span style="font-size:.7rem;color:#3730a3;white-space:nowrap;">pagato <%= Number(a.offerta).toFixed(2) %> M</span></td>
+            <% if (isOwner) { %>
+            <td style="text-align:center;font-size:.74rem;color:#3730a3;"><%= a.categoria %></td>
+            <% } %>
+          </tr>
+          <% }) %>
+          <% } %>
+        </tbody>
+      </table>
+    </div>
+    <% } %>
+
+    <% /* ── Acquisti a MERCATO CHIUSO (Art. 20): entrano in rosa all'apertura ── */ %>
+    <% if (typeof acquistiDifferiti !== 'undefined' && acquistiDifferiti && acquistiDifferiti.data.length > 0) { %>
+    <div style="margin-top:22px;background:#eef2ff;border-left:4px solid #6366f1;border-radius:8px;padding:14px 18px;">
+      <div style="font-size:.78rem;font-weight:800;text-transform:uppercase;letter-spacing:.5px;color:#3730a3;margin-bottom:8px;">
+        🔒 Giocatori In Rosa a <%= (typeof acquistiDifferiti !== 'undefined' && acquistiDifferiti && acquistiDifferiti.decorrenzaLabel) || '—' %> — dettaglio (prezzo pagato, posizione, taglio all'apertura)
+      </div>
+      <table style="width:100%;font-size:.82rem;">
+        <thead>
+          <tr>
+            <th style="text-align:left;">Giocatore</th>
+            <th style="text-align:left;">Squadra</th>
+            <th style="text-align:right;">Pagato</th>
+            <th style="text-align:center;">Entra in rosa</th>
+            <th style="text-align:center;">Posizione</th>
+            <th style="text-align:left;">Taglio all'apertura</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% acquistiDifferiti.data.forEach(function(a) { %>
+          <tr>
+            <td><strong><%= a.giocatore.nome %></strong> <span class="ruolo-<%= a.giocatore.ruolo %>"><%= a.giocatore.ruolo %></span>
+              <% if (a.status === 'PENDING') { %><br><span style="font-size:.72rem;color:#b45309;">in attesa di conferma del presidente</span><% } %>
+            </td>
+            <td><%= a.giocatore.squadra || '—' %></td>
+            <td style="text-align:right;"><strong><%= Number(a.offerta).toFixed(2) %></strong> cr<br><span style="font-size:.7rem;color:var(--gray-400);">già pagati</span></td>
+            <td style="text-align:center;"><%= new Date(a.differitaAl).toLocaleDateString('it-IT', { day:'2-digit', month:'2-digit', year:'numeric' }) %><br><span style="font-size:.7rem;color:var(--gray-400);">stipendio calcolato allora</span></td>
+            <td style="text-align:center;"><%= a.categoria %> · <%= a.durataContratto %> ann<%= a.durataContratto === 1 ? 'o' : 'i' %></td>
+            <td>
+              <% if (a.taglioNome) { %>
+              <span style="background:#fee2e2;color:#b91c1c;border-radius:99px;padding:2px 10px;font-size:.74rem;font-weight:700;">✂ <%= a.taglioNome %><%= a.taglioRuolo ? ` (${a.taglioRuolo})` : '' %></span>
+              <div style="font-size:.72rem;color:#b91c1c;margin-top:4px;">dal <%= new Date(a.differitaAl).toLocaleDateString('it-IT', { day:'2-digit', month:'2-digit', year:'numeric' }) %> sarà fuori rosa</div>
+              <div style="font-size:.72rem;color:#b91c1c;margin-top:2px;">penale: <strong><%= (a.taglioPenale || 0) > 0 ? a.taglioPenale.toFixed(2) + ' M' : 'nessuna' %></strong><%= a.taglioAnniRim != null ? ` (${a.taglioAnniRim} ann${a.taglioAnniRim === 1 ? 'o' : 'i'} residuali)` : '' %></div>
+              <% } else { %><span style="font-size:.74rem;color:var(--gray-400);">— nessuno dichiarato</span><% } %>
+            </td>
+          </tr>
+          <% }); %>
         </tbody>
       </table>
     </div>

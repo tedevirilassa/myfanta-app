@@ -49,18 +49,44 @@
     /* ── Tab system ───────────────────────────────────────────────── */
     .page-tabs {
       display: flex; gap: 0;
-      border-bottom: 2px solid var(--gray-200);
+      border-bottom: 2px solid rgba(255,255,255,.35);
       margin-bottom: 28px;
     }
     .page-tab-btn {
       padding: 11px 28px; font-size: .88rem; font-weight: 700; cursor: pointer;
       border: none; background: none; border-bottom: 3px solid transparent;
-      margin-bottom: -2px; color: var(--gray-500);
+      margin-bottom: -2px; color: rgba(255,255,255,.72);
+      text-shadow: 0 1px 3px rgba(0,0,0,.6);
       transition: color .15s, border-color .15s;
     }
-    .page-tab-btn.active { color: var(--green-dark); border-bottom-color: var(--green-mid); }
+    .page-tab-btn:hover { color: var(--white); }
+    .page-tab-btn.active { color: var(--white); border-bottom-color: var(--white); }
     .tab-pane { display: none; }
     .tab-pane.active { display: block; }
+    a.page-tab-btn { display: inline-block; text-decoration: none; }
+
+    /* ── Testi che stanno SUL CAMPO (fuori dalle card bianche) → bianchi ── */
+    .imp-on-bg, .imp-on-bg h2, .imp-on-bg p { color: var(--white); text-shadow: 0 1px 4px rgba(0,0,0,.6); }
+
+    /* ── Impatto scraping ─────────────────────────────────────────── */
+    .imp-table-wrap { max-height: 520px; overflow: auto; border: 1px solid var(--gray-200); border-radius: 8px; }
+    .imp-table-wrap table { margin: 0; }
+    .imp-table-wrap thead th { position: sticky; top: 0; z-index: 2; }
+    .imp-sub { font-size: .7rem; color: var(--gray-400); font-weight: 600; }
+    .imp-sort { cursor: pointer; user-select: none; white-space: nowrap; }
+    .imp-sort::after { content: ' ⇅'; opacity: .35; font-size: .7rem; }
+    .imp-sort.asc::after  { content: ' ▲'; opacity: .9; }
+    .imp-sort.desc::after { content: ' ▼'; opacity: .9; }
+    .imp-role-btn {
+      font-family: inherit; font-size: .72rem; font-weight: 800; cursor: pointer;
+      padding: 4px 10px; border-radius: 99px; border: 1.5px solid var(--gray-200);
+      background: var(--white); color: var(--gray-500);
+    }
+    .imp-role-btn.active { background: var(--green-mid); border-color: var(--green-mid); color: var(--white); }
+    .imp-bar { background: var(--gray-100); border-radius: 4px; height: 9px; min-width: 90px; }
+    .imp-bar > div { height: 9px; border-radius: 4px; }
+    .imp-flag { font-size: .72rem; color: var(--gray-400); }
+    .imp-muted, .imp-on-bg .imp-muted { color: rgba(255,255,255,.85); }
 
     /* ── Cruscotto personale (ex-plusvalenze) ─────────────────────── */
     .section-title { font-size: .95rem; font-weight: 800; color: var(--green-dark); margin-bottom: 18px; text-transform: uppercase; letter-spacing: .6px; }
@@ -101,6 +127,7 @@
   <div class="page-tabs">
     <button class="page-tab-btn" data-tab="lega">📊 Statistiche Lega</button>
     <button class="page-tab-btn" data-tab="cruscotto">📈 Cruscotto Personale<% if (typeof pvTeam !== 'undefined' && pvTeam) { %> — <%= pvTeam.nome %><% } %></button>
+    <a class="page-tab-btn<%= (typeof impattoScraping !== 'undefined' && impattoScraping) ? ' active' : '' %>" href="/fanta/statistiche?tab=scraping">🔄 Impatto Aggiornamento TM</a>
   </div>
 
   <%/* ══ TAB: STATISTICHE LEGA ══════════════════════════════════════ */%>
@@ -491,6 +518,254 @@
 
   </div><%/* /tab-cruscotto */%>
 
+  <%/* ══ TAB: IMPATTO SCRAPING ═════════════════════════════════════ */%>
+  <div id="tab-scraping" class="tab-pane">
+
+  <% if (typeof impattoScraping === 'undefined' || !impattoScraping) { %>
+    <div class="chart-placeholder" style="padding:60px 20px;">
+      Sezione non caricata. Aprila dal menu <strong>🔄 Impatto Aggiornamento TM</strong> o dal tab qui sopra.
+    </div>
+  <% } else if (impattoScraping.error) { %>
+    <div class="alert alert-error">Errore nel calcolo dell'impatto scraping: <%= impattoScraping.error %></div>
+  <% } else if (!impattoScraping.run) { %>
+    <div class="chart-placeholder" style="padding:60px 20px;">
+      Nessuno scraping registrato negli ultimi <%= impattoScraping.giorniAnalizzati %> giorni.
+    </div>
+  <% } else { %>
+  <% const _is = impattoScraping; const _k = _is.kpi; %>
+  <% const _maxDelta = Math.max(1, ..._is.teams.map(function (t) { return Math.abs(t.delta); })); %>
+  <% const _cls = function (n) { return n > 0 ? 'delta-pos' : (n < 0 ? 'delta-neg' : 'delta-zero'); }; %>
+  <% const _num = function (n) { return n.toLocaleString('it-IT'); }; %>
+
+  <%/* ── Aggiornamento TM analizzato (scelto automaticamente) ───── */%>
+  <div class="imp-on-bg" style="margin-bottom:22px;">
+    <h2 style="font-size:.95rem; font-weight:800; margin:0 0 6px; text-transform:uppercase; letter-spacing:.6px;">Aggiornamento TM del <%= _is.run.label %></h2>
+    <p style="font-size:.8rem; margin:0 0 4px;">
+      <strong><%= _is.run.nVariazioni %></strong> giocatori aggiornati ·
+      <strong><%= _k.tesseratiCoinvolti %></strong> in rosa a un presidente ·
+      <%= _k.totaleAttivi %> attivi in Serie A ·
+      <%= _is.finestreRun.etichetta %> · run dalle <%= _is.run.ora %> alle <%= _is.run.fineLabel %> (<%= _is.run.durataMin %> min)
+    </p>
+    <p class="imp-muted" style="font-size:.74rem; margin:0;">
+      <% if (_is.selezione && _is.selezione.auto) { %>Selezionato automaticamente: <%= _is.selezione.motivo %>.<% } %>
+      <% if (!_is.finestreRun.aperta) { %> 💡 Fuori dalla finestra di mercato: le variazioni derivano da aggiornamenti delle quotazioni Transfermarkt, non da operazioni di mercato.<% } %>
+    </p>
+  </div>
+
+  <%/* ── KPI ────────────────────────────────────────────────────── */%>
+  <div class="stat-grid" style="margin-bottom:24px;">
+    <div class="card card-sm">
+      <div class="sv <%= _cls(_k.deltaRose) %>"><%= _k.deltaRose > 0 ? '+' : '' %><%= _num(_k.deltaRose) %> cr</div>
+      <div class="sl">Δ valore rose lega</div>
+      <div class="sl-sub"><%= _num(_k.valoreRosePrima) %> → <%= _num(_k.valoreRoseDopo) %> cr</div>
+    </div>
+    <div class="card card-sm">
+      <div class="sv"><%= _k.tesseratiCoinvolti %></div>
+      <div class="sl">Giocatori in rosa aggiornati</div>
+      <div class="sl-sub">su <%= _k.variazioni %> variazioni del run</div>
+    </div>
+    <div class="card card-sm">
+      <div class="sv delta-pos"><%= _k.migliorati %></div>
+      <div class="sl">Quotazioni salite</div>
+      <div class="sl-sub"><%= _k.sommaMigliorati >= 0 ? '+' : '' %><%= _num(_k.sommaMigliorati) %> cr in totale</div>
+    </div>
+    <div class="card card-sm">
+      <div class="sv delta-neg"><%= _k.peggiorati %></div>
+      <div class="sl">Quotazioni scese</div>
+      <div class="sl-sub"><%= _num(_k.sommaPeggiorati) %> cr in totale</div>
+    </div>
+    <div class="card card-sm">
+      <div class="sv delta-pos">+<%= _num(_k.plusRealeTot) %> cr</div>
+      <div class="sl">Plusvalenza Reale</div>
+      <div class="sl-sub"><%= _k.plusRealeN %> giocatori sopra il prezzo di acquisto</div>
+    </div>
+    <div class="card card-sm">
+      <div class="sv delta-neg"><%= _num(_k.minusRealeTot) %> cr</div>
+      <div class="sl">Minusvalenza Reale</div>
+      <div class="sl-sub"><%= _k.minusRealeN %> giocatori sotto il prezzo di acquisto</div>
+    </div>
+  </div>
+  <p class="imp-on-bg imp-muted" style="font-size:.76rem; margin:-14px 0 24px;">
+    Plusvalenza/Minusvalenza Reale = valore attuale del giocatore − <strong>prezzo pagato all'acquisto</strong>
+    (non la quotazione TM del momento dell'acquisto); calcolate sui giocatori delle due liste sotto<% if (_k.senzaPrezzoN > 0) { %>,
+    esclusi <strong><%= _k.senzaPrezzoN %></strong> senza prezzo di acquisto registrato<% } %>.
+  </p>
+
+  <%/* ── Valore rose prima / dopo ───────────────────────────────── */%>
+  <div class="card" style="padding:22px 26px; margin-bottom:24px; overflow-x:auto;">
+    <h2 class="section-title">Valore delle rose prima e dopo lo scraping</h2>
+    <p style="font-size:.78rem; color:var(--gray-400); margin:-10px 0 16px;">
+      Somma delle quotazioni dei giocatori con contratto valido (Acquisto + Prestito), deduplicati per giocatore.
+      I giocatori senza contratto valido sono esclusi: non sono nella rosa di nessun presidente.
+    </p>
+    <table class="fv-table" style="min-width:100%;">
+      <thead>
+        <tr>
+          <th>Presidente</th>
+          <th>Team</th>
+          <th style="text-align:right;">Prima</th>
+          <th style="text-align:right;">Dopo</th>
+          <th style="text-align:right;">Δ cr</th>
+          <th style="text-align:right;">Δ %</th>
+          <th style="text-align:right;">↑ / ↓</th>
+          <th style="min-width:120px;">Variazione</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% _is.teams.forEach(function (t) { %>
+        <tr <%= t.isMyTeam ? 'style="background:#f0fdf4;"' : '' %>>
+          <td><strong><%= t.presidente %></strong><% if (t.isMyTeam) { %> <span class="badge badge-active" style="font-size:.6rem;">tu</span><% } %></td>
+          <td style="color:var(--gray-400); font-size:.78rem;"><%= t.nome %></td>
+          <td style="text-align:right;"><%= _num(t.prima) %> cr</td>
+          <td style="text-align:right; font-weight:800;"><%= _num(t.dopo) %> cr</td>
+          <td style="text-align:right;" class="<%= _cls(t.delta) %>"><strong><%= t.delta > 0 ? '+' : '' %><%= _num(t.delta) %></strong></td>
+          <td style="text-align:right;" class="<%= _cls(t.delta) %>"><%= t.deltaPct !== null ? (t.deltaPct > 0 ? '+' : '') + _num(t.deltaPct) + '%' : '—' %></td>
+          <td style="text-align:right; font-size:.78rem; color:var(--gray-400);"><%= t.nMigliorati %>↑ <%= t.nPeggiorati %>↓</td>
+          <td>
+            <div class="imp-bar"><div style="width:<%= Math.min(100, Math.abs(t.delta) / _maxDelta * 100) %>%; background:<%= t.delta >= 0 ? '#22c55e' : '#ef4444' %>;"></div></div>
+          </td>
+        </tr>
+        <% }); %>
+        <tr class="fv-footer">
+          <td colspan="2">Totale lega</td>
+          <td style="text-align:right;"><%= _num(_k.valoreRosePrima) %> cr</td>
+          <td style="text-align:right;"><%= _num(_k.valoreRoseDopo) %> cr</td>
+          <td style="text-align:right;" class="<%= _cls(_k.deltaRose) %>"><%= _k.deltaRose > 0 ? '+' : '' %><%= _num(_k.deltaRose) %></td>
+          <td style="text-align:right;"><%= _k.valoreRosePrima > 0 ? ((_k.deltaRose > 0 ? '+' : '') + _num(Math.round(_k.deltaRose / _k.valoreRosePrima * 10000) / 100) + '%') : '—' %></td>
+          <td colspan="2"></td>
+        </tr>
+      </tbody>
+    </table>
+    <% if (_k.esclusiSenzaRosa > 0) { %>
+    <p style="font-size:.76rem; color:var(--gray-400); margin:14px 0 0;">
+      Esclusi <strong><%= _k.esclusiSenzaRosa %></strong> giocatori senza contratto valido (non sono nella rosa di nessun presidente):
+      <%= _k.esclusiMigliorati %> saliti, <%= _k.esclusiPeggiorati %> scesi, Δ complessivo
+      <span class="<%= _cls(_k.deltaEsclusi) %>"><%= _k.deltaEsclusi > 0 ? '+' : '' %><%= _num(_k.deltaEsclusi) %> cr</span> — non incidono sui valori delle rose.
+    </p>
+    <% } %>
+  </div>
+
+  <%/* ── Liste migliorati / peggiorati ──────────────────────────── */%>
+  <div class="card" style="padding:22px 26px 20px; margin-bottom:24px;">
+    <div style="display:flex; flex-wrap:wrap; gap:14px; align-items:center; justify-content:space-between;">
+      <h2 class="section-title" style="margin:0;">Giocatori rivalutati e svalutati</h2>
+      <div style="display:flex; gap:6px; align-items:center;">
+        <span style="font-size:.7rem; font-weight:800; color:var(--gray-400); text-transform:uppercase; letter-spacing:.5px;">Filtra ruolo</span>
+        <button type="button" class="imp-role-btn active" data-ruolo="ALL">Tutti</button>
+        <button type="button" class="imp-role-btn" data-ruolo="P">P</button>
+        <button type="button" class="imp-role-btn" data-ruolo="D">D</button>
+        <button type="button" class="imp-role-btn" data-ruolo="C">C</button>
+        <button type="button" class="imp-role-btn" data-ruolo="A">A</button>
+      </div>
+    </div>
+    <p style="font-size:.78rem; color:var(--gray-400); margin:-8px 0 16px;">
+      Solo giocatori con contratto valido (in rosa a un presidente). Δ cr = differenza con la quotazione
+      precedente allo scraping. Clicca le intestazioni per ordinare (giocatore, ruolo, prima, dopo, Δ cr, Δ %).
+    </p>
+
+    <div class="stats-grid-2col" style="margin-bottom:0;">
+      <div>
+        <p style="font-size:.85rem; font-weight:800; color:#166534; margin-bottom:10px;">▲ Quotazioni salite (<%= _k.migliorati %>)</p>
+        <% if (_k.migliorati === 0) { %>
+        <div class="chart-placeholder">Nessun giocatore in rosa rivalutato in questo run.</div>
+        <% } else { %>
+        <div class="imp-table-wrap">
+          <table class="fv-table" id="tblScrapingUp" style="min-width:100%;">
+            <thead>
+              <tr>
+                <th class="imp-sort" data-table="tblScrapingUp" data-key="nome">Giocatore</th>
+                <th class="imp-sort" data-table="tblScrapingUp" data-key="ruolo">R</th>
+                <th class="imp-sort" data-table="tblScrapingUp" data-key="prima" style="text-align:right;">Prima</th>
+                <th class="imp-sort" data-table="tblScrapingUp" data-key="dopo" style="text-align:right;">Dopo</th>
+                <th class="imp-sort" data-table="tblScrapingUp" data-key="delta" style="text-align:right;">Δ cr</th>
+                <th class="imp-sort" data-table="tblScrapingUp" data-key="pct" style="text-align:right;">Δ %</th>
+                <th class="imp-sort" data-table="tblScrapingUp" data-key="plus" style="text-align:right;" title="Valore attuale − prezzo pagato all'acquisto">Plusvalenza<br>Reale</th>
+              </tr>
+            </thead>
+            <tbody>
+              <% _is.migliorati.forEach(function (v) { %>
+              <tr class="imp-row" data-ruolo="<%= v.ruolo %>" data-nome="<%= v.nome %>" data-ruolo-ord="<%= v.ruolo %>" data-prima="<%= v.prima %>" data-dopo="<%= v.dopo %>" data-delta="<%= v.delta %>" data-pct="<%= v.deltaPct === null ? '' : v.deltaPct %>" data-plus="<%= v.plusReale === null ? '' : v.plusReale %>">
+                <td><strong><%= v.nome %></strong><br><span class="imp-sub"><%= v.teamsLabel %></span></td>
+                <td><span class="ruolo-<%= v.ruolo %>"><%= v.ruolo %></span></td>
+                <td style="text-align:right;"><%= _num(v.prima) %></td>
+                <td style="text-align:right; font-weight:700;"><%= _num(v.dopo) %></td>
+                <td style="text-align:right;" class="delta-pos"><strong>+<%= _num(v.delta) %></strong></td>
+                <td style="text-align:right;" class="delta-pos"><%= v.deltaPct !== null ? '+' + _num(v.deltaPct) + '%' : '—' %></td>
+                <td style="text-align:right;" class="<%= v.plusReale === null ? '' : _cls(v.plusReale) %>" title="<%= v.plusReale === null ? 'Prezzo di acquisto non registrato' : 'Pagato ' + _num(v.prezzoAcquisto) + ' cr → oggi ' + _num(v.dopo) + ' cr' %>">
+                  <% if (v.plusReale === null) { %>—<% } else { %>
+                  <strong><%= v.plusReale > 0 ? '+' : '' %><%= _num(v.plusReale) %></strong>
+                  <% if (v.plusRealePct !== null) { %><br><span class="imp-sub"><%= v.plusRealePct > 0 ? '+' : '' %><%= _num(v.plusRealePct) %>%</span><% } %>
+                  <% } %>
+                </td>
+              </tr>
+              <% }); %>
+            </tbody>
+          </table>
+        </div>
+        <% } %>
+      </div>
+
+      <div>
+        <p style="font-size:.85rem; font-weight:800; color:#b91c1c; margin-bottom:10px;">▼ Quotazioni scese (<%= _k.peggiorati %>)</p>
+        <% if (_k.peggiorati === 0) { %>
+        <div class="chart-placeholder">Nessun giocatore in rosa svalutato in questo run.</div>
+        <% } else { %>
+        <div class="imp-table-wrap">
+          <table class="fv-table" id="tblScrapingDown" style="min-width:100%;">
+            <thead>
+              <tr>
+                <th class="imp-sort" data-table="tblScrapingDown" data-key="nome">Giocatore</th>
+                <th class="imp-sort" data-table="tblScrapingDown" data-key="ruolo">R</th>
+                <th class="imp-sort" data-table="tblScrapingDown" data-key="prima" style="text-align:right;">Prima</th>
+                <th class="imp-sort" data-table="tblScrapingDown" data-key="dopo" style="text-align:right;">Dopo</th>
+                <th class="imp-sort" data-table="tblScrapingDown" data-key="delta" style="text-align:right;">Δ cr</th>
+                <th class="imp-sort" data-table="tblScrapingDown" data-key="pct" style="text-align:right;">Δ %</th>
+                <th class="imp-sort" data-table="tblScrapingDown" data-key="plus" style="text-align:right;" title="Valore attuale − prezzo pagato all'acquisto">Minusvalenza<br>Reale</th>
+              </tr>
+            </thead>
+            <tbody>
+              <% _is.peggiorati.forEach(function (v) { %>
+              <tr class="imp-row" data-ruolo="<%= v.ruolo %>" data-nome="<%= v.nome %>" data-ruolo-ord="<%= v.ruolo %>" data-prima="<%= v.prima %>" data-dopo="<%= v.dopo %>" data-delta="<%= v.delta %>" data-pct="<%= v.deltaPct === null ? '' : v.deltaPct %>" data-plus="<%= v.plusReale === null ? '' : v.plusReale %>">
+                <td><strong><%= v.nome %></strong><br><span class="imp-sub"><%= v.teamsLabel %></span></td>
+                <td><span class="ruolo-<%= v.ruolo %>"><%= v.ruolo %></span></td>
+                <td style="text-align:right;"><%= _num(v.prima) %></td>
+                <td style="text-align:right; font-weight:700;"><%= _num(v.dopo) %></td>
+                <td style="text-align:right;" class="delta-neg"><strong><%= _num(v.delta) %></strong></td>
+                <td style="text-align:right;" class="delta-neg"><%= v.deltaPct !== null ? _num(v.deltaPct) + '%' : '—' %></td>
+                <td style="text-align:right;" class="<%= v.plusReale === null ? '' : _cls(v.plusReale) %>" title="<%= v.plusReale === null ? 'Prezzo di acquisto non registrato' : 'Pagato ' + _num(v.prezzoAcquisto) + ' cr → oggi ' + _num(v.dopo) + ' cr' %>">
+                  <% if (v.plusReale === null) { %>—<% } else { %>
+                  <strong><%= v.plusReale > 0 ? '+' : '' %><%= _num(v.plusReale) %></strong>
+                  <% if (v.plusRealePct !== null) { %><br><span class="imp-sub"><%= v.plusRealePct > 0 ? '+' : '' %><%= _num(v.plusRealePct) %>%</span><% } %>
+                  <% } %>
+                </td>
+              </tr>
+              <% }); %>
+            </tbody>
+          </table>
+        </div>
+        <% } %>
+      </div>
+    </div>
+
+    <% if (_is.altre.length > 0) { %>
+    <details style="margin-top:20px;">
+      <summary style="cursor:pointer; font-size:.8rem; font-weight:800; color:var(--gray-500);">
+        Altre <%= _is.altre.length %> variazioni senza impatto sul valore (squadra/età/ruolo<% if (_k.senzaPrecedente > 0) { %> o valore precedente non disponibile<% } %>)
+      </summary>
+      <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:12px;">
+        <% _is.altre.forEach(function (v) { %>
+        <span style="font-size:.74rem; background:var(--gray-100); border-radius:99px; padding:3px 11px;">
+          <%= v.nome %> <span class="imp-flag"><%= v.squadraTM %></span>
+        </span>
+        <% }); %>
+      </div>
+    </details>
+    <% } %>
+  </div>
+
+  <% } %>
+  </div><%/* /tab-scraping */%>
+
 </div>
 
 <script>
@@ -514,13 +789,18 @@
   // ── Tab switching ────────────────────────────────────────────────────────
   (function () {
     const params   = new URLSearchParams(window.location.search);
-    const initTab  = params.get('tab') === 'cruscotto' ? 'cruscotto' : 'lega';
+    const initTab  = params.get('tab') === 'cruscotto' ? 'cruscotto'
+                   : params.get('tab') === 'scraping'  ? 'scraping'
+                   : 'lega';
     const panes    = document.querySelectorAll('.tab-pane');
     const tabBtns  = document.querySelectorAll('.page-tab-btn');
 
     function activate(name) {
       panes.forEach(p => p.classList.toggle('active', p.id === 'tab-' + name));
-      tabBtns.forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+      tabBtns.forEach(b => {
+        if (!b.dataset.tab) return;   // tab-anchor (es. Impatto Aggiornamento TM): stato dal server
+        b.classList.toggle('active', b.dataset.tab === name);
+      });
       const url = new URL(window.location);
       name === 'lega' ? url.searchParams.delete('tab') : url.searchParams.set('tab', name);
       history.replaceState(null, '', url);
@@ -838,6 +1118,59 @@
     });
   }
 
+})();
+</script>
+
+<script>
+// ── Impatto scraping: filtro per ruolo + ordinamento tabelle ──────────────────
+(function () {
+  const btnRuolo = document.querySelectorAll('.imp-role-btn');
+  if (btnRuolo.length) {
+    btnRuolo.forEach(function (b) {
+      b.addEventListener('click', function () {
+        const ruolo = b.dataset.ruolo;
+        btnRuolo.forEach(function (x) { x.classList.toggle('active', x === b); });
+        document.querySelectorAll('tr.imp-row').forEach(function (tr) {
+          tr.style.display = (ruolo === 'ALL' || tr.dataset.ruolo === ruolo) ? '' : 'none';
+        });
+      });
+    });
+  }
+
+  function _sortTable(tableId, key, numeric) {
+    const table = document.getElementById(tableId);
+    if (!table) return;
+    const tbody = table.querySelector('tbody');
+    const th    = table.querySelector('.imp-sort[data-key="' + key + '"]');
+    const asc   = !(th && th.classList.contains('asc')); // primo click = ascendente
+    table.querySelectorAll('.imp-sort').forEach(function (t) { t.classList.remove('asc', 'desc'); });
+    if (th) th.classList.add(asc ? 'asc' : 'desc');
+
+    const keyAttr = key === 'pct' ? 'pct' : (key === 'ruolo' ? 'ruolo-ord' : key);
+    const righe = Array.from(tbody.querySelectorAll('tr.imp-row'));
+    righe.sort(function (a, b) {
+      let va = a.dataset[keyAttr], vb = b.dataset[keyAttr];
+      if (va === '' || va === undefined) va = null;
+      if (vb === '' || vb === undefined) vb = null;
+      if (numeric) {
+        if (va === null && vb === null) return 0;
+        if (va === null) return 1;   // valori non disponibili in coda
+        if (vb === null) return -1;
+        return asc ? va - vb : vb - va;
+      }
+      va = String(va || '').toLowerCase();
+      vb = String(vb || '').toLowerCase();
+      return asc ? va.localeCompare(vb) : vb.localeCompare(va);
+    });
+    righe.forEach(function (tr) { tbody.appendChild(tr); });
+  }
+
+  document.querySelectorAll('.imp-sort').forEach(function (th) {
+    th.addEventListener('click', function () {
+      const key = th.dataset.key;
+      _sortTable(th.dataset.table, key, ['prima', 'dopo', 'delta', 'pct', 'plus'].indexOf(key) !== -1);
+    });
+  });
 })();
 </script>
 </body>
