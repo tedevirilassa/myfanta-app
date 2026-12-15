@@ -112,6 +112,7 @@ model Giocatore {
   trattativePromozione     TrattativaMercato[]      @relation("TmPromozioneFuoriRosa")
   sostituzioniSvincolato   SostituzioneSvincolato[] @relation("SostSvincGiocatore")
   sostitutiInSostituzioni  SostituzioneSvincolato[] @relation("SostSvincSostituto")
+  mosseProposta            PropostaMossaRosa[]
 
   @@map("giocatori")
 }
@@ -151,6 +152,7 @@ model Contratto {
   propostaRinnovo   PropostaRinnovo?
   richiesteTaglio   RichiestaTaglio[]
   propostaRiscatto  PropostaRiscatto?
+  mosseProposta     PropostaMossaRosa[]
 
   @@map("contratti")
 }
@@ -461,12 +463,42 @@ model PropostaContrattoAsta {
   giocatore       Giocatore     @relation(fields: [giocatoreId], references: [id])
   user            User          @relation(fields: [userId], references: [id])
   fantaTeam       FantaTeam     @relation(fields: [fantaTeamId], references: [id])
+  mosse           PropostaMossaRosa[]
 
   @@unique([giocatoreId, auctionDate])
   @@index([userId, status])
   @@index([scadenzaAt, status])
   @@index([differitaAl, status])
   @@map("proposte_contratto_asta")
+}
+
+// ─── Mosse di rosa dichiarate su un acquisto a MERCATO CHIUSO ─────────────────
+// Alla conferma di un acquisto differito il presidente dichiara le mosse che
+// saranno eseguite ALLA DECORRENZA, nella stessa transazione dell'ingresso:
+//   tipo = 'SVINCOLO'    → svincolo di un giocatore INATTIVO (fuori dalla Serie A)
+//                          con rimborso = ultimo valore TM + quota dello stipendio
+//                          (100% sessione estiva, 50% invernale);
+//   tipo = 'SPOSTAMENTO' → spostamento interno (InRosa/FuoriRosa → U21) per
+//                          liberare lo slot della categoria in cui entra l'acquisto.
+// `importo` = rimborso stimato al momento della dichiarazione (solo SVINCOLO).
+
+model PropostaMossaRosa {
+  id          Int            @id @default(autoincrement())
+  propostaId  Int
+  tipo        String         // SVINCOLO | SPOSTAMENTO
+  contrattoId Int?           // solo SVINCOLO
+  giocatoreId Int
+  daCategoria CategoriaRosa?
+  aCategoria  CategoriaRosa? // solo SPOSTAMENTO (U21)
+  importo     Decimal?       @db.Decimal(10, 2)
+  createdAt   DateTime       @default(now())
+  proposta    PropostaContrattoAsta @relation(fields: [propostaId], references: [id], onDelete: Cascade)
+  contratto   Contratto?     @relation(fields: [contrattoId], references: [id])
+  giocatore   Giocatore      @relation(fields: [giocatoreId], references: [id])
+
+  @@unique([propostaId, tipo, giocatoreId])
+  @@index([propostaId])
+  @@map("proposta_mosse_rosa")
 }
 
 // ─── Prelazioni (diritto di riscatto giocatori rientrati) ────────────────────

@@ -86,6 +86,28 @@
       <div style="background:#dcfce7;color:#166534;border-left:4px solid #16a34a;border-radius:6px;padding:10px 16px;margin-bottom:16px;font-weight:600;"><%= message %></div>
     <% } %>
 
+    <%
+      const _differiteDaPreparare = proposte.filter(function(p) {
+        return p.differitaAl && p.status === 'ACCEPTED_DEFERRED' && !(p.mosse && p.mosse.length) && !p.taglioContrattoId;
+      });
+    %>
+    <% if (_differiteDaPreparare.length > 0) { %>
+      <div style="background:#eef2ff;border-left:4px solid #6366f1;border-radius:8px;padding:12px 16px;margin-bottom:16px;">
+        <div style="font-weight:800;color:#3730a3;font-size:.92rem;">🔒 <%= _differiteDaPreparare.length %> acquist<%= _differiteDaPreparare.length === 1 ? 'o' : 'i' %> a mercato chiuso da preparare</div>
+        <div style="font-size:.8rem;color:#3730a3;margin-top:4px;">
+          Entrano in rosa alla decorrenza: finché la rosa è piena e non dichiari come far posto, il giocatore viene <strong>rilasciato senza rimborso</strong>.
+        </div>
+        <ul style="margin:8px 0 0 18px;font-size:.82rem;color:#3730a3;">
+          <% _differiteDaPreparare.forEach(function(p) { %>
+          <li style="margin-bottom:4px;">
+            <strong><%= p.giocatore.nome %></strong><% if (p.differitaAl) { %> (decorrenza <%= new Date(p.differitaAl).toLocaleDateString('it-IT', { day:'2-digit', month:'2-digit', year:'numeric' }) %>)<% } %>
+            — <a href="/fanta/proposte-asta/<%= p.id %>/prepara" style="color:#3730a3;text-decoration:underline;font-weight:700;">scegli come fare posto →</a>
+          </li>
+          <% }); %>
+        </ul>
+      </div>
+    <% } %>
+
     <!-- Riepilogo rosa -->
     <% if (rosaInfo) { %>
     <div class="rosa-summary">
@@ -156,44 +178,20 @@
           <% if (p.differitaAl) { %>
           <% /* ── ACQUISTO A MERCATO CHIUSO (Art. 20): entra in rosa alla decorrenza ── */ %>
           <% var _decLabel = new Date(p.differitaAl).toLocaleDateString('it-IT', { day:'2-digit', month:'2-digit', year:'numeric' }); %>
-          <div style="background:#eef2ff;color:#3730a3;border-left:4px solid #6366f1;border-radius:6px;padding:10px 14px;font-size:.82rem;font-weight:600;margin-bottom:10px;">
+          <div style="background:#eef2ff;color:#3730a3;border-left:4px solid #6366f1;border-radius:6px;padding:10px 14px;font-size:.82rem;font-weight:600;margin-bottom:12px;">
             🔒 <strong>Acquisto a mercato chiuso</strong> — il prezzo l'hai già pagato all'aggiudicazione.
             Il giocatore entra in rosa e lo stipendio viene calcolato (sul valore aggiornato) il <strong><%= _decLabel %></strong>, all'apertura del mercato.
           </div>
-          <form method="POST" action="/fanta/proposte-asta/<%= p.id %>/conferma">
-            <div class="form-row">
-              <div class="form-field">
-                <label>Durata contratto</label>
-                <select name="durataContratto">
-                  <% for (let d = durataMin; d <= durataMax; d++) { %>
-                  <option value="<%= d %>" <%= d === p.durataContratto ? 'selected' : '' %>><%= d %> ann<%= d === 1 ? 'o' : 'i' %></option>
-                  <% } %>
-                </select>
-              </div>
-              <div class="form-field">
-                <label>Posizione in rosa dal <%= _decLabel %></label>
-                <select name="categoria">
-                  <option value="InRosa"    <%= p.categoria === 'InRosa'    ? 'selected' : '' %>>In Rosa</option>
-                  <option value="FuoriRosa" <%= p.categoria !== 'U21'      ? 'selected' : '' %>>Fuori Rosa</option>
-                  <option value="U21"       <%= p.categoria === 'U21'       ? 'selected' : '' %>>U21</option>
-                </select>
-                <small style="color:#6b7280;">Se alla decorrenza la categoria scelta è piena, il giocatore entra automaticamente in <strong>Fuori Rosa</strong>.</small>
-              </div>
-              <% if (rosaInfo && rosaInfo.totale >= rosaInfo.maxTotale) { %>
-              <div class="form-field" style="min-width:320px;">
-                <label style="color:#b91c1c;">Rosa piena (<%= rosaInfo.totale %>/<%= rosaInfo.maxTotale %>): chi taglierai il <%= _decLabel %>? *</label>
-                <select name="taglioContrattoId" required>
-                  <option value="">— seleziona il giocatore da tagliare —</option>
-                  <% (rosaInfo.contratti || []).forEach(function(c) { %>
-                  <option value="<%= c.id %>"><%= c.giocatore.nome %> (<%= c.giocatore.ruolo %>) — <%= c.anniRim %> ann<%= c.anniRim === 1 ? 'o' : 'i' %> residu<%= c.anniRim === 1 ? 'o' : 'i' %> · <%= c.penale > 0 ? 'penale ' + c.penale.toFixed(2) + ' M' : 'nessuna penale' %></option>
-                  <% }); %>
-                </select>
-                <small style="color:#b91c1c;">Penale di lega: 1 annualità di stipendio per ogni anno di contratto oltre il primo. Con 1 anno residuo non c'è penale (e lo stipendio non viene rimborsato).</small>
-              </div>
-              <% } %>
-              <button type="submit" class="btn-conferma">✅ Conferma acquisto (decorrenza <%= _decLabel %>)</button>
-            </div>
-          </form>
+          <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;">
+            <a href="/fanta/proposte-asta/<%= p.id %>/prepara" class="btn-conferma" style="display:inline-block;text-decoration:none;">
+              🧭 Prepara l'acquisto
+            </a>
+            <span style="font-size:.78rem;color:#6b7280;max-width:420px;">
+              Nella guida scegli durata, posizione in rosa e le mosse che saranno eseguite il <strong><%= _decLabel %></strong>:
+              svincolo dei giocatori <strong>inattivi</strong> (con rimborso di valore + quota stipendio),
+              spostamenti in U21 per liberare lo slot e, se serve, il taglio con penale.
+            </span>
+          </div>
           <% } else if (rosaInfo && rosaInfo.totale >= rosaInfo.maxTotale) { %>
           <div style="background:#fee2e2;color:#b91c1c;border-left:4px solid #dc2626;border-radius:6px;padding:10px 14px;font-size:.82rem;font-weight:600;">
             Rosa piena (<%= rosaInfo.totale %>/<%= rosaInfo.maxTotale %>): richiedi il taglio di un giocatore e attendi l'approvazione dell'admin.
@@ -271,6 +269,18 @@
             <span style="font-size:.8rem;color:var(--gray-400);">Offerta: <%= offerta.toFixed(2) %>M · Stipendio: <%= stip.toFixed(2) %>M · Totale: <%= cTot.toFixed(2) %>M</span>
             <% if (p.status === 'RELEASED') { %>
             <div style="font-size:.78rem;color:#b91c1c;margin-top:4px;font-weight:600;">⚠️ Fuori Rosa piena al momento della scadenza — nessun rimborso crediti.</div>
+            <% } %>
+            <% if (p.status === 'ACCEPTED_DEFERRED') { %>
+            <% const _mosse = p.mosse || []; const _sv = _mosse.filter(m => m.tipo === 'SVINCOLO'); const _sp = _mosse.filter(m => m.tipo === 'SPOSTAMENTO'); %>
+            <div style="font-size:.78rem;color:#3730a3;margin-top:6px;font-weight:600;">
+              <% if (_sv.length) { %>🚪 Svincoli: <%= _sv.map(m => m.giocatore.nome + ' (+' + Number(m.importo || 0).toFixed(2) + ' M)').join(', ') %><% } %>
+              <% if (_sp.length) { %><%= _sv.length ? ' · ' : '' %>🔀 Spostati: <%= _sp.map(m => m.giocatore.nome + ' → ' + (m.aCategoria === 'FuoriRosa' ? 'Fuori Rosa' : 'U21')).join(', ') %><% } %>
+              <% if (p.taglioContrattoId) { %><%= (_sv.length || _sp.length) ? ' · ' : '' %>✂ Taglio contratto #<%= p.taglioContrattoId %><% } %>
+              <% if (!_sv.length && !_sp.length && !p.taglioContrattoId) { %>Nessuna mossa dichiarata: se la rosa è piena il giocatore verrà rilasciato.<% } %>
+            </div>
+            <div style="margin-top:6px;">
+              <a href="/fanta/proposte-asta/<%= p.id %>/prepara" style="font-size:.78rem;color:#3730a3;text-decoration:underline;">🧭 Rivedi le mosse</a>
+            </div>
             <% } %>
           </div>
         </div>

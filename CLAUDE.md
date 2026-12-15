@@ -209,8 +209,20 @@ Tramite script SSH2 in `scripts/`. DB su Render (PostgreSQL Frankfurt).
 - Coda messaggi senza TTL: i messaggi restano finché il client non torna READY (persistiti su DB).
 - Il watchdog NON reinizializza Chrome se il client è in `QR_PENDING` (evita loop inutile).
   Reinit automatico solo per `INITIALIZING` (stuck >5 min) e `DISCONNECTED`.
-- La sessione è gestita da `LocalAuth` in `./whatsapp-session/session-default/`: dopo la prima
-  scansione QR non serve ri-autenticarsi ai riavvii successivi del server.
+- La sessione è gestita da `LocalAuth` in `./whatsapp-session/session/` (nessun `clientId` → cartella
+  `session`, non `session-default`): dopo la prima scansione QR non serve ri-autenticarsi ai riavvii
+  successivi del server.
+- **Bug corretto (2026-11-22) — "non riesce più a inizializzare la sessione"**: se un browser
+  (`msedge.exe`, unico disponibile sul server: Chrome non è installato) resta vivo dopo un riavvio
+  o un crash del node server, tiene il `lockfile` del profilo e ogni avvio fallisce con
+  `The browser is already running for ...whatsapp-session\session`. Il vecchio `_killBrowserProcess`
+  usava `wmic`, **assente su questo Windows** → il kill non avveniva mai e `resetSession()` moriva con
+  `EPERM` sul `rmSync` della cartella, lasciando il client bloccato per sempre.
+  Ora in `whatsapp.service.js`: `_browserPids()` trova i processi via `Get-CimInstance Win32_Process`
+  (execFileSync, no shell quoting), `_cleanupZombieBrowsers()` li termina **prima** di ogni
+  `initWhatsApp()` e rimuove `lockfile`/`SingletonLock` solo se nessun processo tiene il profilo;
+  `resetSession()` attende la chiusura, ritenta la cancellazione 5 volte e in fallback svuota il
+  profilo. Lo stato espone `lastError`, mostrato in `/admin/whatsapp` quando è `DISCONNECTED`.
 
 ### Sostituzione dopo svincolo (buco in rosa) — `SostituzioneSvincolato`
 - **Feature (2026-08-29)**: quando lo svincolo di un giocatore inattivo (uscito dalla Serie A,
@@ -363,9 +375,10 @@ Tramite script SSH2 in `scripts/`. DB su Render (PostgreSQL Frankfurt).
   ⚠️ `computeAssignments` (simulazione budget che decide i **vincitori**) va chiamato con
   `stipendioPct = 0` quando `sessione.differita` (`stipendioPctSim`), altrimenti scarta
   acquirenti che possono pagare il solo cartellino.
-- **Conferma** (`proposte-asta.controller.js` `confermaProposta`): con `differitaAl` e rosa piena
-  (≥ `maxTotale` 32) il `taglioContrattoId` è **obbligatorio**; stato → `ACCEPTED_DEFERRED`,
-  nessun movimento finanziario. `processExpiredProposte` gestisce il caso scaduto senza rosa.
+- **Conferma** (`proposte-asta.controller.js` `confermaProposta`): la dichiarazione si fa nella
+  **guida** `/fanta/proposte-asta/:id/prepara` (`showPrepara`) e viene validata sullo **stato finale**
+  della rosa (`services/proposta-mosse.service.js`); stato → `ACCEPTED_DEFERRED`, nessun movimento
+  finanziario. `processExpiredProposte` gestisce il caso scaduto senza rosa.
 - **Attivazione** (`acquisti-differiti.service.js` + job `acquisti-differiti`, `30 5 * * *`):
   applica il taglio (via `services/taglio.service.js` → **penale di lega inclusa**: 1 annualità di
   stipendio per ogni anno oltre il primo, `checkCapienza:false` perché il taglio è obbligatorio),
@@ -374,8 +387,8 @@ Tramite script SSH2 in `scripts/`. DB su Render (PostgreSQL Frankfurt).
   pagato all'aggiudicazione: con crediti a zero l'attivazione fallirebbe ogni giorno),
   crea contratto (`dataStipula = MM-YYYY` decorrenza) + riga
   rosa → `ACTIVATED`/`RELEASED`.
-- UI: `src/views/fanta/proposte-asta.ejs` (banner + select taglio con la penale di ciascun
-  candidato), `src/views/fanta/rosa-dettaglio.ejs` (blocco “🔒 Comprati a mercato chiuso” con la
+- UI: `src/views/fanta/proposte-asta.ejs` (card con bottone “🧭 Prepara l'acquisto” → guida),
+  `src/views/fanta/rosa-dettaglio.ejs` (blocco “🔒 Comprati a mercato chiuso” con la
   penale del taglio dichiarato + badge `✂ taglio 01/01`), dato `acquistiDifferiti`
   calcolato in `showRosaDettaglio` (`fanta.controller.js`).
 - **Visibilità agli altri presidenti**: sezione *“🔒 Giocatori In Rosa a <data>”* dopo gli U21 sia in
@@ -386,6 +399,59 @@ Tramite script SSH2 in `scripts/`. DB su Render (PostgreSQL Frankfurt).
 - Il PREZZO è già stato pagato al momento dell'aggiudicazione.
 - La penale del taglio è quella di lega (vedi sezione "Taglio di un contratto") e viene
   addebitata all'attivazione con causale `PENALE_TAGLIO`.
+
+### Svincoli di giocatori inattivi alla decorrenza di un acquisto a mercato chiuso (feature 2026-11-29)
+- **Problema**: a rosa piena (25/5/2) un acquisto differito entrava solo **tagliando** un giocatore
+  attivo (penale di lega), mentre in rosa possono esserci giocatori **inattivi** (fuori Serie A) il cui
+  svincolo è previsto **con rimborso**.
+- **Mosse dichiarate** nella tabella `proposta_mosse_rosa` (modello `PropostaMossaRosa`, migration
+  `20261129120000_proposta_mosse_rosa`), una riga per mossa e per proposta:
+  - `tipo='SVINCOLO'` + `contrattoId` → svincolo di un giocatore **inattivo** (`giocatori.active=false`),
+    eseguito alla decorrenza con `src/services/svincolo-inattivo.service.js` (causale `SVINCOLO_RIMBORSO`);
+  - `tipo='SPOSTAMENTO'` + `giocatoreId`/`aCategoria` → spostamento interno:
+    **`aCategoria='U21'`** (da InRosa/FuoriRosa, età ≤ 21) oppure **`aCategoria='FuoriRosa'`**
+    (solo da InRosa) per liberare un posto *In Rosa* e far entrare lì l'acquisto
+    (es. Osmajic è A e In Rosa ha 6/6 attaccanti: serve un A che scenda in Fuori Rosa).
+- **RIMBORSO SVINCOLO** = ultimo `giocatori.valore` (fallback ultima `quotazioni`) **+ quota stipendio**
+  (`calcolaRimborsoStipendio`: 100% in sessione estiva, 50% in invernale). Nessuna penale. Solo i
+  contratti `Acquisto` rimborsano. Come lo svincolo admin **non** tocca `valoreRose`/`giocatoriTesserati`.
+- **Validazione** (`src/services/proposta-mosse.service.js` → `validaMosse`): proiezione sullo stato
+  finale con `src/services/rosa-slots.service.js` (`applicaOperazioni` + `validaStatoFinale`). Blocca
+  le combinazioni che alla decorrenza farebbero finire l'acquisto in `RELEASED` (InRosa 26/25, P 4/3,
+  FuoriRosa 6/5…).
+- **Attivazione** (`src/services/acquisti-differiti.service.js` `_attiva`, stessa transazione):
+  `0) svincoli → 0b) spostamenti → 1) taglio → 2) stipendio → 3) contratto → 4) inserimento in rosa`.
+  Gli svincoli sono **saltati** se il giocatore nel frattempo è tornato in Serie A
+  (`eseguiSvincoloInattivoCore` lancia e la mossa viene annotata come `SALTATO`).
+- **UI**: `/fanta/proposte-asta` → card “🔒 Acquisto a mercato chiuso” con bottone **🧭 Prepara l'acquisto**
+  → `views/fanta/proposte-asta-prepara.ejs` (`showPrepara`), guida in 7 passi: acquisto, slot attuali,
+  svincoli con rimborso, spostamenti in U21, taglio con penale, durata/categoria, **proiezione live**
+  della rosa (JS su `datiProiezione`). Il form invia a `confermaProposta`: `svincoliContrattoIds[]`,
+  `spostamentiU21Ids[]`, `spostamentiFuoriRosaIds[]` (`spostamentiGiocatoreIds[]` resta accettato come
+  alias U21), `taglioContrattoId`. Le proposte `ACCEPTED_DEFERRED` restano **modificabili** fino alla decorrenza.
+- **Slot**: lo svincolo libera solo la categoria del giocatore svincolato — per far entrare un acquisto
+  in una categoria piena serve anche lo spostamento in U21 (o un taglio). Lo slot U21 è uno solo:
+  con 25/5/2 non possono entrare due acquisti senza liberare un altro slot.
+- **Test a secco**: `scripts/test-acquisti-differiti-dryrun.js` (usa `_attiva(..., { tx, skipSideEffects })`
+  e fa sempre ROLLBACK; verifica che il DB resti identico prima/dopo).
+- **Bug latente corretto**: l'addebito stipendio in `_attiva` chiamava `modificaCreditiTeam` senza
+  `adminId` → `adminId obbligatorio` (l'attivazione sarebbe fallita al primo stipendio > 0).
+- **Storico Aste** (`fanta.controller.js` `showStoricoAste`): un acquisto a mercato chiuso risultava
+  “⛔ Non assegnato” perché il filtro delle proposte vincenti considerava solo
+  `ACCEPTED`/`EXPIRED_AUTO`/`PENDING`. Ora include `ACCEPTED_DEFERRED` e `ACTIVATED`, con badge
+  “🔒 in arrivo” e riga “Assegnato a mercato chiuso — entra in rosa il <data>”. Inoltre le aste sono
+  costruite dall'**unione** delle date con offerte rivelate **e** con proposte: un'asta con 0 offerte
+  reali (vincitore al valore base, es. Sportiello 26/11/2026) prima non compariva nello storico.
+- **Schermata raggiungibile dal presidente**: il banner della dashboard (`views/dashboard.ejs`) mostrava
+  le proposte asta solo con `status: 'PENDING'` (e `/fanta/proposte-asta` non è in sidebar) → un acquisto
+  `ACCEPTED_DEFERRED` non era raggiungibile. Ora `showDashboard` carica `PENDING` + `ACCEPTED_DEFERRED`
+  e mostra il banner “🔒 N acquisti a mercato chiuso da preparare” con link “Prepara la rosa”; in
+  `proposte-asta.ejs` c'è un alert in cima con il link diretto alla guida per ogni proposta differita
+  senza mosse/taglio dichiarati.
+- **Reset 2026-11-29**: sulla proposta #166 (Sportiello) è stato azzerato il `taglioContrattoId` = 251
+  (scelta fatta dal presidente *prima* che esistesse la guida, che avrebbe tagliato Nunziante senza
+  rimborso). Le proposte restano `ACCEPTED_DEFERRED` con decorrenza 01/01/2027, in attesa che il
+  presidente scelga le mosse dalla guida (log `reset-dichiarazione-acquisto-differito`).
 
 ### Asta con ZERO offerte → restava bloccata (fix 2026-09-24, branch `task/nominationIssue`)
 - `showMieNominations` (`nomination.controller.js`) prendeva `revealAuctionDate` **dall'ultima riga di
@@ -437,3 +503,67 @@ Tramite script SSH2 in `scripts/`. DB su Render (PostgreSQL Frankfurt).
   (fonte unica): non duplicarle nei controller.
 - Migration `prisma/migrations/20261028150000_scambio_p2p` (storia migrations locale rotta: applicare con
   `prisma db execute --file`, `prisma migrate resolve --applied`, poi `prisma generate`).
+
+### Sessione WhatsApp scaduta — email di alert agli admin (feature 2026-10-29)
+- Servizio **`src/services/whatsapp-sessione-alert.service.js`**:
+  - `registraNonInviato({ canale, tipo|destinatario, message, motivo, inCoda })` → registra la comunicazione
+    non inviata (persistita in `parametri` chiave **`whatsapp_non_inviati`**, JSON, max 100 voci da 500 char).
+  - `programmaAlert(motivo, stato)` → programma l'email agli admin (`role=ADMIN`, `isActive=true`).
+  - `sessioneRipristinata()` → annulla il timer, chiude l'episodio e azzera la lista (chiamata sul `ready`).
+  - `getNonInviati()` → elenco per la pagina `/admin/whatsapp` (card "🚨 Comunicazioni non inviate").
+- **Trigger**: eventi client `qr`, `auth_failure`, `disconnected`, errore di `initialize()` → il client non è
+  autorizzato. L'email parte dopo **2 minuti** (`WA_SESSION_ALERT_DELAY_MS` per override): un disconnessione
+  passeggera rientra da sola (READY) e la notifica viene annullata.
+- **Cosa elenca**: messaggi di gruppo accodati (`_queue`, `whatsapp_queue`, inviati alla riconnessione) +
+  messaggi **diretti** a utente, che *non* vengono accodati e quindi sono **persi** (`sendToUser` con client
+  non READY, oppure `sendToGroup`/`sendToUser` falliti quando `!isReady()`).
+- **Anti-spam**: una sola email per episodio (`_inviataPerEpisodio` in memoria) + guard persistito
+  `whatsapp_sessione_alert_at` (max 1 email ogni 6h, azzerato quando il client torna READY). `reinitWhatsApp({manual:true})`
+  e `resetSession()` silenziano l'alert per 5 minuti (l'admin è già sulla pagina del QR); il watchdog usa
+  `reinitWhatsApp()` senza `manual`, quindi notifica.
+- Se il client torna READY con comunicazioni registrate e email non ancora inviata, l'email parte comunque
+  (`sessioneRipristinata`), così i messaggi persi non passano inosservati.
+
+### Finestra "Modifica Rosa" — automatica dopo la giornata X (default 10ª)
+- `src/services/modifica-rosa-window.service.js`: la finestra in modalità **auto** si apre dal giorno dopo
+  l'ultima partita della giornata `rosa_mod_giornata` (default 10) e dura `rosa_mod_giorni` giorni
+  (default 7). Il calendario è letto da `botteghino_calendario` (`competizione='Campionato'`, stagione
+  corrente). Override manuale con `rosa_mod_inizio`/`rosa_mod_fine`. Lock per presidente
+  `rosa_mod_salvata_<fantaTeamId>` = `signature` della finestra (una modifica per finestra; si sblocca
+  da sola alla finestra successiva).
+- ⚠️ `_modalita()`: se il parametro `rosa_mod_auto` **non esiste** ma le date manuali sono valorizzate,
+  vince la modalità **manuale**. Caso reale (04/11/2026): la 10ª giornata era stata giocata l'01/11 ma la
+  finestra risultava `scaduta` perché `rosa_mod_auto` non era mai stato creato e restavano in DB le date
+  16–20/08/2026. Fix: salvare la card "Periodo Modifica Rose" in `/admin/parametri` (crea `rosa_mod_auto=1`,
+  `rosa_mod_giornata`, `rosa_mod_giorni` e resetta i lock) — impostare solo le date manuali NON abilita l'auto.
+- Annuncio (WhatsApp gruppo `acquisto_p2p` + banner/email tipo `modifica_rosa`) dal job `rosa-mod-alert`
+  (ogni giorno alle 09:00 Europe/Rome) o dal catch-up all'avvio; idempotente via `rosa_mod_alert_sent`
+  = signature della finestra.
+
+### Limite Fuori Rosa e recupero Fuori Rosa → U21 (2026-11-04)
+- `creaMovimento` MERCATO_RT (`src/controllers/movimentoRosa.controller.js`) scambia 1:1 un
+  FuoriRosa/U21 con un InRosa **dello stesso ruolo**: chi entra va in InRosa, chi esce va in
+  FuoriRosa. Se il FuoriRosa è **pieno** e chi entra veniva dallo **U21**, l'uscente va nello slot
+  U21 liberato (solo se età ≤ 21), altrimenti lo scambio è **rifiutato**. Prima l'uscente finiva
+  sempre in FuoriRosa → si poteva arrivare a 6/5.
+- Recupero di uno sforamento: tile in `/fanta/rose/:id` (`views/fanta/rosa-dettaglio.ejs`, solo
+  proprietario) quando `countFuoriRosa > maxFR` → `POST /fanta/rose/sposta-categoria`
+  (`spostaCategoriaRosa` in `fanta.controller.js`). Il passaggio FuoriRosa→U21 è ammesso **solo**
+  se il FuoriRosa è oltre il limite (altrimenti sarebbe un aggiramento), richiede età ≤ 21 e uno
+  slot U21 libero; viene loggato in `log_azioni` (`entita='rosa_giocatore'`).
+- `showRosaDettaglio` propaga `req.query.error` (prima `error: null` → gli errori di
+  `spostaCategoriaRosa` sparivano).
+- Caso reale: La Banda del Gobbo (team 2) a 6/5 dopo lo scambio Lulli (942, 19) → InRosa /
+  Beukema (138, 27) → FuoriRosa; risolto spostando Lontani (1173, 18) in U21 → 25/5/2.
+
+### Deploy/riavvio PROD — attenzione a path e `restart-prod.js`
+- Il codice in produzione è `C:\Users\fantauser\fantaprod` (share SMB `fantaprod` → quello che qui è
+  `Z:` / `\\fantaserver\fantaprod`). `scripts/restart-prod.js` ha il default **sbagliato**
+  (`C:\user\fantauser\fantaprod`) e usa `wmic`, che su questo Windows non esiste: non trova il PID,
+  crede che il server sia spento e ne avvia un secondo (muore per EADDRINUSE).
+- Riavvio corretto via SSH (la shell remota è **PowerShell**, non cmd):
+  1. `netstat -ano | findstr :3000` → PID del server (il `node src/server.js`);
+  2. `Stop-Process -Id <pid> -Force` (+ eventuale PID di `npm start`);
+  3. avvio detached con WMI (un `Start-Process`/figlio della sessione SSH muore alla disconnessione):
+     `([wmiclass]'Win32_Process').Create('cmd.exe /c cd /d C:\Users\fantauser\fantaprod && node src\server.js >> logs\server.log 2>&1')`
+  4. verifica: `netstat -ano | findstr :3000` + `curl http://fantaserver:3000/` → 302.

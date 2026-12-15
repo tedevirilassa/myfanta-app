@@ -233,6 +233,46 @@
       <div class="rosa-stat-card warn">Valore Totale<strong><%= totValore.toFixed(2) %> M</strong></div>
     </div>
 
+    <%# Fuori Rosa oltre il limite: unico caso in cui è ammesso il passaggio Fuori Rosa → U21 %>
+    <% if (isOwner && countFuoriRosa > maxFR) { %>
+      <%
+        const candidatiU21 = giocatori.filter(g => g.categoria === 'FuoriRosa' && g.eta != null && g.eta <= 21);
+        const u21Liberi = maxU21 - countU21;
+      %>
+      <div style="background:#fffbeb;border:2px solid #fcd34d;border-left:6px solid #f59e0b;border-radius:12px;padding:16px 18px;margin-bottom:16px;">
+        <div style="font-weight:800;font-size:.95rem;color:#92400e;margin-bottom:6px;">
+          ⚠️ Fuori Rosa oltre il limite: <%= countFuoriRosa %> / <%= maxFR %>
+        </div>
+        <% if (u21Liberi <= 0) { %>
+          <div style="font-size:.9rem;color:#7c2d12;">
+            Slot U21 già pieni (<%= countU21 %> / <%= maxU21 %>): non puoi spostare nessuno in U21. Contatta il commissioner.
+          </div>
+        <% } else if (candidatiU21.length === 0) { %>
+          <div style="font-size:.9rem;color:#7c2d12;">
+            Nessun giocatore in Fuori Rosa ha i requisiti per lo slot U21 (età massima 21 anni). Contatta il commissioner.
+          </div>
+        <% } else { %>
+          <div style="font-size:.9rem;color:#7c2d12;margin-bottom:10px;">
+            Sposta in <strong>U21</strong> un giocatore con <strong>età ≤ 21 anni</strong>
+            (slot U21 liberi: <strong><%= u21Liberi %></strong>) per rientrare nel limite.
+          </div>
+          <form method="POST" action="/fanta/rose/sposta-categoria" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+            <input type="hidden" name="nuovaCategoria" value="U21">
+            <select name="giocatoreId" required
+                    style="padding:8px 10px;border:1px solid #d1d5db;border-radius:8px;font-family:inherit;font-size:.88rem;background:#fff;">
+              <% candidatiU21.forEach(function(g) { %>
+                <option value="<%= g.id %>"><%= g.nome %> · <%= g.ruolo %> · <%= g.eta %> anni</option>
+              <% }) %>
+            </select>
+            <button type="submit"
+                    style="padding:9px 16px;border:none;border-radius:8px;background:#f59e0b;color:#fff;font-weight:700;font-size:.85rem;cursor:pointer;font-family:inherit;">
+              Sposta in U21
+            </button>
+          </form>
+        <% } %>
+      </div>
+    <% } %>
+
     <% if (giocatori.length === 0) { %>
       <p style="color:var(--gray-400); font-style:italic;">Nessun giocatore con contratto valido.</p>
     <% } else { %>

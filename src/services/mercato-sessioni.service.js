@@ -78,6 +78,16 @@ function meseAnno(data) {
   return `${String(d.getUTCMonth() + 1).padStart(2, '0')}-${d.getUTCFullYear()}`;
 }
 
+/**
+ * "MM-YYYY" della data nel fuso Europe/Rome.
+ * Serve per le decorrenze: `differitaAl` è mezzanotte italiana del 01/01, che in
+ * UTC è il 31/12 alle 23:00 — `meseAnno()` la leggerebbe come dicembre.
+ */
+function meseAnnoRome(data) {
+  const chiave = chiaveRome(data); // YYYY-MM-DD
+  return `${chiave.slice(5, 7)}-${chiave.slice(0, 4)}`;
+}
+
 /** true se la decorrenza cade nella sessione estiva (per la % stipendio). */
 function isDecorrenzaEstiva(params, data) {
   const mese = Number(chiaveRome(data).split('-')[1]);
@@ -85,4 +95,4 @@ function isDecorrenzaEstiva(params, data) {
   return mese === est.m;
 }
 
-module.exports = { chiaveRome, finestreStandard, decorrenzaAcquisto, meseAnno, isDecorrenzaEstiva, MS_GIORNO };
+module.exports = { chiaveRome, finestreStandard, decorrenzaAcquisto, meseAnno, meseAnnoRome, isDecorrenzaEstiva, MS_GIORNO };

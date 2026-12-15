@@ -6,6 +6,9 @@ const parametriService = require('../services/parametri.service');
 const { logAction, sfRollbackSQL } = require('../services/log.service');
 const { calcolaPenaleTaglio } = require('../utils/contractUtils');
 const mercatoSessioni  = require('../services/mercato-sessioni.service');
+const rosaSlots        = require('../services/rosa-slots.service');
+const mosseSvc         = require('../services/proposta-mosse.service');
+const svincoloSvc      = require('../services/svincolo-inattivo.service');
 
 function _stagione() {
   const d = new Date();
@@ -164,7 +167,10 @@ async function showProposte(req, res) {
 
     const proposte = await prisma.propostaContrattoAsta.findMany({
       where:   { userId },
-      include: { giocatore: { select: { id: true, nome: true, ruolo: true, squadra: true, valore: true } } },
+      include: {
+        giocatore: { select: { id: true, nome: true, ruolo: true, squadra: true, valore: true } },
+        mosse:     { include: { giocatore: { select: { nome: true } } } },
+      },
       orderBy: [{ status: 'asc' }, { scadenzaAt: 'asc' }],
     });
 
@@ -189,19 +195,8 @@ async function showProposte(req, res) {
         maxU21:       maxU21Info,
       };
 
-      // Contratti tagliabili: servono per dichiarare il taglio all'attivazione di
-      // un acquisto a mercato chiuso quando la rosa è piena. `calcolaPenaleTaglio`
-      // espone la penale di lega (1 stipendio per ogni anno oltre il primo) così il
-      // presidente vede subito quanto gli costerà il taglio.
-      const contrattiTagliabili = await prisma.contratto.findMany({
-        where:   { fantaTeamId: ftId, valido: true, tipo: 'Acquisto' },
-        select:  {
-          id: true, dataFine: true, durataContratto: true, importoOperazione: true,
-          giocatore: { select: { nome: true, ruolo: true } },
-        },
-        orderBy: { giocatore: { nome: 'asc' } },
-      });
-      rosaInfo.contratti = contrattiTagliabili.map(c => ({ ...c, ...calcolaPenaleTaglio(c) }));
+      // Nota: le mosse dichiarabili (svincoli di inattivi, spostamenti in U21,
+      // tagli con penale) sono calcolate nella guida dedicata `showPrepara`.
 
       const ROLE_MAX = { P: 3, D: 8, C: 8, A: 6 };
       const rosaInRosa = await prisma.rosaGiocatore.findMany({
@@ -230,6 +225,153 @@ async function showProposte(req, res) {
   } catch (err) {
     console.error('showProposte error:', err.message);
     res.redirect('/fanta/nominations?error=' + encodeURIComponent('Errore caricamento proposte: ' + err.message));
+  }
+}
+
+// ── Contesto rosa del team: righe rosa + contratti validi ────────────────────
+// Usato dalla guida "prepara acquisto a mercato chiuso" e dalla validazione
+// delle mosse dichiarate alla conferma.
+async function _caricaContestoRosa(fantaTeamId) {
+  const [rosaRighe, contrattiValidi] = await Promise.all([
+    prisma.rosaGiocatore.findMany({
+      where:   { fantaTeamId },
+      include: { giocatore: { select: { nome: true, ruolo: true, eta: true, active: true } } },
+    }),
+    prisma.contratto.findMany({
+      where:  { fantaTeamId, valido: true },
+      select: {
+        id: true, giocatoreId: true, tipo: true, valido: true,
+        dataFine: true, durataContratto: true, importoOperazione: true,
+        giocatore: { select: { nome: true, active: true, valore: true } },
+      },
+    }),
+  ]);
+  const righe = rosaRighe.map((r) => ({
+    giocatoreId: r.giocatoreId,
+    categoria:   r.categoria,
+    nome:        r.giocatore?.nome,
+    ruolo:       r.giocatore?.ruolo,
+    eta:         r.giocatore?.eta,
+  }));
+  return { rosaRighe, righe, contrattiValidi };
+}
+
+// ── GET /fanta/proposte-asta/:id/prepara ──────────────────────────────────────
+// Guida per l'acquisto a MERCATO CHIUSO: mostra gli slot, i giocatori inattivi
+// svincolabili (con rimborso), chi può essere spostato in U21 e chi tagliato,
+// più la proiezione della rosa alla decorrenza. Il submit va alla conferma.
+async function showPrepara(req, res) {
+  const id = parseInt(req.params.id, 10);
+  if (isNaN(id)) return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent('ID non valido.'));
+
+  try {
+    const params = await parametriService.getAll();
+    const proposta = await prisma.propostaContrattoAsta.findUnique({
+      where:   { id },
+      include: { giocatore: true, mosse: true },
+    });
+
+    if (!proposta)                       return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent('Proposta non trovata.'));
+    if (proposta.userId !== req.user.id) return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent('Non autorizzato.'));
+    const modificabile = proposta.status === 'PENDING' || (proposta.status === 'ACCEPTED_DEFERRED' && proposta.differitaAl);
+    if (!modificabile)                   return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent('Proposta non più modificabile.'));
+    if (!proposta.differitaAl)           return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent('La guida vale solo per gli acquisti a mercato chiuso.'));
+
+    const fantaTeamId = proposta.fantaTeamId;
+    const decMM       = mercatoSessioni.meseAnno(proposta.differitaAl);
+    const decMMRome   = mercatoSessioni.meseAnnoRome(proposta.differitaAl);
+    const decLabel    = new Intl.DateTimeFormat('it-IT', {
+      timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', year: 'numeric',
+    }).format(proposta.differitaAl);
+
+    const { righe, contrattiValidi } = await _caricaContestoRosa(fantaTeamId);
+    const caps  = rosaSlots.getCaps(params);
+    const stato = rosaSlots.contaRosa(rosaSlots.indexRosa(righe));
+
+    // Giocatori INATTIVI svincolabili (rimborso = valore + quota stipendio)
+    const svincolabili = [];
+    for (const c of contrattiValidi) {
+      if (c.giocatore?.active !== false) continue;
+      if (c.giocatoreId === proposta.giocatoreId) continue;
+      const r    = await svincoloSvc.calcolaRimborsoSvincolo(prisma, c, decMMRome);
+      const riga = righe.find((x) => x.giocatoreId === c.giocatoreId);
+      svincolabili.push({
+        contrattoId:       c.id,
+        giocatoreId:       c.giocatoreId,
+        nome:              c.giocatore.nome,
+        tipo:              c.tipo,
+        ruolo:             riga?.ruolo || '—',
+        eta:               riga?.eta ?? null,
+        categoria:         riga?.categoria || null,
+        valore:            r.valore,
+        stipendio:         r.stipendio,
+        rimborsoStipendio: r.rimborsoStipendio,
+        rimborsoTotale:    r.totale,
+      });
+    }
+
+    // Spostabili in U21 (età ≤ 21, non già U21)
+    const spostabili = righe
+      .filter((r) => r.categoria !== 'U21' && r.eta != null && Number(r.eta) <= 21 && r.giocatoreId !== proposta.giocatoreId)
+      .map((r) => ({ giocatoreId: r.giocatoreId, nome: r.nome, ruolo: r.ruolo, categoria: r.categoria, eta: r.eta }));
+
+    // Spostabili da IN ROSA a FUORI ROSA: liberano un posto In Rosa per far
+    // entrare l'acquisto in Rosa (senza perdere il giocatore). Prima i giocatori
+    // dello stesso ruolo del nuovo acquisto, che sono quelli che liberano il tetto di ruolo.
+    const spostabiliFuoriRosa = righe
+      .filter((r) => r.categoria === 'InRosa' && r.giocatoreId !== proposta.giocatoreId)
+      .map((r) => ({ giocatoreId: r.giocatoreId, nome: r.nome, ruolo: r.ruolo, eta: r.eta, stessoRuolo: r.ruolo === proposta.giocatore.ruolo }))
+      .sort((a, b) => Number(b.stessoRuolo) - Number(a.stessoRuolo) || String(a.nome).localeCompare(String(b.nome)));
+
+    // Tagliabili con penale (solo attivi: gli inattivi vanno svincolati)
+    const tagliabili = contrattiValidi
+      .filter((c) => c.tipo === 'Acquisto' && c.giocatore?.active !== false && c.giocatoreId !== proposta.giocatoreId)
+      .map((c) => {
+        const pen  = calcolaPenaleTaglio(c);
+        const riga = righe.find((x) => x.giocatoreId === c.giocatoreId);
+        return {
+          id: c.id, giocatoreId: c.giocatoreId, nome: c.giocatore.nome, ruolo: riga?.ruolo || '—',
+          categoria: riga?.categoria || null,
+          anniRim: pen.anniRim, stipendio: pen.stipendio, penale: pen.penale,
+        };
+      })
+      .sort((a, b) => a.penale - b.penale || a.nome.localeCompare(b.nome));
+
+    const durataMin = parseInt(params.contratto_durata_min || '1', 10);
+    const durataMax = parseInt(params.contratto_durata_max || '3', 10);
+
+    // Dati per la proiezione live (solo id/ruolo/eta/categoria: nessun testo libero)
+    const datiProiezione = {
+      caps,
+      tettiRuolo: rosaSlots.ROLE_MAX,
+      labelRuolo: rosaSlots.ROLE_LABEL,
+      rosa: righe.map((r) => ({ id: r.giocatoreId, ruolo: r.ruolo, eta: r.eta, categoria: r.categoria })),
+      nuovo: { id: proposta.giocatoreId, ruolo: proposta.giocatore.ruolo, eta: proposta.giocatore.eta },
+      categoria: proposta.categoria,
+      svincoli: svincolabili.map((s) => ({ contrattoId: s.contrattoId, rimborso: s.rimborsoTotale })),
+    };
+
+    res.render('fanta/proposte-asta-prepara', {
+      currentUser:   req.user,
+      proposta,
+      decLabel,
+      decMM,
+      caps,
+      stato,
+      righe,
+      svincolabili,
+      spostabili,
+      spostabiliFuoriRosa,
+      tagliabili,
+      durataMin,
+      durataMax,
+      datiProiezione: JSON.stringify(datiProiezione).replace(/</g, '\\u003c'),
+      error:   req.query.error   ? decodeURIComponent(req.query.error)   : null,
+      message: req.query.message ? decodeURIComponent(req.query.message) : null,
+    });
+  } catch (err) {
+    console.error('showPrepara error:', err.message);
+    res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent('Errore caricamento guida: ' + err.message));
   }
 }
 
@@ -317,7 +459,12 @@ async function confermaProposta(req, res) {
 
     if (!proposta)                       return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent('Proposta non trovata.'));
     if (proposta.userId !== req.user.id) return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent('Non autorizzato.'));
-    if (proposta.status !== 'PENDING')   return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent('Proposta non più modificabile.'));
+    // Le proposte differite già confermate restano modificabili fino alla
+    // decorrenza: il presidente può correggere svincoli/spostamenti/taglio.
+    const modificabileDifferito = !!proposta.differitaAl && proposta.status === 'ACCEPTED_DEFERRED';
+    if (proposta.status !== 'PENDING' && !modificabileDifferito) {
+      return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent('Proposta non più modificabile.'));
+    }
 
     // Parse durata e categoria dal form
     const durata    = parseInt(req.body.durataContratto, 10);
@@ -338,39 +485,63 @@ async function confermaProposta(req, res) {
     // ── ACQUISTO A MERCATO CHIUSO (differito, Art. 20) ───────────────────────
     // Niente contratto/rosa/stipendio adesso: diventano effettivi alla decorrenza
     // (job `acquisti-differiti`). Il PREZZO è già stato pagato all'aggiudicazione.
-    // Se la rosa è piena il presidente deve dichiarare chi taglierà alla data.
+    // Alla decorrenza, nella stessa transazione dell'ingresso, si eseguono le
+    // mosse dichiarate: svincoli di giocatori inattivi (con rimborso), spostamenti
+    // interni in U21 e, se serve, il taglio con penale di un giocatore attivo.
     if (proposta.differitaAl) {
-      const decLabel   = new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', year: 'numeric' }).format(proposta.differitaAl);
-      const totaleRosa = await prisma.contratto.count({ where: { fantaTeamId, valido: true } });
-      const taglioId   = req.body.taglioContrattoId ? parseInt(req.body.taglioContrattoId, 10) : null;
+      const decMM    = mercatoSessioni.meseAnno(proposta.differitaAl);
+      const decMMRome = mercatoSessioni.meseAnnoRome(proposta.differitaAl);
+      const decLabel = new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', year: 'numeric' }).format(proposta.differitaAl);
 
-      if (totaleRosa >= maxTotale && !taglioId) {
-        return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent(
-          `Rosa piena (${totaleRosa}/${maxTotale}): per un acquisto a mercato chiuso devi indicare chi taglierai il ${decLabel}.`
-        ));
+      const svincoliIds    = mosseSvc.idsFromBody(req.body.svincoliContrattoIds);
+      const spostamentiIds = [...new Set([
+        ...mosseSvc.idsFromBody(req.body.spostamentiU21Ids),
+        ...mosseSvc.idsFromBody(req.body.spostamentiGiocatoreIds), // compat: vecchio campo unico (U21)
+      ])];
+      const spostamentiFRIds = mosseSvc.idsFromBody(req.body.spostamentiFuoriRosaIds);
+      const taglioId       = req.body.taglioContrattoId ? parseInt(req.body.taglioContrattoId, 10) : null;
+
+      const { righe, contrattiValidi } = await _caricaContestoRosa(fantaTeamId);
+
+      // Valida le mosse SULLO STATO FINALE della rosa (svincolo + spostamento +
+      // ingresso): è lo stesso controllo della guida, così non si dichiarano
+      // combinazioni che alla decorrenza farebbero finire l'acquisto tra i rilasciati.
+      const check = mosseSvc.validaMosse({
+        params,
+        rosaRighe:               righe,
+        contratti:               contrattiValidi,
+        nuovo:                   { giocatoreId, ruolo: proposta.giocatore.ruolo, eta: proposta.giocatore.eta, categoria },
+        svincoliContrattoIds:    svincoliIds,
+        spostamentiGiocatoreIds: spostamentiIds,
+        spostamentiFuoriRosaIds: spostamentiFRIds,
+        taglioContrattoId:       taglioId,
+      });
+
+      if (check.errori.length) {
+        return res.redirect(`/fanta/proposte-asta/${id}/prepara?error=` + encodeURIComponent(check.errori.join(' ')));
       }
-      if (taglioId) {
-        const daTagliare = await prisma.contratto.findFirst({
-          where:  { id: taglioId, fantaTeamId, valido: true, tipo: 'Acquisto' },
-          select: { id: true },
+
+      // Rimborso stimato di ogni svincolo (snapshot nell'audit; il calcolo
+      // definitivo avviene alla decorrenza sul valore aggiornato).
+      const svincoli = [];
+      for (const s of check.svincoli) {
+        const r = await svincoloSvc.calcolaRimborsoSvincolo(prisma, s.contratto, decMMRome);
+        svincoli.push({ ...s, importo: r.totale });
+      }
+
+      await prisma.$transaction(async (tx) => {
+        await tx.propostaContrattoAsta.update({
+          where: { id },
+          data:  {
+            durataContratto:   durata,
+            categoria,
+            taglioContrattoId: taglioId || null,
+            status:            'ACCEPTED_DEFERRED',
+            dataStipula:       decMM,
+            updatedAt:         new Date(),
+          },
         });
-        if (!daTagliare) {
-          return res.redirect('/fanta/proposte-asta?error=' + encodeURIComponent(
-            'Il giocatore da tagliare non è valido: deve essere un acquisto della tua rosa attuale.'
-          ));
-        }
-      }
-
-      await prisma.propostaContrattoAsta.update({
-        where: { id },
-        data:  {
-          durataContratto:   durata,
-          categoria,
-          taglioContrattoId: taglioId || null,
-          status:            'ACCEPTED_DEFERRED',
-          dataStipula:       mercatoSessioni.meseAnno(proposta.differitaAl),
-          updatedAt:         new Date(),
-        },
+        await mosseSvc.salvaMosse(tx, id, { svincoli, spostamenti: check.spostamenti });
       });
 
       await logAction({
@@ -384,13 +555,23 @@ async function confermaProposta(req, res) {
           giocatoreNome: proposta.giocatore.nome,
           durataContratto: durata, categoria,
           taglioContrattoId: taglioId || null,
+          svincoli:     svincoli.map((s) => ({ contrattoId: s.contratto.id, giocatoreId: s.giocatoreId, nome: s.nome, rimborsoStimato: s.importo })),
+          spostamenti:  check.spostamenti.map((s) => ({ giocatoreId: s.giocatoreId, nome: s.nome, da: s.daCategoria, a: s.aCategoria })),
           differitaAl: proposta.differitaAl,
         },
       }).catch(() => {});
 
+      const rimborsoTot = svincoli.reduce((acc, s) => acc + Number(s.importo || 0), 0);
+      const svincoliTxt = svincoli.length
+        ? ` Svincolerai ${svincoli.map((s) => s.nome).join(', ')} (+${rimborsoTot.toFixed(2)} M di rimborso).`
+        : '';
+      const spostTxt = check.spostamenti.length
+        ? ` Sposterai ${check.spostamenti.map((s) => `${s.nome} in ${s.aCategoria === 'FuoriRosa' ? 'Fuori Rosa' : 'U21'}`).join(', ')}.`
+        : '';
+
       return res.redirect('/fanta/proposte-asta?message=' + encodeURIComponent(
         `${proposta.giocatore.nome} è tuo: acquisto a mercato chiuso, entra in rosa il ${decLabel} (${durata} ann${durata === 1 ? 'o' : 'i'}, ${categoria}). ` +
-        `Stipendio calcolato a quella data sul valore aggiornato.`
+        `Stipendio calcolato a quella data sul valore aggiornato.${svincoliTxt}${spostTxt}`
       ));
     }
 
@@ -556,4 +737,4 @@ async function confermaProposta(req, res) {
   }
 }
 
-module.exports = { showProposte, confermaProposta, processExpiredProposte };
+module.exports = { showProposte, showPrepara, confermaProposta, processExpiredProposte };

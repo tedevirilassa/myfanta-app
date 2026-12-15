@@ -1328,13 +1328,31 @@ async function showRinnoviCheck(req, res) {
 // Visibile a tutti i presidenti autenticati.
 async function showStoricoAste(req, res) {
   try {
-    // Tutte le aste con almeno un'offerta rivelata, ordinate dalla più recente
-    const auctionDates = await prisma.offertaAsta.findMany({
-      where:    { revealed: true },
-      select:   { auctionDate: true },
-      distinct: ['auctionDate'],
-      orderBy:  { auctionDate: 'desc' },
-    });
+    // Tutte le aste da mostrare: quelle con almeno un'offerta rivelata PIÙ quelle
+    // che hanno prodotto una proposta di contratto (asta con 0 offerte reali, dove
+    // il nominante vince al valore base: senza questo passaggio l'asta non compare).
+    const [offerteDates, proposteDates] = await Promise.all([
+      prisma.offertaAsta.findMany({
+        where:    { revealed: true },
+        select:   { auctionDate: true },
+        distinct: ['auctionDate'],
+        orderBy:  { auctionDate: 'desc' },
+      }),
+      prisma.propostaContrattoAsta.findMany({
+        select:   { auctionDate: true },
+        distinct: ['auctionDate'],
+        orderBy:  { auctionDate: 'desc' },
+      }),
+    ]);
+    const visti = new Set();
+    const auctionDates = [];
+    for (const { auctionDate } of [...offerteDates, ...proposteDates]) {
+      const k = auctionDate.getTime();
+      if (visti.has(k)) continue;
+      visti.add(k);
+      auctionDates.push({ auctionDate });
+    }
+    auctionDates.sort((a, b) => b.auctionDate - a.auctionDate);
 
     const aste = await Promise.all(auctionDates.map(async ({ auctionDate }) => {
       // Nomination per questa asta
@@ -1368,15 +1386,20 @@ async function showStoricoAste(req, res) {
         });
       }
 
-      // Proposte confermate, auto-scadute o in attesa = giocatore assegnato in questa asta
+      // Proposte confermate, auto-scadute o in attesa = giocatore assegnato in questa asta.
+      // ATTENZIONE: includere TUTTI gli stati "assegnato", compresi gli acquisti a
+      // mercato chiuso (ACCEPTED_DEFERRED) e quelli già attivati (ACTIVATED):
+      // altrimenti il vincitore risulta "Non assegnato" nello storico.
       const proposteVinte = await prisma.propostaContrattoAsta.findMany({
         where: {
           auctionDate,
-          status: { in: ['ACCEPTED', 'EXPIRED_AUTO', 'PENDING'] },
+          status: { in: ['ACCEPTED', 'EXPIRED_AUTO', 'PENDING', 'ACCEPTED_DEFERRED', 'ACTIVATED'] },
         },
         select: {
           giocatoreId: true,
           stipendio:   true,
+          status:      true,
+          differitaAl: true,
           fantaTeam:   { select: { nome: true } },
           user:        { select: { nickname: true, email: true } },
         },
@@ -1388,6 +1411,9 @@ async function showStoricoAste(req, res) {
           presidente: p.user?.nickname || p.user?.email?.split('@')[0] || '?',
           importo:    p.stipendio ? Number(p.stipendio) : null,
           pending:    p.status === 'PENDING',
+          deferred:   p.status === 'ACCEPTED_DEFERRED',
+          activated:  p.status === 'ACTIVATED',
+          decorrenza: p.differitaAl || null,
         };
       }
 
@@ -2477,6 +2503,13 @@ async function spostaCategoriaRosa(req, res) {
     if (u21Count >= maxU21) {
       return res.redirect(redirectBase + '?error=' + encodeURIComponent(`Slot U21 già pieni (${u21Count}/${maxU21}).`));
     }
+    // Fuori Rosa → U21 è ammesso solo come recupero di uno sforamento del limite
+    // Fuori Rosa (es. dopo uno scambio): altrimenti sarebbe un modo per aggirarlo.
+    if (rosaEntry.categoria === 'FuoriRosa' && fuoriRosaCount <= maxFuoriRosa) {
+      return res.redirect(redirectBase + '?error=' + encodeURIComponent(
+        `Il passaggio Fuori Rosa → U21 serve solo a rientrare dal limite: sei a ${fuoriRosaCount}/${maxFuoriRosa}.`
+      ));
+    }
   } else if (nuovaCategoria === 'FuoriRosa') {
     if (fuoriRosaCount >= maxFuoriRosa) {
       return res.redirect(redirectBase + '?error=' + encodeURIComponent(`Slot Fuori Rosa pieni (${fuoriRosaCount}/${maxFuoriRosa}).`));
@@ -2498,6 +2531,18 @@ async function spostaCategoriaRosa(req, res) {
   await prisma.rosaGiocatore.updateMany({
     where: { giocatoreId, fantaTeamId: myTeam.id },
     data:  { categoria: nuovaCategoria },
+  });
+
+  const { logAction } = require('../services/log.service');
+  await logAction({
+    azione:    'UPDATE',
+    entita:    'rosa_giocatore',
+    entitaId:  rosaEntry.id,
+    dettaglio: {
+      tipo: 'spostamento_categoria', giocatoreId, giocatore: nome,
+      da: rosaEntry.categoria, a: nuovaCategoria, fantaTeamId: myTeam.id,
+    },
+    adminId: req.user.id,
   });
 
   return res.redirect(redirectBase + '?message=' + encodeURIComponent(`${nome} spostato in ${nuovaCategoria}.`));
@@ -2769,7 +2814,7 @@ async function showRosaDettaglio(req, res) {
       sostituzioni: sostituzioniData,
       acquistiDifferiti,
       currentUser: req.user,
-      error: null,
+      error:   req.query.error   ? decodeURIComponent(req.query.error)   : null,
       message: req.query.message ? decodeURIComponent(req.query.message) : null,
     });
   } catch (err) {
@@ -2804,7 +2849,7 @@ async function showDashboard(req, res) {
     const annoInizio = now.getMonth() + 1 >= meseInizio ? now.getFullYear() : now.getFullYear() - 1;
     const stagione = `${annoInizio}-${annoInizio + 1}`;
 
-    const [contratti, sf, rosaAssegnazioni, proposteAstaPending, trasferimentiDifferiti] = await Promise.all([
+    const [contratti, sf, rosaAssegnazioni, proposteAstaAperte, trasferimentiDifferiti] = await Promise.all([
       prisma.contratto.findMany({
         where:   { fantaTeamId: user.fantaTeam.id, valido: true },
         include: {
@@ -2827,8 +2872,13 @@ async function showDashboard(req, res) {
         select: { giocatoreId: true, categoria: true },
       }),
       prisma.propostaContrattoAsta.findMany({
-        where:   { fantaTeamId: user.fantaTeam.id, status: 'PENDING' },
-        include: { giocatore: { select: { nome: true, ruolo: true } } },
+        // PENDING = da confermare; ACCEPTED_DEFERRED = acquisto a mercato chiuso già
+        // assegnato: il presidente deve ancora scegliere come fare posto in rosa.
+        where:   { fantaTeamId: user.fantaTeam.id, status: { in: ['PENDING', 'ACCEPTED_DEFERRED'] } },
+        include: {
+          giocatore: { select: { nome: true, ruolo: true } },
+          mosse:     { select: { id: true } },
+        },
         orderBy: { createdAt: 'asc' },
       }),
       prisma.trattativaMercato.count({
@@ -2841,6 +2891,9 @@ async function showDashboard(req, res) {
         },
       }).then(n => { console.log(`[dashboard] trasferimentiDifferiti count=${n} teamId=${user.fantaTeam.id}`); return n; }),
     ]);
+
+    const proposteAstaPending   = proposteAstaAperte.filter(p => p.status === 'PENDING');
+    const proposteAstaDifferite = proposteAstaAperte.filter(p => p.status === 'ACCEPTED_DEFERRED');
 
     // mappa giocatoreId → categoria (default InRosa)
     const categoriaMap = {};
@@ -2895,6 +2948,7 @@ async function showDashboard(req, res) {
       fantaTeam:   user.fantaTeam,
       stagione,
       proposteAstaPending,
+      proposteAstaDifferite,
       rosaModPeriodoAttivo,
       rosaModBloccata,
       rosaModFinestra: finestra,
@@ -2913,7 +2967,7 @@ async function showDashboard(req, res) {
   } catch (err) {
     console.error("showDashboard error:", err.message);
     res.render("dashboard", {
-      currentUser: user, fantaTeam: user.fantaTeam || null, stagione: null, stats: null, proposteAstaPending: [],
+      currentUser: user, fantaTeam: user.fantaTeam || null, stagione: null, stats: null, proposteAstaPending: [], proposteAstaDifferite: [],
       rosaModPeriodoAttivo: false,
       rosaModBloccata:      false,
       rosaModFinestra:      null,

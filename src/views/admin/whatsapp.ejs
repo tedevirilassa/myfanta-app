@@ -130,6 +130,11 @@
       <p style="margin-top: 12px; color: #991b1b;">
         Client disconnesso. Usa i pulsanti qui sotto per ricollegarti.
       </p>
+      <% if (lastError) { %>
+      <p style="margin-top: 6px; font-size: .8rem; color: #6b7280; font-family: monospace; word-break: break-word;">
+        <%= lastError %>
+      </p>
+      <% } %>
       <% } %>
 
 
@@ -197,6 +202,47 @@
             </td>
             <td style="padding:7px 12px;max-width:340px;word-break:break-word;color:#374151;">
               <%= m.message.length > 100 ? m.message.substring(0, 100) + '…' : m.message %>
+            </td>
+          </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+    <% } %>
+
+    <!-- Comunicazioni non inviate per sessione assente -->
+    <% const _nonInviati = typeof nonInviati !== 'undefined' ? nonInviati : []; %>
+    <% if (_nonInviati.length > 0) { %>
+    <div class="wa-card" style="border-left: 4px solid #b91c1c;">
+      <h3 style="margin: 0 0 12px; color: #b91c1c;">🚨 Comunicazioni non inviate (<%= _nonInviati.length %>)</h3>
+      <p style="font-size:.82rem;color:#6b7280;margin-bottom:12px;">
+        Comunicazioni registrate mentre il client WhatsApp non era autorizzato. Quelle
+        <strong>in coda</strong> partono alla riconnessione; quelle <strong>non inviate</strong> sono perse
+        (gli admin ricevono un'email di riepilogo quando la sessione scade).
+      </p>
+      <table style="width:100%;border-collapse:collapse;font-size:.85rem;">
+        <thead><tr style="background:#fee2e2;">
+          <th style="padding:7px 12px;text-align:left;color:#991b1b;">Quando</th>
+          <th style="padding:7px 12px;text-align:left;color:#991b1b;">Destinazione</th>
+          <th style="padding:7px 12px;text-align:left;color:#991b1b;">Messaggio</th>
+          <th style="padding:7px 12px;text-align:left;color:#991b1b;">Esito</th>
+        </tr></thead>
+        <tbody>
+          <% _nonInviati.slice().reverse().forEach(v => { %>
+          <tr style="border-bottom:1px solid #fecaca;">
+            <td style="padding:7px 12px;white-space:nowrap;color:#6b7280;font-size:.8rem;">
+              <%= new Date(v.at).toLocaleString('it-IT') %>
+            </td>
+            <td style="padding:7px 12px;">
+              <% if (v.canale === 'utente') { %><%= 'Utente ' + (v.destinatario || '?') %>
+              <% } else { %><code style="font-size:.78rem;background:#fef9c3;padding:2px 6px;border-radius:4px;"><%= v.tipo || 'default' %></code><% } %>
+            </td>
+            <td style="padding:7px 12px;max-width:340px;word-break:break-word;color:#374151;">
+              <%= (v.message || '').length > 120 ? v.message.substring(0, 120) + '…' : v.message %>
+            </td>
+            <td style="padding:7px 12px;white-space:nowrap;font-size:.8rem;">
+              <% if (v.inCoda) { %><span style="color:#92400e;">in coda</span>
+              <% } else { %><strong style="color:#b91c1c;">non inviato</strong><% } %>
             </td>
           </tr>
           <% }) %>

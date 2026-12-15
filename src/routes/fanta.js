@@ -60,6 +60,7 @@ router.post("/rose/cedibile/toggle", express.json(), ctrl.toggleCedibile);
 
 // Proposte contratto asta
 router.get("/proposte-asta", proposteAstaCtrl.showProposte);
+router.get("/proposte-asta/:id/prepara", proposteAstaCtrl.showPrepara);
 router.post("/proposte-asta/:id/conferma", express.urlencoded({ extended: false }), proposteAstaCtrl.confermaProposta);
 
 // Proposte riscatto (prelazione)

@@ -160,6 +160,24 @@
         </div>
       <% } %>
 
+      <% if (typeof proposteAstaDifferite !== 'undefined' && proposteAstaDifferite && proposteAstaDifferite.length > 0) { %>
+        <%
+          const _decAsta = proposteAstaDifferite[0].differitaAl
+            ? new Date(proposteAstaDifferite[0].differitaAl).toLocaleDateString('it-IT', { day:'2-digit', month:'2-digit', year:'numeric' })
+            : '';
+        %>
+        <div style="background:#eef2ff; border:1.5px solid #6366f1; border-radius:10px; padding:14px 18px; margin-bottom:18px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+          <div>
+            <strong style="color:#3730a3;">🔒 <%= proposteAstaDifferite.length %> acquist<%= proposteAstaDifferite.length === 1 ? 'o' : 'i' %> a mercato chiuso da preparare</strong>
+            <div style="font-size:.8rem; color:#3730a3; margin-top:3px;">
+              <%= proposteAstaDifferite.map(function(p) { return p.giocatore.nome; }).join(', ') %>
+              — entrano in rosa il <strong><%= _decAsta %></strong>: scegli come fargli posto (svincoli, spostamenti in U21, tagli).
+            </div>
+          </div>
+          <a href="/fanta/proposte-asta" style="background:#6366f1; color:#fff; border-radius:7px; padding:7px 14px; font-size:.82rem; font-weight:700; text-decoration:none; white-space:nowrap;">Prepara la rosa →</a>
+        </div>
+      <% } %>
+
       <% if (typeof rosaModPeriodoAttivo !== 'undefined' && rosaModPeriodoAttivo) { %>
         <div style="background:linear-gradient(135deg,#dcfce7,#bbf7d0); border:2px solid #4ade80; border-radius:12px; padding:16px 20px; margin-bottom:18px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; box-shadow:0 2px 12px rgba(74,222,128,.2);">
           <div>

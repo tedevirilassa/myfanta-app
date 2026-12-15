@@ -139,11 +139,11 @@ async function creaMovimento(req, res) {
   const [rosaEntra, rosaEsce] = await Promise.all([
     prisma.rosaGiocatore.findUnique({
       where: { fantaTeamId_giocatoreId: { fantaTeamId: myTeam.id, giocatoreId: giocatoreEntraId } },
-      include: { giocatore: { select: { nome: true, ruolo: true } } },
+      include: { giocatore: { select: { nome: true, ruolo: true, eta: true } } },
     }),
     prisma.rosaGiocatore.findUnique({
       where: { fantaTeamId_giocatoreId: { fantaTeamId: myTeam.id, giocatoreId: giocatoreEsceId } },
-      include: { giocatore: { select: { nome: true, ruolo: true } } },
+      include: { giocatore: { select: { nome: true, ruolo: true, eta: true } } },
     }),
   ]);
 
@@ -174,6 +174,28 @@ async function creaMovimento(req, res) {
       ));
     }
 
+    // Slot: chi esce da In Rosa va in Fuori Rosa. Se il Fuori Rosa è pieno lo
+    // scambio resta possibile solo se chi entra libera proprio lo slot U21
+    // (uscente con età ≤ 21) oppure se chi entra arrivava dal Fuori Rosa.
+    const rosaCompleta = await prisma.rosaGiocatore.findMany({
+      where:  { fantaTeamId: myTeam.id },
+      select: { categoria: true },
+    });
+    const maxFuoriRosa   = parseInt(params.rosa_max_fuorirosa || '5', 10);
+    const fuoriRosaCount = rosaCompleta.filter(r => r.categoria === 'FuoriRosa').length;
+
+    let categoriaUscente = 'FuoriRosa';
+    if (fuoriRosaCount >= maxFuoriRosa && rosaEntra.categoria !== 'FuoriRosa') {
+      if (rosaEsce.giocatore.eta != null && rosaEsce.giocatore.eta <= 21) {
+        categoriaUscente = 'U21';
+      } else {
+        return res.redirect('/fanta/movimenti-rosa?error=' + encodeURIComponent(
+          `Fuori Rosa al completo (${fuoriRosaCount}/${maxFuoriRosa}): ${rosaEsce.giocatore.nome} non può essere retrocesso ` +
+          `(età ${rosaEsce.giocatore.eta ?? '—'}). Sposta prima in U21 un Fuori Rosa con età ≤ 21 dalla pagina della rosa.`
+        ));
+      }
+    }
+
     // Auto-approva ed esegui lo swap
     const [_, record] = await prisma.$transaction([
       prisma.rosaGiocatore.update({
@@ -182,7 +204,7 @@ async function creaMovimento(req, res) {
       }),
       prisma.rosaGiocatore.update({
         where: { fantaTeamId_giocatoreId: { fantaTeamId: myTeam.id, giocatoreId: giocatoreEsceId } },
-        data: { categoria: 'FuoriRosa' },
+        data: { categoria: categoriaUscente },
       }),
       prisma.richiestaMovimentoRosa.create({
         data: {
@@ -198,7 +220,7 @@ async function creaMovimento(req, res) {
     ]);
 
     return res.redirect('/fanta/movimenti-rosa?success=' + encodeURIComponent(
-      `✅ Spostamento effettuato: ${rosaEntra.giocatore.nome} → In Rosa, ${rosaEsce.giocatore.nome} → Fuori Rosa.`
+      `✅ Spostamento effettuato: ${rosaEntra.giocatore.nome} → In Rosa, ${rosaEsce.giocatore.nome} → ${categoriaUscente === 'U21' ? 'U21' : 'Fuori Rosa'}.`
     ));
   }
 

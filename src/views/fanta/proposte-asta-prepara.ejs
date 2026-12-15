@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <%- include('../partials/head', { title: 'Prepara acquisto a mercato chiuso' }) %>
+  <style>
+    .page-header { margin-bottom:18px; }
+    .page-header h1 { margin:0 0 4px; }
+    .page-header p { margin:0; color:var(--gray-400); font-size:.88rem; }
+
+    .card {
+      background:#fff; border-radius:12px; box-shadow:0 2px 8px rgba(0,0,0,.08);
+      padding:16px 18px; margin-bottom:16px;
+    }
+    .step-title {
+      display:flex; align-items:center; gap:10px; font-weight:800;
+      color:var(--green-dark); font-size:1rem; margin-bottom:10px;
+    }
+    .step-num {
+      width:24px; height:24px; border-radius:50%; background:linear-gradient(135deg,#5c0f0f,#8c1a1a);
+      color:#fff; font-size:.78rem; display:flex; align-items:center; justify-content:center; font-weight:800;
+    }
+    .muted { color:var(--gray-500); font-size:.8rem; }
+
+    .acq-row { display:flex; gap:18px; flex-wrap:wrap; }
+    .acq-item .lbl { font-size:.7rem; text-transform:uppercase; letter-spacing:.4px; color:var(--gray-400); }
+    .acq-item .val { font-weight:800; color:var(--green-dark); }
+
+    .slots { display:flex; gap:12px; flex-wrap:wrap; }
+    .slot-pill {
+      padding:6px 14px; border-radius:8px; font-size:.78rem; font-weight:800;
+      border:1px solid var(--gray-200); background:var(--gray-50); color:var(--gray-600);
+    }
+    .slot-pill.warn { background:#fef9c3; border-color:#f59e0b; color:#854d0e; }
+    .slot-pill.full { background:#fee2e2; border-color:#fca5a5; color:#b91c1c; }
+    .ruoli { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+    .ruolo-pill {
+      padding:3px 10px; border-radius:999px; font-size:.72rem; font-weight:700;
+      border:1px solid var(--gray-200); background:var(--gray-50); color:var(--gray-600);
+    }
+    .ruolo-pill.warn { background:#fef9c3; border-color:#f59e0b; color:#854d0e; }
+    .ruolo-pill.full { background:#fee2e2; border-color:#fca5a5; color:#b91c1c; }
+
+    .cand {
+      display:flex; gap:12px; align-items:flex-start; padding:9px 10px; border-radius:8px;
+      border:1px solid var(--gray-200); margin-bottom:8px; cursor:pointer;
+    }
+    .cand:hover { background:var(--gray-50); }
+    .cand input { margin-top:3px; }
+    .cand .nome { font-weight:700; font-size:.88rem; }
+    .cand .det { font-size:.76rem; color:var(--gray-500); }
+    .cand .money { margin-left:auto; text-align:right; font-size:.8rem; white-space:nowrap; }
+    .cand .money b { color:#166534; }
+
+    .form-row { display:flex; gap:14px; flex-wrap:wrap; align-items:flex-end; }
+    .form-field { display:flex; flex-direction:column; gap:4px; font-size:.82rem; }
+    .form-field label { font-weight:700; color:var(--gray-500); font-size:.72rem; text-transform:uppercase; letter-spacing:.4px; }
+    .form-field select { padding:8px 12px; border:1.5px solid var(--gray-200); border-radius:8px; font-size:.9rem; min-width:150px; }
+
+    .proiezione-box {
+      border-radius:8px; padding:10px 14px; font-size:.85rem; font-weight:600;
+      background:var(--gray-50); border-left:4px solid var(--gray-300); color:var(--gray-600);
+    }
+    .proiezione-box.ok  { background:#dcfce7; border-left-color:#16a34a; color:#166534; }
+    .proiezione-box.err { background:#fee2e2; border-left-color:#dc2626; color:#991b1b; }
+
+    .btn-conferma {
+      padding:11px 26px; background:linear-gradient(135deg,#5c0f0f,#8c1a1a);
+      color:#fff; border:none; border-radius:8px; font-weight:700; font-size:.9rem; cursor:pointer;
+    }
+    .btn-conferma:hover { opacity:.88; }
+    .btn-ghost { display:inline-block; padding:10px 18px; border-radius:8px; border:1.5px solid var(--gray-200); color:var(--gray-600); text-decoration:none; font-size:.85rem; font-weight:700; }
+  </style>
+</head>
+<body>
+  <%- include('../partials/nav') %>
+
+  <div class="container" style="max-width:820px;">
+
+    <div class="page-header">
+      <h1>🧭 Prepara l'acquisto a mercato chiuso</h1>
+      <p>Tutto quello che dichiari qui diventa effettivo il <strong><%= decLabel %></strong>, insieme all'ingresso del giocatore: acquisto, svincoli e spostamenti in un'unica operazione.</p>
+    </div>
+
+    <% if (error) { %>
+      <div class="alert alert-error" style="margin-bottom:16px;"><%= error %></div>
+    <% } %>
+    <% if (message) { %>
+      <div style="background:#dcfce7;color:#166534;border-left:4px solid #16a34a;border-radius:6px;padding:10px 16px;margin-bottom:16px;font-weight:600;"><%= message %></div>
+    <% } %>
+
+    <!-- 1. L'acquisto -->
+    <div class="card">
+      <div class="step-title"><span class="step-num">1</span> L'acquisto</div>
+      <div class="acq-row">
+        <div class="acq-item">
+          <div class="lbl">Giocatore</div>
+          <div class="val"><%= proposta.giocatore.nome %> <span class="muted">(<%= proposta.giocatore.ruolo %><%= proposta.giocatore.squadra ? ' · ' + proposta.giocatore.squadra : '' %><%= proposta.giocatore.eta != null ? ' · ' + proposta.giocatore.eta + ' anni' : '' %>)</span></div>
+        </div>
+        <div class="acq-item">
+          <div class="lbl">Prezzo già pagato</div>
+          <div class="val"><%= Number(proposta.offerta).toFixed(2) %> M</div>
+        </div>
+        <div class="acq-item">
+          <div class="lbl">Decorrenza</div>
+          <div class="val"><%= decLabel %></div>
+        </div>
+        <div class="acq-item">
+          <div class="lbl">Stato</div>
+          <div class="val"><%= proposta.status === 'PENDING' ? 'Da confermare' : 'Confermata (modificabile)' %></div>
+        </div>
+      </div>
+      <div class="muted" style="margin-top:10px;">
+        🔒 Lo stipendio non è ancora stato addebitato: sarà calcolato alla decorrenza sul valore aggiornato (5% in inverno, 10% in estate).
+      </div>
+    </div>
+
+    <!-- 2. Slot attuali -->
+    <div class="card">
+      <div class="step-title"><span class="step-num">2</span> Come sta la rosa adesso</div>
+      <div class="slots">
+        <div class="slot-pill <%= stato.InRosa >= caps.InRosa ? 'full' : '' %>">In Rosa: <%= stato.InRosa %>/<%= caps.InRosa %></div>
+        <div class="slot-pill <%= stato.FuoriRosa >= caps.FuoriRosa ? 'full' : '' %>">Fuori Rosa: <%= stato.FuoriRosa %>/<%= caps.FuoriRosa %></div>
+        <div class="slot-pill <%= stato.U21 >= caps.U21 ? 'full' : '' %>">U21: <%= stato.U21 %>/<%= caps.U21 %></div>
+      </div>
+      <div class="ruoli">
+        <% ['P','D','C','A'].forEach(function(r) { %>
+        <div class="ruolo-pill">In Rosa <%= r %>: <%= stato.perRuoloInRosa[r] %>/<%= caps.perRuolo[r] %></div>
+        <% }); %>
+      </div>
+      <div class="muted" style="margin-top:10px;">
+        Per far entrare il nuovo acquisto serve un posto nella categoria che scegli (e, se va In Rosa, nel suo ruolo):
+        lo si libera con gli svincoli, con gli spostamenti in U21 o con un taglio.
+      </div>
+    </div>
+
+    <form id="form-prepara" method="POST" action="/fanta/proposte-asta/<%= proposta.id %>/conferma">
+
+      <!-- 3. Svincoli inattivi -->
+      <div class="card">
+        <div class="step-title"><span class="step-num">3</span> Svincola i giocatori inattivi (facoltativo)</div>
+        <% if (!svincolabili.length) { %>
+          <div class="muted">Nessun giocatore inattivo (fuori Serie A) nella tua rosa.</div>
+        <% } else { %>
+          <div class="muted" style="margin-bottom:10px;">
+            Sono giocatori che non sono più in Serie A: svincolarli <strong>non costa penale</strong> e recuperi
+            l'<strong>ultimo valore TM</strong> più una quota dello stipendio (100% se la decorrenza è estiva, 50% se invernale).
+            Lo svincolo diventa effettivo il <strong><%= decLabel %></strong>.
+          </div>
+          <% svincolabili.forEach(function(s) { %>
+          <label class="cand">
+            <input type="checkbox" name="svincoliContrattoIds" value="<%= s.contrattoId %>"
+                   data-giocatore="<%= s.giocatoreId %>" data-rimborso="<%= s.rimborsoTotale %>"
+                   <%= (proposta.mosse || []).some(function(m) { return m.tipo === 'SVINCOLO' && m.contrattoId === s.contrattoId; }) ? 'checked' : '' %>>
+            <span>
+              <span class="nome"><%= s.nome %></span>
+              <span class="det">
+                <%= s.ruolo %><%= s.eta != null ? ' · ' + s.eta + ' anni' : '' %> ·
+                <%= s.categoria || '—' %> · <%= s.tipo %>
+              </span>
+            </span>
+            <span class="money">
+              <b>+<%= Number(s.rimborsoTotale).toFixed(2) %> M</b><br>
+              <span class="det"><%= Number(s.valore).toFixed(2) %> quote + <%= Number(s.rimborsoStipendio).toFixed(2) %> stip.</span>
+            </span>
+          </label>
+          <% }); %>
+        <% } %>
+      </div>
+
+      <!-- 4. Spostamenti interni -->
+      <div class="card">
+        <div class="step-title"><span class="step-num">4</span> Sposta un giocatore per fare posto (facoltativo)</div>
+
+        <div class="muted" style="margin-bottom:10px;">
+          <strong>In Rosa → Fuori Rosa</strong>: libera un posto <em>In Rosa</em> per far entrare l'acquisto in Rosa
+          (senza perdere il giocatore, nessuna penale). Vanno messi prima i giocatori dello stesso ruolo.
+        </div>
+        <% if (!(spostabiliFuoriRosa || []).length) { %>
+          <div class="muted" style="margin-bottom:14px;">Nessun giocatore In Rosa da spostare.</div>
+        <% } else { %>
+          <% (spostabiliFuoriRosa || []).forEach(function(g) { %>
+          <label class="cand">
+            <input type="checkbox" name="spostamentiFuoriRosaIds" value="<%= g.giocatoreId %>"
+                   <%= (proposta.mosse || []).some(function(m) { return m.tipo === 'SPOSTAMENTO' && m.aCategoria === 'FuoriRosa' && m.giocatoreId === g.giocatoreId; }) ? 'checked' : '' %>>
+            <span>
+              <span class="nome"><%= g.nome %><%= g.stessoRuolo ? ' ⭐' : '' %></span>
+              <span class="det"><%= g.ruolo %><%= g.eta != null ? ' · ' + g.eta + ' anni' : '' %><%= g.stessoRuolo ? ' · stesso ruolo dell\'acquisto' : '' %></span>
+            </span>
+            <span class="money">In Rosa → <b>Fuori Rosa</b></span>
+          </label>
+          <% }); %>
+        <% } %>
+
+        <div class="muted" style="margin:16px 0 10px;">
+          <strong>In Rosa / Fuori Rosa → U21</strong>: libera uno slot della categoria di provenienza
+          (solo giocatori con età ≤ 21 e slot U21 libero).
+        </div>
+        <% if (!spostabili.length) { %>
+          <div class="muted">Nessun giocatore con età ≤ 21 in Rosa/Fuori Rosa da spostare in U21.</div>
+        <% } else { %>
+          <% spostabili.forEach(function(g) { %>
+          <label class="cand">
+            <input type="checkbox" name="spostamentiU21Ids" value="<%= g.giocatoreId %>"
+                   <%= (proposta.mosse || []).some(function(m) { return m.tipo === 'SPOSTAMENTO' && m.aCategoria === 'U21' && m.giocatoreId === g.giocatoreId; }) ? 'checked' : '' %>>
+            <span>
+              <span class="nome"><%= g.nome %></span>
+              <span class="det"><%= g.ruolo %> · <%= g.eta %> anni</span>
+            </span>
+            <span class="money"><%= g.categoria %> → <b>U21</b></span>
+          </label>
+          <% }); %>
+        <% } %>
+      </div>
+
+      <!-- 5. Taglio (con penale) -->
+      <div class="card">
+        <div class="step-title"><span class="step-num">5</span> Taglio di un giocatore attivo (facoltativo)</div>
+        <div class="muted" style="margin-bottom:10px;">
+          Penale di lega: 1 annualità di stipendio per ogni anno di contratto oltre il primo (con 1 anno residuo nessuna penale).
+          I giocatori inattivi vanno nello <strong>svincolo</strong> del punto 3 (con rimborso).
+        </div>
+        <% if (!tagliabili.length) { %>
+          <div class="muted">Nessun contratto Acquisto di giocatori attivi.</div>
+        <% } else { %>
+          <div class="form-field">
+            <select name="taglioContrattoId">
+              <option value="">— nessun taglio —</option>
+              <% tagliabili.forEach(function(c) { %>
+              <option value="<%= c.id %>" data-giocatore="<%= c.giocatoreId %>"
+                <%= proposta.taglioContrattoId === c.id ? 'selected' : '' %>>
+                <%= c.nome %> (<%= c.ruolo %><%= c.categoria ? ' · ' + c.categoria : '' %>) — <%= c.anniRim %> ann<%= c.anniRim === 1 ? 'o' : 'i' %> · <%= c.penale > 0 ? 'penale ' + Number(c.penale).toFixed(2) + ' M' : 'nessuna penale' %>
+              </option>
+              <% }); %>
+            </select>
+          </div>
+        <% } %>
+      </div>
+
+      <!-- 6. Durata e posizione -->
+      <div class="card">
+        <div class="step-title"><span class="step-num">6</span> Durata e posizione in rosa</div>
+        <div class="form-row">
+          <div class="form-field">
+            <label>Durata contratto</label>
+            <select name="durataContratto">
+              <% for (var d = durataMin; d <= durataMax; d++) { %>
+              <option value="<%= d %>" <%= d === proposta.durataContratto ? 'selected' : '' %>><%= d %> ann<%= d === 1 ? 'o' : 'i' %></option>
+              <% } %>
+            </select>
+          </div>
+          <div class="form-field">
+            <label>Posizione in rosa dal <%= decLabel %></label>
+            <select name="categoria" id="sel-categoria">
+              <option value="InRosa"    <%= proposta.categoria === 'InRosa'    ? 'selected' : '' %>>In Rosa</option>
+              <option value="FuoriRosa" <%= proposta.categoria === 'FuoriRosa' ? 'selected' : '' %>>Fuori Rosa</option>
+              <option value="U21"       <%= proposta.categoria === 'U21'       ? 'selected' : '' %>>U21</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- 7. Proiezione -->
+      <div class="card">
+        <div class="step-title"><span class="step-num">7</span> Proiezione alla decorrenza</div>
+        <div class="slots" style="margin-bottom:10px;">
+          <div class="slot-pill" id="pro-InRosa">–</div>
+          <div class="slot-pill" id="pro-FuoriRosa">–</div>
+          <div class="slot-pill" id="pro-U21">–</div>
+        </div>
+        <div class="ruoli" style="margin-bottom:10px;">
+          <% ['P','D','C','A'].forEach(function(r) { %>
+          <div class="ruolo-pill" id="pro-ruolo-<%= r %>"><%= r %>: –</div>
+          <% }); %>
+        </div>
+        <div id="proiezione" class="proiezione-box">—</div>
+        <div class="muted" style="margin-top:8px;">
+          Rimborso svincoli previsto: <strong id="proiezione-tot">—</strong>
+        </div>
+      </div>
+
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:40px;">
+        <button type="submit" class="btn-conferma">✅ Conferma (decorrenza <%= decLabel %>)</button>
+        <a href="/fanta/proposte-asta" class="btn-ghost">Annulla</a>
+      </div>
+    </form>
+
+  </div>
+
+  <script>
+    (function () {
+      var D = <%- datiProiezione %>;      var form = document.getElementById('form-prepara');
+      if (!form) return;
+      var catSel  = document.getElementById('sel-categoria');
+      var box     = document.getElementById('proiezione');
+      var totEl   = document.getElementById('proiezione-tot');
+      var CATS    = ['InRosa', 'FuoriRosa', 'U21'];
+
+      function checkedEls(name) {
+        return Array.prototype.slice.call(form.querySelectorAll('input[name="' + name + '"]:checked'));
+      }
+
+      function render() {
+        var rimossi = {};
+        var rimborso = 0;
+        checkedEls('svincoliContrattoIds').forEach(function (el) {
+          rimossi[Number(el.getAttribute('data-giocatore'))] = true;
+          rimborso += Number(el.getAttribute('data-rimborso') || 0);
+        });
+
+        var taglioSel = form.querySelector('select[name="taglioContrattoId"]');
+        if (taglioSel && taglioSel.value) {
+          var opt = taglioSel.options[taglioSel.selectedIndex];
+          var gid = Number(opt.getAttribute('data-giocatore'));
+          if (gid) rimossi[gid] = true;
+        }
+
+        var spost = {};
+        ['spostamentiU21Ids', 'spostamentiGiocatoreIds'].forEach(function (n) {
+          checkedEls(n).forEach(function (el) { spost[Number(el.value)] = 'U21'; });
+        });
+        checkedEls('spostamentiFuoriRosaIds').forEach(function (el) { spost[Number(el.value)] = 'FuoriRosa'; });
+
+        var stato = { InRosa: 0, FuoriRosa: 0, U21: 0, p: { P: 0, D: 0, C: 0, A: 0 } };
+        var u21FuoriEta = [];
+
+        D.rosa.forEach(function (r) {
+          if (rimossi[Number(r.id)]) return;
+          var cat = spost[Number(r.id)] || r.categoria;
+          if (!(cat in stato)) return;
+          if (cat === 'U21' && r.eta != null && Number(r.eta) > 21) u21FuoriEta.push(r.id);
+          stato[cat] += 1;
+          if (cat === 'InRosa' && stato.p[r.ruolo] !== undefined) stato.p[r.ruolo] += 1;
+        });
+
+        var nuovaCat = catSel.value;
+        if (!(nuovaCat in stato)) nuovaCat = 'FuoriRosa';
+        stato[nuovaCat] += 1;
+        if (nuovaCat === 'InRosa' && stato.p[D.nuovo.ruolo] !== undefined) stato.p[D.nuovo.ruolo] += 1;
+
+        var errori = [];
+        CATS.forEach(function (c) {
+          var el = document.getElementById('pro-' + c);
+          var n  = stato[c];
+          var max = D.caps[c];
+          el.textContent = c + ': ' + n + '/' + max;
+          el.className = 'slot-pill ' + (n > max ? 'full' : (n === max ? 'warn' : ''));
+          if (n > max) errori.push(c + ' oltre il limite (' + n + '/' + max + ')');
+        });
+
+        Object.keys(D.tettiRuolo).forEach(function (r) {
+          var el = document.getElementById('pro-ruolo-' + r);
+          if (!el) return;
+          var n = stato.p[r], max = D.tettiRuolo[r];
+          el.textContent = r + ': ' + n + '/' + max;
+          el.className = 'ruolo-pill ' + (n > max ? 'full' : (n === max ? 'warn' : ''));
+          if (n > max) errori.push(D.labelRuolo[r] + ' in Rosa oltre il limite (' + n + '/' + max + ')');
+        });
+
+        if (u21FuoriEta.length) errori.push('Giocatori in U21 con età > 21: #' + u21FuoriEta.join(', #'));
+        if (nuovaCat === 'U21' && (D.nuovo.eta == null || Number(D.nuovo.eta) > 21)) {
+          errori.push('Il giocatore acquistato non è eleggibile U21 (età ' + (D.nuovo.eta == null ? '—' : D.nuovo.eta) + ')');
+        }
+
+        totEl.textContent = rimborso > 0 ? '+' + rimborso.toFixed(2) + ' M' : '—';
+
+        if (errori.length) {
+          box.className = 'proiezione-box err';
+          box.innerHTML = '⚠️ <strong>Così l\'acquisto non entrerebbe</strong> e verrebbe rilasciato senza rimborso:<br>' + errori.join('<br>');
+        } else {
+          box.className = 'proiezione-box ok';
+          box.innerHTML = '✅ <strong>Rosa valida alla decorrenza.</strong> Il nuovo acquisto entra in <strong>' + nuovaCat + '</strong>.';
+        }
+      }
+
+      form.addEventListener('change', function (ev) {
+        // Un giocatore può avere una sola destinazione: spuntandone uno in un
+        // gruppo, si tolgono le spunte dello stesso giocatore negli altri.
+        var el = ev.target;
+        if (el && el.type === 'checkbox' && /^spostamenti/.test(el.name) && el.checked) {
+          ['spostamentiU21Ids', 'spostamentiGiocatoreIds', 'spostamentiFuoriRosaIds'].forEach(function (n) {
+            if (n === el.name) return;
+            Array.prototype.forEach.call(form.querySelectorAll('input[name="' + n + '"]'), function (o) {
+              if (o.value === el.value) o.checked = false;
+            });
+          });
+        }
+        render();
+      });
+      form.addEventListener('submit', function (ev) {
+        if (box.classList.contains('err')) {
+          ev.preventDefault();
+          box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      });
+      render();
+    })();
+  </script>
+</body>
+</html>

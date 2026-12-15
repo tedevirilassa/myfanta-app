@@ -8,13 +8,19 @@ const QRCode = require('qrcode');
 const fs    = require('fs');
 const path  = require('path');
 const os    = require('os');
-const { execSync } = require('child_process');
+const { execSync, execFileSync } = require('child_process');
+
+// Service di alert (email agli admin) — richiesto lazy per evitare cicli di require.
+function _alertSvc() {
+  return require('./whatsapp-sessione-alert.service');
+}
 
 // Stato condiviso accessibile via getStatus()
 const _state = {
   status: 'INITIALIZING', // INITIALIZING | QR_PENDING | READY | DISCONNECTED
   qrDataURL: null,
   phone: null,
+  lastError: null,        // ultimo errore (diagnostica in /admin/whatsapp)
 };
 
 /**
@@ -69,6 +75,15 @@ const WATCHDOG_INTERVAL_MS = 15 * 60 * 1000; // 15 minuti
 const WATCHDOG_INITIALIZING_MAX_MS = 5 * 60 * 1000; // 5 minuti max in INITIALIZING
 
 let _initializingStartedAt = null;
+
+// Finestra (ms) durante la quale un riavvio manuale dell'admin non genera
+// l'email "sessione scaduta": l'admin è già sulla pagina del QR.
+let _silenziaAlertScadenzaFino = 0;
+
+function _segnalaNonAutorizzato(motivo, stato) {
+  if (Date.now() < _silenziaAlertScadenzaFino) return;
+  _alertSvc().programmaAlert(motivo, stato || _state.status);
+}
 
 function _startWatchdog() {
   if (_watchdogTimer) clearInterval(_watchdogTimer);
@@ -178,16 +193,17 @@ function getQueue() {
 function _enqueue(message, tipo) {
   if (_queue.length >= QUEUE_MAX) {
     console.warn('[whatsapp] queue piena — messaggio scartato:', tipo);
-    return;
+    return 'dropped';
   }
   // ignora duplicati esatti già in coda
   if (_queue.some(m => m.message === message && m.tipo === tipo)) {
     console.warn('[whatsapp] messaggio duplicato ignorato, tipo:', tipo);
-    return;
+    return 'duplicate';
   }
   _queue.push({ message, tipo, enqueuedAt: Date.now() });
   console.log(`[whatsapp] messaggio in coda (${_queue.length} in attesa), tipo: ${tipo}`);
   _persistQueue(); // fire-and-forget
+  return 'queued';
 }
 
 async function _flushQueue() {
@@ -205,7 +221,7 @@ async function _flushQueue() {
 }
 
 function getStatus() {
-  return { status: _state.status, qrDataURL: _state.qrDataURL, phone: _state.phone };
+  return { status: _state.status, qrDataURL: _state.qrDataURL, phone: _state.phone, lastError: _state.lastError };
 }
 
 function isReady() {
@@ -213,6 +229,11 @@ function isReady() {
 }
 
 async function initWhatsApp() {
+  // Un browser rimasto attivo dopo un riavvio del server tiene il lock del
+  // profilo: va terminato, altrimenti l'avvio fallisce sempre.
+  await _cleanupZombieBrowsers();
+  _state.lastError = null;
+
   const chromePath = _findChromePath();
   if (!chromePath) {
     console.error('[whatsapp] Nessun browser Chromium trovato (Chrome/Edge/Playwright). WhatsApp non verrà avviato.');
@@ -233,17 +254,23 @@ async function initWhatsApp() {
 
   _client.on('qr', async (qrString) => {
     _state.status = 'QR_PENDING';
+    _state.lastError = null;
     _state.qrDataURL = await QRCode.toDataURL(qrString);
     _initializingStartedAt = null;
     console.log('[whatsapp] QR code pronto — visita /admin/whatsapp per scansionarlo');
+    _segnalaNonAutorizzato('Sessione WhatsApp scaduta: serve una nuova scansione del QR', 'QR_PENDING');
   });
 
   _client.on('ready', () => {
     _state.status = 'READY';
+    _state.lastError = null;
     _state.qrDataURL = null;
     _state.phone = _client.info?.wid?.user ?? null;
     _initializingStartedAt = null;
     console.log('[whatsapp] Client connesso. Numero:', _state.phone);
+    // Chiude l'episodio di sessione assente: annulla l'alert e svuota l'elenco
+    _alertSvc().sessioneRipristinata()
+      .catch(err => console.error('[whatsapp] alert sessione ripristinata error:', err.message));
     // Svuota la coda dei messaggi in attesa (anche quelli ripristinati dal DB)
     setTimeout(_flushQueue, 1000);
   });
@@ -254,18 +281,24 @@ async function initWhatsApp() {
 
   _client.on('auth_failure', (msg) => {
     _state.status = 'DISCONNECTED';
+    _state.lastError = `Autenticazione fallita: ${msg}`;
     console.error('[whatsapp] Auth fallita:', msg);
+    _segnalaNonAutorizzato(`Autenticazione WhatsApp fallita: ${msg}`, 'DISCONNECTED');
   });
 
   _client.on('disconnected', (reason) => {
     _state.status = 'DISCONNECTED';
+    _state.lastError = `Client disconnesso: ${reason}`;
     _state.qrDataURL = null;
     console.warn('[whatsapp] Client disconnesso:', reason);
+    _segnalaNonAutorizzato(`Sessione WhatsApp disconnessa: ${reason}`, 'DISCONNECTED');
   });
 
   _client.initialize().catch((err) => {
     _state.status = 'DISCONNECTED';
+    _state.lastError = `Errore inizializzazione: ${err.message}`;
     console.error('[whatsapp] Errore inizializzazione:', err.message);
+    _segnalaNonAutorizzato(`Errore di inizializzazione del client WhatsApp: ${err.message}`, 'DISCONNECTED');
   });
 
   // Carica storico e coda persistiti dal DB (non-blocking)
@@ -274,7 +307,76 @@ async function initWhatsApp() {
   _startWatchdog();
 }
 
-/** Forza la chiusura del processo Chrome gestito da Puppeteer (zombie guard). */
+/** Cartella profilo Chromium creata da LocalAuth (clientId assente → "session"). */
+function _sessionDir() {
+  return path.join(path.resolve('./whatsapp-session'), 'session');
+}
+
+/**
+ * PID dei processi browser che usano la cartella sessione.
+ * Include i browser "zombie" rimasti attivi dopo un riavvio del server: tengono
+ * il `lockfile` del profilo e fanno fallire ogni successivo avvio con
+ * "The browser is already running for ...".
+ */
+function _browserPids() {
+  const dir = _sessionDir();
+  try {
+    if (process.platform === 'win32') {
+      // NB: niente wmic (non presente sui Windows recenti) e niente shell quoting:
+      // execFileSync passa lo script PowerShell come singolo argomento.
+      const script = [
+        `$ProgressPreference = 'SilentlyContinue'`,
+        `$d = '${dir.replace(/'/g, "''")}'`,
+        `$names = @('chrome.exe','chromium.exe','msedge.exe','msedgewebview2.exe','brave.exe','opera.exe','vivaldi.exe')`,
+        `@(Get-CimInstance Win32_Process | Where-Object { $names -contains $_.Name -and $_.CommandLine -like ('*' + $d + '*') } | ForEach-Object { $_.ProcessId }) -join ','`,
+      ].join('; ');
+      const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+        encoding: 'utf8', timeout: 20000, windowsHide: true,
+      });
+      return out.trim().split(',').filter(Boolean).map(Number).filter(n => Number.isInteger(n) && n > 0);
+    }
+    const out = execSync(`pgrep -f '${dir}'`, { encoding: 'utf8' });
+    return out.trim().split(/\s+/).filter(Boolean).map(Number).filter(n => Number.isInteger(n) && n > 0);
+  } catch {
+    // pgrep esce con 1 quando non trova nulla
+    return [];
+  }
+}
+
+/** Attende che i processi browser sulla sessione siano terminati. */
+async function _waitBrowserClosed(maxMs = 10000) {
+  const deadline = Date.now() + maxMs;
+  while (Date.now() < deadline) {
+    if (_browserPids().length === 0) return true;
+    await new Promise(r => setTimeout(r, 500));
+  }
+  return _browserPids().length === 0;
+}
+
+/** Rimuove i file di lock lasciati da un browser terminato male. */
+function _removeStaleLocks() {
+  const dir = _sessionDir();
+  for (const f of ['lockfile', 'SingletonLock', 'SingletonCookie', 'SingletonSocket']) {
+    try { fs.rmSync(path.join(dir, f), { force: true }); } catch (_) {}
+  }
+}
+
+/** Termina i browser zombie che occupano la cartella sessione (blocca l'avvio). */
+async function _cleanupZombieBrowsers() {
+  const pids = _browserPids();
+  if (pids.length) {
+    console.warn(`[whatsapp] processi browser ancora attivi sulla sessione (${pids.join(', ')}) — li termino`);
+    _killBrowserProcess();
+    if (!await _waitBrowserClosed()) {
+      console.warn('[whatsapp] alcuni processi browser non si sono chiusi — l\'avvio potrebbe fallire');
+      return;
+    }
+  }
+  // Solo se nessun processo tiene il profilo il lockfile è davvero stale
+  if (_browserPids().length === 0) _removeStaleLocks();
+}
+
+/** Forza la chiusura dei processi browser legati alla sessione (zombie guard). */
 function _killBrowserProcess() {
   // Tentativo 1: kill via PID Puppeteer (preciso)
   try {
@@ -286,25 +388,27 @@ function _killBrowserProcess() {
         process.kill(-pid, 'SIGKILL');
       }
       console.log(`[whatsapp] Chrome (PID ${pid}) terminato`);
-      return;
     }
   } catch (_) {}
-  // Tentativo 2: kill per cmdline contenente "whatsapp-session" (fallback zombie)
-  try {
-    if (process.platform === 'win32') {
-      execSync(
-        `wmic process where "(name='chrome.exe' or name='msedge.exe') and commandline like '%whatsapp-session%'" call terminate`,
-        { stdio: 'ignore', shell: true }
-      );
-    } else {
-      execSync('pkill -9 -f "(chrome|chromium|msedge).*whatsapp-session"', { stdio: 'ignore' });
-    }
-    console.log('[whatsapp] processi browser (whatsapp-session) terminati via fallback');
-  } catch (_) {}
+  // Tentativo 2: qualsiasi browser che usa la cartella sessione (zombie da riavvio)
+  const pids = _browserPids();
+  for (const pid of pids) {
+    try {
+      if (process.platform === 'win32') {
+        execSync(`taskkill /F /PID ${pid} /T`, { stdio: 'ignore' });
+      } else {
+        execSync(`kill -9 ${pid}`, { stdio: 'ignore' });
+      }
+      console.log(`[whatsapp] browser zombie (PID ${pid}) terminato`);
+    } catch (_) {}
+  }
+  return pids.length;
 }
 
 /** Distrugge il client esistente e lo re-inizializza (mostra nuovo QR). */
-async function reinitWhatsApp() {
+async function reinitWhatsApp(opts = {}) {
+  // Riavvio manuale dall'area admin: l'admin sta già guardando il QR, niente email.
+  if (opts.manual) _silenziaAlertScadenzaFino = Date.now() + 5 * 60 * 1000;
   _state.status = 'INITIALIZING';
   _state.qrDataURL = null;
   _state.phone = null;
@@ -314,26 +418,59 @@ async function reinitWhatsApp() {
     _client = null;
   }
   // lascia il tempo al processo di rilasciare i lock sui file
+  await _waitBrowserClosed(5000);
   await new Promise(r => setTimeout(r, 1500));
   await initWhatsApp();
 }
 
 /** Elimina la cartella sessione e re-inizializza (forza nuovo QR). */
 async function resetSession() {
+  _silenziaAlertScadenzaFino = Date.now() + 5 * 60 * 1000;
   const sessionDir = path.resolve('./whatsapp-session');
   _state.status = 'INITIALIZING';
   _state.qrDataURL = null;
   _state.phone = null;
+  _state.lastError = null;
   if (_client) {
     _killBrowserProcess();
     try { await _client.destroy(); } catch (_) {}
     _client = null;
   }
-  await new Promise(r => setTimeout(r, 2000));
-  if (fs.existsSync(sessionDir)) {
-    fs.rmSync(sessionDir, { recursive: true, force: true });
+  // I file del profilo restano bloccati finché il browser non è davvero morto
+  await _waitBrowserClosed();
+  await new Promise(r => setTimeout(r, 1000));
+
+  let errore = null;
+  for (let tentativo = 1; tentativo <= 5; tentativo++) {
+    try {
+      if (fs.existsSync(sessionDir)) fs.rmSync(sessionDir, { recursive: true, force: true });
+      if (!fs.existsSync(sessionDir)) { errore = null; break; }
+      errore = 'cartella sessione ancora presente';
+    } catch (err) {
+      errore = err.message;
+      console.warn(`[whatsapp] reset: eliminazione sessione fallita (tentativo ${tentativo}/5): ${err.code || err.message}`);
+      _killBrowserProcess();
+      await _waitBrowserClosed(3000);
+      await new Promise(r => setTimeout(r, 1000));
+    }
+  }
+
+  if (errore) {
+    // Fallback: svuota il profilo senza rimuovere la cartella (alcuni file possono
+    // restare lockati per qualche istante, ma il QR va rigenerato comunque).
+    try {
+      for (const entry of fs.readdirSync(sessionDir)) {
+        fs.rmSync(path.join(sessionDir, entry), { recursive: true, force: true });
+      }
+      _removeStaleLocks();
+      console.warn('[whatsapp] reset: cartella sessione svuotata (rimozione completa non riuscita)');
+    } catch (err) {
+      console.error('[whatsapp] reset: impossibile svuotare la cartella sessione:', err.message);
+    }
+  } else {
     console.log('[whatsapp] Cartella sessione eliminata:', sessionDir);
   }
+
   await initWhatsApp();
 }
 
@@ -346,7 +483,16 @@ async function resetSession() {
 async function sendToGroup(message, tipo = null) {
   if (!isReady()) {
     console.warn(`[whatsapp] client non READY (${_state.status}) — messaggio in coda, tipo: ${tipo}`);
-    _enqueue(message, tipo);
+    const esito = _enqueue(message, tipo);
+    if (esito !== 'duplicate') {
+      _alertSvc().registraNonInviato({
+        canale:  'gruppo',
+        tipo,
+        message,
+        motivo:  `Sessione WhatsApp non attiva (${_state.status})`,
+        inCoda:  esito === 'queued',
+      }).catch(() => {});
+    }
     return;
   }
   try {
@@ -369,6 +515,16 @@ async function sendToGroup(message, tipo = null) {
     _addToHistory(message, tipo);
   } catch (err) {
     console.error('[whatsapp] sendToGroup error:', err.message);
+    // Se l'invio è fallito perché la sessione è caduta, la comunicazione va registrata
+    if (!isReady()) {
+      _alertSvc().registraNonInviato({
+        canale:  'gruppo',
+        tipo,
+        message,
+        motivo:  `Invio fallito: ${err.message}`,
+        inCoda:  false,
+      }).catch(() => {});
+    }
   }
 }
 
@@ -397,7 +553,24 @@ async function refreshGroups() {
  * Fire-and-forget sicuro.
  */
 async function sendToUser(userId, message) {
-  if (!isReady()) return;
+  if (!isReady()) {
+    // I messaggi diretti non vengono messi in coda: si perdono. Vanno elencati
+    // nell'email di alert agli admin.
+    let destinatario = `#${userId}`;
+    try {
+      const prisma = require('../lib/prisma');
+      const u = await prisma.user.findUnique({ where: { id: userId }, select: { nickname: true } });
+      if (u?.nickname) destinatario = `${u.nickname} (#${userId})`;
+    } catch { /* ignora: l'etichetta è solo informativa */ }
+    _alertSvc().registraNonInviato({
+      canale:  'utente',
+      destinatario,
+      message,
+      motivo:  `Sessione WhatsApp non attiva (${_state.status})`,
+      inCoda:  false,
+    }).catch(() => {});
+    return;
+  }
   try {
     const parametriService = require('./parametri.service');
     const params = await parametriService.getAll();
@@ -413,6 +586,15 @@ async function sendToUser(userId, message) {
     await _client.sendMessage(chatId, message);
   } catch (err) {
     console.error('[whatsapp] sendToUser error:', err.message);
+    if (!isReady()) {
+      _alertSvc().registraNonInviato({
+        canale:       'utente',
+        destinatario: `#${userId}`,
+        message,
+        motivo:       `Invio fallito: ${err.message}`,
+        inCoda:       false,
+      }).catch(() => {});
+    }
   }
 }
 
@@ -467,4 +649,9 @@ async function getGroups() {
   return [];
 }
 
-module.exports = { initWhatsApp, reinitWhatsApp, resetSession, getStatus, isReady, sendToGroup, sendToUser, sendToMany, getGroups, refreshGroups, getHistory, getQueue };
+/** Elenco delle comunicazioni non inviate per sessione WhatsApp assente. */
+async function getNonInviati() {
+  return _alertSvc().getNonInviati();
+}
+
+module.exports = { initWhatsApp, reinitWhatsApp, resetSession, getStatus, isReady, sendToGroup, sendToUser, sendToMany, getGroups, refreshGroups, getHistory, getQueue, getNonInviati };

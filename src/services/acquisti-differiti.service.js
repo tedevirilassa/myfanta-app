@@ -18,6 +18,7 @@ const parametriService = require('./parametri.service');
 const sessioni         = require('./mercato-sessioni.service');
 const { modificaCreditiTeam, CAUSALI } = require('./finanze.service');
 const { eseguiTaglioCore }      = require('./taglio.service');
+const { eseguiSvincoloInattivoCore } = require('./svincolo-inattivo.service');
 const { logAction }    = require('./log.service');
 const { createNotificaBanner } = require('./notifiche.service');
 const { sendNotifEmail }       = require('./email.service');
@@ -41,9 +42,17 @@ function _stagione(params) {
 
 /**
  * Attiva tutti gli acquisti differiti la cui decorrenza è stata raggiunta.
+ *
+ * @param {object}  [opts]
+ * @param {Date}    [opts.oggi]              data di riferimento (default: adesso)
+ * @param {Function}[opts.log]               logger
+ * @param {object}  [opts.tx]                transaction client esterno: le attivazioni
+ *                                           partecipano alla transazione del chiamante
+ *                                           (usato dai test con ROLLBACK, non dai job)
+ * @param {boolean} [opts.skipSideEffects]   non scrivere log/notifiche/email (test)
  * @returns {Promise<Array<{propostaId:number, esito:string, messaggio?:string}>>}
  */
-async function attivaAcquistiDifferiti({ oggi = new Date(), log = console.log } = {}) {
+async function attivaAcquistiDifferiti({ oggi = new Date(), log = console.log, tx = null, skipSideEffects = false } = {}) {
   const params = await parametriService.getAll();
 
   const proposte = await prisma.propostaContrattoAsta.findMany({
@@ -51,6 +60,7 @@ async function attivaAcquistiDifferiti({ oggi = new Date(), log = console.log } 
     include: {
       giocatore: { select: { id: true, nome: true, ruolo: true, valore: true, eta: true } },
       fantaTeam: { include: { user: { select: { id: true, nickname: true, email: true } } } },
+      mosse:     true,
     },
     orderBy: { differitaAl: 'asc' },
   });
@@ -58,7 +68,7 @@ async function attivaAcquistiDifferiti({ oggi = new Date(), log = console.log } 
   const esiti = [];
   for (const p of proposte) {
     try {
-      const esito = await _attiva(p, params);
+      const esito = await _attiva(p, params, opts);
       esiti.push({ propostaId: p.id, ...esito });
     } catch (err) {
       log(`[acquisti-differiti] proposta #${p.id} (${p.giocatore.nome}): ${err.message}`);
@@ -68,10 +78,13 @@ async function attivaAcquistiDifferiti({ oggi = new Date(), log = console.log } 
   return esiti;
 }
 
-async function _attiva(p, params) {
+async function _attiva(p, params, opts = {}) {
   const { fantaTeamId, giocatoreId } = p;
   const nickname = p.fantaTeam.user?.nickname || p.fantaTeam.user?.email || '?';
   const dataStipula = sessioni.meseAnno(p.differitaAl);
+  // Percentuale dello stipendio rimborsata allo svincolo: stessa "sessione" usata
+  // per lo stipendio dell'acquisto (isDecorrenzaEstiva), quindi fuso Europe/Rome.
+  const decorrenzaMM = sessioni.meseAnnoRome(p.differitaAl);
   const maxFuoriRosa = parseInt(params.rosa_max_fuorirosa || '5', 10);
 
   // Stipendio: valore aggiornato × % (5% se la decorrenza è invernale, 10% se estiva)
@@ -85,7 +98,83 @@ async function _attiva(p, params) {
   const pct       = parseFloat((estiva ? params.stipendio_percentuale : params.stipendio_percentuale_invernale) || (estiva ? '0.10' : '0.05'));
   const stipendio = r2(valoreAgg * pct);
 
-  const esito = await prisma.$transaction(async (tx) => {
+  const _esegui = opts.tx
+    ? (fn) => fn(opts.tx)
+    : (fn) => prisma.$transaction(fn, { timeout: 20000 });
+
+  const esito = await _esegui(async (tx) => {
+    // ── 0. Mosse dichiarate alla conferma ──────────────────────────────────
+    // 0a) SVINCOLI di giocatori inattivi (fuori Serie A): rimborso = ultimo
+    //     valore TM + quota stipendio (100% estiva / 50% invernale), nessuna
+    //     penale. Saltati se nel frattempo il giocatore è tornato in Serie A.
+    const svincoliEseguiti = [];
+    for (const m of (p.mosse || []).filter((x) => x.tipo === 'SVINCOLO')) {
+      if (!m.contrattoId) {
+        svincoliEseguiti.push({ giocatoreId: m.giocatoreId, esito: 'SALTATO', motivo: 'contratto non specificato' });
+        continue;
+      }
+      const daSvincolare = await tx.contratto.findFirst({
+        where:   { id: m.contrattoId, fantaTeamId, valido: true },
+        include: { giocatore: true },
+      });
+      if (!daSvincolare) {
+        svincoliEseguiti.push({ giocatoreId: m.giocatoreId, esito: 'SALTATO', motivo: 'contratto non più valido' });
+        continue;
+      }
+      if (daSvincolare.giocatoreId === giocatoreId) {
+        svincoliEseguiti.push({ giocatoreId: m.giocatoreId, esito: 'SALTATO', motivo: 'è il giocatore acquistato' });
+        continue;
+      }
+      if (daSvincolare.giocatore.active) {
+        svincoliEseguiti.push({
+          giocatoreId: m.giocatoreId, giocatoreNome: daSvincolare.giocatore.nome,
+          esito: 'SALTATO', motivo: 'giocatore di nuovo in Serie A: svincolo annullato',
+        });
+        continue;
+      }
+      try {
+        const r = await eseguiSvincoloInattivoCore(tx, daSvincolare, {
+          userId:      p.fantaTeam.user?.id || 1,
+          decorrenza:  decorrenzaMM,
+          daCategoria: m.daCategoria || undefined,
+          extraLog:    { propostaId: p.id, mossaId: m.id },
+        });
+        svincoliEseguiti.push({
+          giocatoreId:       r.giocatoreId,
+          giocatoreNome:     r.giocatoreNome,
+          esito:             'SVINCOLATO',
+          valore:            r.valore,
+          rimborsoStipendio: r.rimborsoStipendio,
+          rimborsoTotale:    r.totale,
+        });
+      } catch (e) {
+        svincoliEseguiti.push({ giocatoreId: m.giocatoreId, giocatoreNome: daSvincolare.giocatore.nome, esito: 'ERRORE', motivo: e.message });
+      }
+    }
+
+    // 0b) SPOSTAMENTI interni (InRosa/FuoriRosa → U21) per liberare lo slot
+    //     della categoria in cui entra l'acquisto.
+    const spostamentiEseguiti = [];
+    for (const m of (p.mosse || []).filter((x) => x.tipo === 'SPOSTAMENTO')) {
+      const riga = await tx.rosaGiocatore.findFirst({
+        where:   { fantaTeamId, giocatoreId: m.giocatoreId },
+        include: { giocatore: { select: { nome: true, eta: true } } },
+      });
+      if (!riga) {
+        spostamentiEseguiti.push({ giocatoreId: m.giocatoreId, esito: 'SALTATO', motivo: 'giocatore non più in rosa' });
+        continue;
+      }
+      const destinazione = m.aCategoria || 'U21';
+      await tx.rosaGiocatore.update({ where: { id: riga.id }, data: { categoria: destinazione } });
+      spostamentiEseguiti.push({
+        giocatoreId: m.giocatoreId,
+        giocatoreNome: riga.giocatore?.nome,
+        da: riga.categoria,
+        a: destinazione,
+        esito: 'SPOSTATO',
+      });
+    }
+
     // ── 1. Taglio dichiarato alla conferma ─────────────────────────────────
     // Usa la STESSA logica del taglio normale (`services/taglio.service.js`):
     // penale di lega = 1 annualità di stipendio per ogni anno di contratto OLTRE
@@ -125,6 +214,7 @@ async function _attiva(p, params) {
         deltaStipendi:   stipendio,
         causale:         CAUSALI.ATTIVAZIONE_DIFFERITO,
         checkCapienza:   false,
+        adminId:         p.fantaTeam.user?.id || 1,
         contesto: {
           tipo:         'acquisto-asta-differito',
           propostaId:   p.id,
@@ -172,7 +262,7 @@ async function _attiva(p, params) {
         where: { id: p.id },
         data:  { status: 'RELEASED', contrattoId: null, updatedAt: new Date() },
       });
-      return { esito: 'RILASCIATO', stipendio, taglioFatto, taglioPenale, taglioInfo, motivo: 'slot pieni alla decorrenza' };
+      return { esito: 'RILASCIATO', stipendio, taglioFatto, taglioPenale, taglioInfo, svincoliEseguiti, spostamentiEseguiti, motivo: 'slot pieni alla decorrenza' };
     }
 
     await tx.rosaGiocatore.deleteMany({ where: { giocatoreId } });
@@ -183,8 +273,10 @@ async function _attiva(p, params) {
       data:  { status: 'ACTIVATED', contrattoId: contratto.id, categoria, dataStipula, updatedAt: new Date() },
     });
 
-    return { esito: 'ATTIVATO', stipendio, taglioFatto, taglioPenale, taglioInfo, categoria, contrattoId: contratto.id, valoreAgg };
-  }, { timeout: 20000 });
+    return { esito: 'ATTIVATO', stipendio, taglioFatto, taglioPenale, taglioInfo, svincoliEseguiti, spostamentiEseguiti, categoria, contrattoId: contratto.id, valoreAgg };
+  });
+
+  if (opts.skipSideEffects) return esito;
 
   // ── 5. Audit + notifiche (fuori transazione) ─────────────────────────────
   await logAction({
@@ -195,8 +287,17 @@ async function _attiva(p, params) {
     dettaglio: { tipo: 'attivazione-acquisto-differito', ...esito, giocatoreId, fantaTeamId, decorrenza: p.differitaAl },
   }).catch(() => {});
 
+  const _svincoliTxt = (esito.svincoliEseguiti || [])
+    .filter((s) => s.esito === 'SVINCOLATO')
+    .map((s) => ` Svincolato ${s.giocatoreNome} (+${Number(s.rimborsoTotale).toFixed(2)} M).`)
+    .join('');
+  const _spostamentiTxt = (esito.spostamentiEseguiti || [])
+    .filter((s) => s.esito === 'SPOSTATO')
+    .map((s) => ` ${s.giocatoreNome}: ${s.da} → ${s.a}.`)
+    .join('');
+
   const msg = esito.esito === 'ATTIVATO'
-    ? `📅 Acquisto a mercato chiuso attivato: ${p.giocatore.nome} è entrato in rosa (${esito.categoria}) — stipendio ${esito.stipendio} M.${esito.taglioFatto ? ` Tagliato ${esito.taglioFatto}${esito.taglioPenale > 0 ? ` (penale ${esito.taglioPenale} M)` : ' (nessuna penale)'}.` : ''}`
+    ? `📅 Acquisto a mercato chiuso attivato: ${p.giocatore.nome} è entrato in rosa (${esito.categoria}) — stipendio ${esito.stipendio} M.${esito.taglioFatto ? ` Tagliato ${esito.taglioFatto}${esito.taglioPenale > 0 ? ` (penale ${esito.taglioPenale} M)` : ' (nessuna penale)'}.` : ''}${_svincoliTxt}${_spostamentiTxt}`
     : `⚠️ Acquisto a mercato chiuso di ${p.giocatore.nome}: nessuno slot libero, giocatore rilasciato (nessun rimborso).`;
 
   try {
@@ -209,4 +310,4 @@ async function _attiva(p, params) {
   return esito;
 }
 
-module.exports = { attivaAcquistiDifferiti, calcDataFine };
+module.exports = { attivaAcquistiDifferiti, calcDataFine, _attiva };

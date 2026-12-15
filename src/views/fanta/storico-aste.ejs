@@ -176,6 +176,10 @@
                   <% } else { %>
                     <% if (!vincId) { %>
                       <span class="no-offerte" style="display:block;margin-bottom:4px;">⛔ Non assegnato</span>
+                      <% } else if (g.vincitore.deferred) { %>
+                      <span class="no-offerte" style="display:block;margin-bottom:4px;font-style:normal;color:#3730a3;font-weight:700;">
+                        🔒 Assegnato a mercato chiuso<%= g.vincitore.decorrenza ? ' — entra in rosa il ' + new Date(g.vincitore.decorrenza).toLocaleDateString('it-IT', { day:'2-digit', month:'2-digit', year:'numeric' }) : '' %>
+                      </span>
                     <% } %>
                     <ul class="offerte-list">
                       <% offerteOrd.forEach(function(o, idx) {
@@ -185,7 +189,7 @@
                         <span class="offerta-importo"><%= o.importo != null ? o.importo.toFixed(2) : '—' %></span>
                         <span class="offerta-pres"><%= o.presidente %></span>
                         <span style="font-size:.72rem;color:var(--gray-400);">(<%= o.team %>)</span>
-                        <% if (isVinc) { %><span class="badge-vincitore"><%= g.vincitore.pending ? '⏳ in attesa' : '🏆 vince' %></span><% } %>
+                        <% if (isVinc) { %><span class="badge-vincitore"><%= g.vincitore.pending ? '⏳ in attesa' : g.vincitore.deferred ? '🔒 in arrivo' : '🏆 vince' %></span><% } %>
                       </li>
                       <% }) %>
                     </ul>

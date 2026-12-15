@@ -1867,7 +1867,7 @@ async function showAdminDashboard(req, res) {
 // ── GET /admin/whatsapp ───────────────────────────────────────────────────────
 async function getWhatsappPage(req, res) {
   const whatsappService = require('../services/whatsapp.service');
-  const { status, qrDataURL, phone } = whatsappService.getStatus();
+  const { status, qrDataURL, phone, lastError } = whatsappService.getStatus();
   const groups = status === 'READY' ? await whatsappService.getGroups() : [];
   const history = whatsappService.getHistory();
   const queue   = whatsappService.getQueue();
@@ -1893,10 +1893,17 @@ async function getWhatsappPage(req, res) {
   }).catch(() => {});
 
   const waParams = await prisma.parametro.findMany({
-    where: { chiave: { startsWith: 'whatsapp_' } },
+    where: {
+      chiave: {
+        startsWith: 'whatsapp_',
+        notIn: ['whatsapp_non_inviati', 'whatsapp_sessione_alert_at'],
+      },
+    },
   });
 
-  res.render('admin/whatsapp', { currentUser: req.user, status, qrDataURL, phone, groups, history, queue, message, waParams, waGroupsList });
+  const nonInviati = await whatsappService.getNonInviati();
+
+  res.render('admin/whatsapp', { currentUser: req.user, status, qrDataURL, phone, lastError, groups, history, queue, nonInviati, message, waParams, waGroupsList });
 }
 
 async function resendWhatsapp(req, res) {
@@ -1925,7 +1932,7 @@ async function getWhatsappGroups(req, res) {
 
 async function reinitWhatsapp(req, res) {
   const whatsappService = require('../services/whatsapp.service');
-  whatsappService.reinitWhatsApp().catch(err => console.error('[whatsapp] reinit error:', err.message));
+  whatsappService.reinitWhatsApp({ manual: true }).catch(err => console.error('[whatsapp] reinit error:', err.message));
   res.redirect('/admin/whatsapp?message=' + encodeURIComponent('Reinizializzazione avviata — attendi qualche secondo e ricarica.'));
 }
 
