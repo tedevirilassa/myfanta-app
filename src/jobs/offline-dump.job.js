@@ -1,6 +1,7 @@
 // src/jobs/offline-dump.job.js
 // Ogni giorno alle 00:01 (Europe/Rome) crea un file Excel offline_YYYYMMDD.xlsx
-// nella cartella exports/ (radice progetto) con tre fogli:
+// in exports/ (radice progetto) e lo copia su Google Drive quando disponibile;
+// tre fogli:
 //   1. Situazione Patrimoniale  — dati classifica
 //   2. Rose                     — rose di tutti i presidenti
 //   3. Liberi                   — giocatori active=true, availability=available, senza contratto valido
@@ -13,7 +14,63 @@ const ExcelJS = require('exceljs');
 const prisma  = require('../lib/prisma');
 const parametriService = require('../services/parametri.service');
 
-const EXPORTS_DIR = 'G:\\Il mio Drive\\Danilo\\portale fantamanager\\xsls dump';
+// Google Drive Desktop gira nella sessione utente interattiva: di notte (quando gira
+// il cron) può non essere montato. Il dump viene quindi sempre salvato in exports/
+// (radice progetto) e copiato su Drive appena la cartella Drive è raggiungibile.
+// La radice può essere "G:\My Drive" oppure "G:\Il mio Drive" (nome localizzato).
+const DRIVE_ROOTS = ['G:\\My Drive', 'G:\\Il mio Drive'];
+const LOCAL_EXPORTS_DIR = path.join(__dirname, '..', '..', 'exports');
+const MAX_DUMP_FILES = 15;
+
+function _resolveDriveDir() {
+  if (process.env.OFFLINE_DUMP_DIR) return process.env.OFFLINE_DUMP_DIR;
+  const root = DRIVE_ROOTS.find(r => fs.existsSync(r));
+  if (root) return path.join(root, 'Danilo', 'portale fantamanager', 'xsls dump');
+  return null;
+}
+
+function _resolveExportsDir() {
+  return _resolveDriveDir() || LOCAL_EXPORTS_DIR;
+}
+
+// Rotazione identica ai log: tiene solo gli ultimi MAX_DUMP_FILES dump (per data nel nome)
+// ed elimina i più vecchi.
+function _rotateDumps(dir) {
+  if (!dir || !fs.existsSync(dir)) return [];
+  const files = fs.readdirSync(dir)
+    .filter(f => /^offline_\d{8}\.xlsx$/.test(f))
+    .sort();
+  const daEliminare = files.slice(0, Math.max(0, files.length - MAX_DUMP_FILES));
+  for (const f of daEliminare) {
+    try {
+      fs.unlinkSync(path.join(dir, f));
+      console.log('[offline-dump] Rotazione: rimosso ' + f);
+    } catch (err) {
+      console.warn('[offline-dump] Rotazione: impossibile rimuovere ' + f + ': ' + err.message);
+    }
+  }
+  return daEliminare;
+}
+
+// Copia su Drive tutti i dump locali non ancora presenti nella cartella Drive.
+async function _syncDumpsToDrive() {
+  const driveDir = _resolveDriveDir();
+  if (!driveDir) return { synced: 0, reason: 'Drive non disponibile' };
+  if (!fs.existsSync(LOCAL_EXPORTS_DIR)) return { synced: 0 };
+  const files = fs.readdirSync(LOCAL_EXPORTS_DIR).filter(f => /^offline_\d{8}\.xlsx$/.test(f)).sort();
+  if (!files.length) return { synced: 0 };
+  if (!fs.existsSync(driveDir)) fs.mkdirSync(driveDir, { recursive: true });
+  let synced = 0;
+  for (const f of files) {
+    const target = path.join(driveDir, f);
+    if (fs.existsSync(target)) continue;
+    await fs.promises.copyFile(path.join(LOCAL_EXPORTS_DIR, f), target);
+    synced++;
+    console.log('[offline-dump] Copiato su Drive: ' + f);
+  }
+  _rotateDumps(driveDir);
+  return { synced };
+}
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -316,10 +373,20 @@ async function _buildExcel(dateStr) {
   }
 
   // ── Salva ─────────────────────────────────────────────────────────────────
-  if (!fs.existsSync(EXPORTS_DIR)) fs.mkdirSync(EXPORTS_DIR, { recursive: true });
-  const filePath = path.join(EXPORTS_DIR, `offline_${dateStr}.xlsx`);
-  await wb.xlsx.writeFile(filePath);
-  return filePath;
+  if (!fs.existsSync(LOCAL_EXPORTS_DIR)) fs.mkdirSync(LOCAL_EXPORTS_DIR, { recursive: true });
+  const localPath = path.join(LOCAL_EXPORTS_DIR, `offline_${dateStr}.xlsx`);
+  await wb.xlsx.writeFile(localPath);
+  _rotateDumps(LOCAL_EXPORTS_DIR);
+
+  // Copia su Google Drive se in questo momento è raggiungibile.
+  try {
+    await _syncDumpsToDrive();
+  } catch (err) {
+    console.warn('[offline-dump] Copia su Drive non riuscita (verrà ritentata):', err.message);
+  }
+  const driveDir = _resolveDriveDir();
+  const drivePath = driveDir ? path.join(driveDir, `offline_${dateStr}.xlsx`) : null;
+  return drivePath && fs.existsSync(drivePath) ? drivePath : localPath;
 }
 
 // ── Job principale ────────────────────────────────────────────────────────────
@@ -339,7 +406,20 @@ function scheduleOfflineDump() {
   const cronManager = require('../lib/cron-manager');
   // Ogni giorno alle 00:01 (ora italiana)
   cronManager.schedule('offline-dump', '1 0 * * *', 'Dump Offline (xlsx)', 'Export xlsx giornaliero (situazione + rose + liberi) alle 00:01', _run);
+  // Ogni ora ritenta la copia su Google Drive dei dump rimasti in exports/
+  cronManager.schedule('offline-dump-sync', '0 * * * *', 'Dump Offline — sync su Drive', 'Copia su Google Drive i dump locali non ancora sincronizzati', async () => {
+    try {
+      const r = await _syncDumpsToDrive();
+      if (r.synced > 0) console.log(`[offline-dump] Sync su Drive: ${r.synced} file copiati`);
+    } catch (err) {
+      console.warn('[offline-dump] Sync su Drive fallita:', err.message);
+    }
+  });
+  // Catch-up all'avvio (Drive potrebbe essere già disponibile)
+  _syncDumpsToDrive().then(r => {
+    if (r.synced > 0) console.log(`[offline-dump] Catch-up su Drive: ${r.synced} file copiati`);
+  }).catch(err => console.warn('[offline-dump] Catch-up su Drive fallito:', err.message));
   console.log('[offline-dump] Job registrato (ogni giorno alle 00:01, Europe/Rome)');
 }
 
-module.exports = { scheduleOfflineDump, _run };
+module.exports = { scheduleOfflineDump, _run, _rotateDumps };
